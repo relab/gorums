@@ -27,8 +27,8 @@ type flags struct {
 	serverStats bool
 	configSize  int
 	qSize       int
-	sendBuffer  uint
-	recvBuffer  uint
+	sendQueue   uint
+	recvQueue   uint
 	list        bool
 	label       string
 	compare     string
@@ -43,8 +43,8 @@ func parseFlags() *flags {
 	flag.BoolVar(&f.serverStats, "server-stats", false, "Show server statistics separately.")
 	flag.IntVar(&f.configSize, "config-size", 4, "Size of the configuration to use. In local mode this is the number of in-process servers and must be >= 1. In coordinator mode, values < 1 or greater than the number of remotes use all remotes. Ignored in distributed mode (-self), where every remote is used.")
 	flag.IntVar(&f.qSize, "quorum-size", 0, "Number of replies to wait for before completing a quorum call.")
-	flag.UintVar(&f.sendBuffer, "send-buffer", gorums.DefaultSendQueueSize, "The per-node send queue size of the client and the server; must be positive.")
-	flag.UintVar(&f.recvBuffer, "recv-buffer", gorums.DefaultRecvQueueSize, "The receive queue size of the client and the server; must be positive.")
+	flag.UintVar(&f.sendQueue, "send-queue", gorums.DefaultSendQueueSize, "The per-node send queue size of the client and the server; must be positive.")
+	flag.UintVar(&f.recvQueue, "recv-queue", gorums.DefaultRecvQueueSize, "The receive queue size of the client and the server; must be positive.")
 	flag.BoolVar(&f.list, "list", false, "List all available benchmarks.")
 	flag.StringVar(&f.label, "label", "", "Label for this run, stored in the output file.")
 	flag.StringVar(&f.compare, "compare", "", "Compare against results in this `file`.")
@@ -79,18 +79,18 @@ func normalizeStreamMode(mode string) (string, error) {
 func (f *flags) options() benchkit.Options {
 	opts := f.StandardFlags.Options()
 	opts.MaxAsync = f.maxAsync
-	opts.SendQueue, opts.RecvQueue = f.sendBuffer, f.recvBuffer
+	opts.SendQueue, opts.RecvQueue = f.sendQueue, f.recvQueue
 	return opts
 }
 
-// checkQueueSizes returns an error if the -send-buffer or -recv-buffer flag is
+// checkQueueSizes returns an error if the -send-queue or -recv-queue flag is
 // zero, because each Gorums queue-size option requires a positive size.
 func (f *flags) checkQueueSizes() error {
-	if f.sendBuffer == 0 {
-		return errors.New("-send-buffer must be positive")
+	if f.sendQueue == 0 {
+		return errors.New("-send-queue must be positive")
 	}
-	if f.recvBuffer == 0 {
-		return errors.New("-recv-buffer must be positive")
+	if f.recvQueue == 0 {
+		return errors.New("-recv-queue must be positive")
 	}
 	return nil
 }
@@ -98,8 +98,8 @@ func (f *flags) checkQueueSizes() error {
 func (f *flags) dialOpts() []gorums.DialOption {
 	return []gorums.DialOption{
 		gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
-		gorums.WithDialRecvQueue(f.recvBuffer),
-		gorums.WithDialSendQueue(f.sendBuffer),
+		gorums.WithDialRecvQueue(f.recvQueue),
+		gorums.WithDialSendQueue(f.sendQueue),
 	}
 }
 
@@ -175,7 +175,7 @@ func main() {
 	benchkit.ArmFaultInjection(f.FaultKillAfter)
 
 	if f.server != "" {
-		runServer(f.server, f.recvBuffer, f.sendBuffer)
+		runServer(f.server, f.recvQueue, f.sendQueue)
 		return
 	}
 

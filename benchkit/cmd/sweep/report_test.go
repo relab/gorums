@@ -41,38 +41,38 @@ func TestFacetFor(t *testing.T) {
 // varying dimension.
 func TestPlanFiguresBufferDimensions(t *testing.T) {
 	tests := []struct {
-		name        string
-		sendBuffers []int
-		recvBuffers []int
-		want        []string
-		notWant     []string
+		name       string
+		sendQueues []int
+		recvQueues []int
+		want       []string
+		notWant    []string
 	}{
 		{
-			name:        "SendBufferVaries",
-			sendBuffers: []int{64, 256, 1024},
-			recvBuffers: []int{0},
-			want:        []string{"throughput_vs_send_buffer", "latency_vs_send_buffer"},
-			notWant:     []string{"throughput_vs_recv_buffer"},
+			name:       "SendBufferVaries",
+			sendQueues: []int{64, 256, 1024},
+			recvQueues: []int{0},
+			want:       []string{"throughput_vs_send_buffer", "latency_vs_send_buffer"},
+			notWant:    []string{"throughput_vs_recv_buffer"},
 		},
 		{
-			name:        "RecvBufferVaries",
-			sendBuffers: []int{0},
-			recvBuffers: []int{0, 16},
-			want:        []string{"throughput_vs_recv_buffer", "latency_vs_recv_buffer"},
-			notWant:     []string{"throughput_vs_send_buffer"},
+			name:       "RecvBufferVaries",
+			sendQueues: []int{0},
+			recvQueues: []int{0, 16},
+			want:       []string{"throughput_vs_recv_buffer", "latency_vs_recv_buffer"},
+			notWant:    []string{"throughput_vs_send_buffer"},
 		},
 		{
-			name:        "NeitherVaries",
-			sendBuffers: []int{0},
-			recvBuffers: []int{0},
-			notWant:     []string{"throughput_vs_send_buffer", "throughput_vs_recv_buffer"},
+			name:       "NeitherVaries",
+			sendQueues: []int{0},
+			recvQueues: []int{0},
+			notWant:    []string{"throughput_vs_send_buffer", "throughput_vs_recv_buffer"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var agg []aggRunRecord
-			for _, sb := range tt.sendBuffers {
-				for _, rb := range tt.recvBuffers {
+			for _, sb := range tt.sendQueues {
+				for _, rb := range tt.recvQueues {
 					agg = append(agg, aggRunRecord{
 						Benchmark: "Q", Nodes: 3, Workers: 1,
 						SendBuffer: sb, RecvBuffer: rb, StreamMode: "dual",

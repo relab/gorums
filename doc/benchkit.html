@@ -1200,7 +1200,7 @@ results, err := p.Run(ctx, sel, w, opts)
         <p>The profiling flags feed <code>benchkit.StartProfilers</code> (<code>benchkit/profiling.go</code>), so
             every binary built on the contract can produce profiles without extra wiring.
             <code>cmd/benchmark</code> adds gorums-specific extras on top of the contract: <code>-config-size</code>,
-            <code>-quorum-size</code>, <code>-max-async</code>, <code>-send-buffer</code>/<code>-recv-buffer</code>,
+            <code>-quorum-size</code>, <code>-max-async</code>, <code>-send-queue</code>/<code>-recv-queue</code>,
             <code>-server</code>, <code>-server-stats</code>, <code>-list</code>, <code>-label</code>, and
             <code>-compare</code>.</p>
         <p>A binary that rejects the combination of flag values it was given — a custom sweep dimension
@@ -1495,7 +1495,7 @@ results, err := p.Run(ctx, sel, w, opts)
         <h2 id="sweep">13. sweep</h2>
 
         <p><code>cmd/sweep</code> runs the Cartesian product of <code>-n × -workers × -payload × -rate ×
-            -send-buffer × -recv-buffer × -dim × -benchmarks × -stream-mode × -reps</code> over a set of SSH hosts. For each run it kills lingering processes, launches one
+            -send-queue × -recv-queue × -dim × -benchmarks × -stream-mode × -reps</code> over a set of SSH hosts. For each run it kills lingering processes, launches one
             benchmark binary per node, waits, downloads the per-node <code>.binpb</code> result files for local runs,
             writes a protojson <code>.json</code> sibling for each (for inspection), and prints a
             summary table. In driver mode, successful runs are reduced to compact plot CSVs on the driver; failed-run
@@ -1515,8 +1515,8 @@ results, err := p.Run(ctx, sel, w, opts)
                 <tr><td><code>-workers</code></td><td><code>1</code></td><td>Worker counts to sweep.</td></tr>
                 <tr><td><code>-payload</code></td><td><code>0</code></td><td>Payload sizes (bytes) to sweep.</td></tr>
                 <tr><td><code>-rate</code></td><td><code>0</code></td><td>Target sends/s per node to sweep; 0 = unlimited (saturating).</td></tr>
-                <tr><td><code>-send-buffer</code></td><td>binary default</td><td>Per-node send queue capacities to sweep. Unset leaves the binary's own default and adds no dimension.</td></tr>
-                <tr><td><code>-recv-buffer</code></td><td>binary default</td><td>Server receive queue capacities to sweep. Unset leaves the binary's own default and adds no dimension. A capacity of <code>0</code> is a real setting (unbuffered), distinct from unset.</td></tr>
+                <tr><td><code>-send-queue</code></td><td>binary default</td><td>Per-node send queue sizes to sweep. Unset leaves the binary's own default and adds no dimension. A size of <code>0</code> selects the binary's default.</td></tr>
+                <tr><td><code>-recv-queue</code></td><td>binary default</td><td>Receive queue sizes to sweep. Unset leaves the binary's own default and adds no dimension. A size of <code>0</code> selects the binary's default.</td></tr>
                 <tr><td><code>-benchmarks</code></td><td><code>SymmetricQuorumCall</code></td><td>Exact benchmark names (each anchored as <code>^name$</code>; not a regexp — see <a href="#flags">§9</a>).</td></tr>
                 <tr><td><code>-stream-mode</code></td><td><code>dual</code></td><td>Symmetric stream topology to sweep: <code>dual</code> or <code>dedup</code>. The default <code>dual</code> mode preserves existing behavior. The special <code>baseline</code> mode labels runs of a prebuilt pre-dedup binary (requires <code>-binary</code>, cannot be mixed with other modes, and is never passed to the node command line).</td></tr>
                 <tr><td><code>-dim name=v1,v2</code></td><td>—</td><td>Repeatable. Declares a custom dimension of a foreign binary and the values to sweep. Each value reaches every node as <code>-name=value</code>, before <code>-extra-args</code>; the binary registers the flag itself. Names are lowercase letters, digits, and dashes, starting with a letter; a built-in dimension, a forwarded flag, a CSV column name, and a name also given in <code>-extra-args</code> are rejected. Values are letters, digits, <code>.</code>, <code>+</code>, and <code>-</code>, and differ in more than case. See <a href="#custom-dims">Custom dimensions</a>.</td></tr>
@@ -2001,8 +2001,8 @@ results, err := p.Run(ctx, sel, w, opts)
     <h3>Buffer sizing - <code>throughput_vs_send_buffer</code>, <code>throughput_vs_recv_buffer</code></h3>
 
     <p>The send queue is the per-node queue of outbound requests
-        (<code>-send-buffer</code>, default 4096); the receive queue carries finished handler responses to the
-        goroutine that writes them back (<code>-recv-buffer</code>, default 0, unbuffered). Both are swept as
+        (<code>-send-queue</code>, default 4096); the receive queue holds received requests that wait for the running
+        handler (<code>-recv-queue</code>, default 4096). Both are swept as
         ordinary dimensions, so one detached invocation covers every capacity and the report plots throughput and
         latency against them.</p>
 
@@ -2014,23 +2014,24 @@ results, err := p.Run(ctx, sel, w, opts)
     <p>Receive-side recipe:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep recv-buffer -n 3,5,7 -workers 1,8,64 -recv-buffer 0,1,16,256 -benchmarks QuorumCall,SlowServer -duration 20s -trim 5s -reps 3</pre>
+        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep recv-queue -n 3,5,7 -workers 1,8,64 -recv-queue 1,16,256,4096 -benchmarks QuorumCall,SlowServer -duration 20s -trim 5s -reps 3</pre>
     </div>
 
     <p>Send-side recipe:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep send-buffer -n 3,5,7 -workers 1,8 -send-buffer 64,256,1024,4096 -benchmarks Multicast,AsyncMulticast,SymmetricMulticast -duration 20s -trim 5s -reps 3 -extra-args '-max-async=8192'</pre>
+        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep send-queue -n 3,5,7 -workers 1,8 -send-queue 64,256,1024,4096 -benchmarks Multicast,AsyncMulticast,SymmetricMulticast -duration 20s -trim 5s -reps 3 -extra-args '-max-async=8192'</pre>
     </div>
 
     <p>Both sides at once, as a grid:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep buffers -n 5 -workers 8 -send-buffer 64,1024 -recv-buffer 0,16 -benchmarks QuorumCall,AsyncMulticast -duration 20s -trim 5s -reps 3 -extra-args '-max-async=8192'</pre>
+        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep buffers -n 5 -workers 8 -send-queue 64,1024 -recv-queue 16,4096 -benchmarks QuorumCall,AsyncMulticast -duration 20s -trim 5s -reps 3 -extra-args '-max-async=8192'</pre>
     </div>
 
-    <p>Measurements on an 8-node LAN cluster found both curves flat: across
-        <code>-recv-buffer 0,1,16,256</code> and <code>-send-buffer 64,256,1024,4096</code>, every difference in
+    <p>Measurements on an 8-node LAN cluster found both curves flat: across receive queue sizes 0, 1, 16, and
+        256 (measured when a size of 0 meant no queue; 0 now selects the default), and send queue sizes 64, 256,
+        1024, and 4096, every difference in
         throughput fell inside the 95% confidence interval. A queue only has to be deep enough that the goroutine
         draining it never starves, which a saturating closed-loop client reaches at a small depth. Size these for
         failure behavior rather than throughput: the send capacity is also the backlog at which a peer that stopped

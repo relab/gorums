@@ -57,10 +57,10 @@ func TestQuorumSizeExceedsLocalReply(t *testing.T) {
 // a zero size is a usage error instead of a panic in the Gorums options.
 func TestCheckQueueSizes(t *testing.T) {
 	tests := []struct {
-		name       string
-		sendBuffer uint
-		recvBuffer uint
-		wantErr    bool
+		name      string
+		sendQueue uint
+		recvQueue uint
+		wantErr   bool
 	}{
 		{"Defaults", gorums.DefaultSendQueueSize, gorums.DefaultRecvQueueSize, false},
 		{"Explicit", 64, 16, false},
@@ -69,7 +69,7 @@ func TestCheckQueueSizes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := &flags{sendBuffer: tt.sendBuffer, recvBuffer: tt.recvBuffer}
+			f := &flags{sendQueue: tt.sendQueue, recvQueue: tt.recvQueue}
 			if err := f.checkQueueSizes(); (err != nil) != tt.wantErr {
 				t.Errorf("checkQueueSizes() = %v, wantErr %v", err, tt.wantErr)
 			}

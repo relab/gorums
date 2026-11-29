@@ -828,8 +828,8 @@ func parseFlags() (*config, []string) {
 	flag.Var(intListFlag(&cfg.sweep.workers), "workers", "comma-separated worker counts to sweep")
 	flag.Var(intListFlag(&cfg.sweep.payloads), "payload", "comma-separated payload sizes in bytes to sweep")
 	flag.Var(intListFlag(&cfg.sweep.rates), "rate", "comma-separated target sends/sec per node to sweep; 0 = unlimited (saturating)")
-	flag.Var(intListFlag(&cfg.sweep.sendBuffers), "send-buffer", "comma-separated per-node send queue capacities to sweep (default: the binary's own)")
-	flag.Var(intListFlag(&cfg.sweep.recvBuffers), "recv-buffer", "comma-separated server receive queue capacities to sweep (default: the binary's own)")
+	flag.Var(intListFlag(&cfg.sweep.sendQueues), "send-queue", "comma-separated per-node send queue sizes to sweep (default: the binary's own)")
+	flag.Var(intListFlag(&cfg.sweep.recvQueues), "recv-queue", "comma-separated receive queue sizes to sweep (default: the binary's own)")
 	flag.Var(stringListFlag(&cfg.sweep.benchmarks), "benchmarks", "comma-separated benchmark names to run (built-in binary: symmetric benchmarks only)")
 	flag.Var(stringListFlag(&cfg.sweep.streamModes), "stream-mode", "comma-separated stream modes to sweep: dual,dedup; or baseline alone (requires -binary)")
 	flag.Var(dimFlag{&cfg.sweep.dims}, "dim", "repeatable: declare a custom sweep dimension as `name=v1,v2`; every node gets -name=value")
@@ -1014,7 +1014,7 @@ func countRuns(sc sweepConfig) int {
 		streamModes = []string{"dual"}
 	}
 	runs := max(sc.reps, 1) * len(sc.numNodes) * len(sc.workers) * len(sc.payloads) *
-		len(sc.rates) * len(bufferValues(sc.sendBuffers)) * len(bufferValues(sc.recvBuffers)) *
+		len(sc.rates) * len(queueValues(sc.sendQueues)) * len(queueValues(sc.recvQueues)) *
 		len(sc.benchmarks) * len(streamModes)
 	for _, dim := range sc.dims {
 		runs *= len(dim.values)

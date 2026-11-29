@@ -724,8 +724,8 @@ func chunkByLength(items []string, maxBytes int) [][]string {
 //	-time=duration        measurement duration
 //	-output=path          output result file path
 //	-rate=N               target sends/sec per node; 0 = unlimited (optional)
-//	-send-buffer=N        per-node send queue capacity (optional)
-//	-recv-buffer=N        server receive queue capacity (optional)
+//	-send-queue=N         per-node send queue size (optional)
+//	-recv-queue=N         receive queue size of each channel (optional)
 //	-verbose              verbose logging (optional)
 //
 // The pass-through flags (-interval, -stats-mode, -rate-step,
@@ -751,10 +751,10 @@ func buildNodeCmd(node nodeAssignment, peers string, spec runSpec, base string, 
 		parts = append(parts, fmt.Sprintf("-rate=%d", spec.Rate))
 	}
 	if spec.SendBuffer != 0 {
-		parts = append(parts, fmt.Sprintf("-send-buffer=%d", spec.SendBuffer))
+		parts = append(parts, fmt.Sprintf("-send-queue=%d", spec.SendBuffer))
 	}
 	if spec.RecvBuffer != 0 {
-		parts = append(parts, fmt.Sprintf("-recv-buffer=%d", spec.RecvBuffer))
+		parts = append(parts, fmt.Sprintf("-recv-queue=%d", spec.RecvBuffer))
 	}
 	if cfg.interval != "" {
 		parts = append(parts, fmt.Sprintf("-interval=%s", cfg.interval))
