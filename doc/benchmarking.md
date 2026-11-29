@@ -35,14 +35,14 @@ Usage of benchkit/cmd/benchmark/benchmark:
       Size of the payload in request and response messages (in bytes).
   -quorum-size int
       Number of replies to wait for before completing a quorum call.
+  -recv-queue uint
+      The receive queue size of the client and the server; must be positive. (default 4096)
   -remotes list
       A comma separated list of remote addresses to connect to.
-  -send-buffer uint
-      The size of the send buffer.
+  -send-queue uint
+      The per-node send queue size of the client and the server; must be positive. (default 4096)
   -server address
       Run a benchmark server on given address.
-  -server-buffer uint
-      The size of the server buffers.
   -server-stats
       Show server statistics separately
   -time duration

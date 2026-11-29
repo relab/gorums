@@ -970,11 +970,11 @@ func remoteSweepCommand(cfg *config, wd, binDir, hostsCSV string) string {
 	}
 	// The buffer axes default to empty, and the list flags reject an empty
 	// value, so forward them only when the launcher set them.
-	if len(cfg.sweep.sendBuffers) > 0 {
-		args = append(args, "-send-buffer="+joinInts(cfg.sweep.sendBuffers))
+	if len(cfg.sweep.sendQueues) > 0 {
+		args = append(args, "-send-queue="+joinInts(cfg.sweep.sendQueues))
 	}
-	if len(cfg.sweep.recvBuffers) > 0 {
-		args = append(args, "-recv-buffer="+joinInts(cfg.sweep.recvBuffers))
+	if len(cfg.sweep.recvQueues) > 0 {
+		args = append(args, "-recv-queue="+joinInts(cfg.sweep.recvQueues))
 	}
 	// The launcher stays connected until the driven sweep has dialed its peers.
 	args = append(args, "-ready-marker="+driverReadyMarkerPath(wd))

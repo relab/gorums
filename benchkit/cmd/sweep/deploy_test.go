@@ -76,8 +76,8 @@ func TestBuildNodeCmd(t *testing.T) {
 		},
 		{
 			name: "ExtraArgsAppendedVerbatim",
-			cfg:  config{extraArgs: "-quorum-size=3 -send-buffer=64"},
-			want: required + " -quorum-size=3 -send-buffer=64",
+			cfg:  config{extraArgs: "-quorum-size=3 -send-queue=64"},
+			want: required + " -quorum-size=3 -send-queue=64",
 		},
 		{
 			name: "VerboseBeforeExtraArgs",
@@ -155,12 +155,12 @@ func TestBuildNodeCmdBufferFlags(t *testing.T) {
 		Benchmark: "Q", Nodes: 1, Workers: 1,
 	}
 
-	if got := buildNodeCmd(node, "bb1:9000", base, "run", cfg); strings.Contains(got, "-send-buffer") || strings.Contains(got, "-recv-buffer") {
+	if got := buildNodeCmd(node, "bb1:9000", base, "run", cfg); strings.Contains(got, "-send-queue") || strings.Contains(got, "-recv-queue") {
 		t.Fatalf("zero buffers emitted flags: %s", got)
 	}
 	base.SendBuffer, base.RecvBuffer = 256, 16
 	got := buildNodeCmd(node, "bb1:9000", base, "run", cfg)
-	for _, want := range []string{"-send-buffer=256", "-recv-buffer=16"} {
+	for _, want := range []string{"-send-queue=256", "-recv-queue=16"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("buildNodeCmd missing %q: %s", want, got)
 		}

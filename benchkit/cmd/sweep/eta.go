@@ -33,8 +33,8 @@ func sweepFactorBreakdown(sc sweepConfig) string {
 		{"workers", len(sc.workers)},
 		{"payload", len(sc.payloads)},
 		{"rate", len(sc.rates)},
-		{"send-buffer", len(sc.sendBuffers)},
-		{"recv-buffer", len(sc.recvBuffers)},
+		{"send-queue", len(sc.sendQueues)},
+		{"recv-queue", len(sc.recvQueues)},
 	}
 	for _, dim := range sc.dims {
 		factors = append(factors, factor{dim.name, len(dim.values)})

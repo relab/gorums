@@ -79,8 +79,8 @@ func TestEmptyAndExplicitZeroBuffersHaveSameIdentity(t *testing.T) {
 		benchmarks: []string{"Q"}, streamModes: []string{"dual"}, reps: 1,
 	}
 	explicit := base
-	explicit.sendBuffers = []int{0}
-	explicit.recvBuffers = []int{0}
+	explicit.sendQueues = []int{0}
+	explicit.recvQueues = []int{0}
 
 	only := func(sc sweepConfig) runSpec {
 		var specs []runSpec
@@ -106,10 +106,10 @@ func TestEmptyAndExplicitZeroBuffersHaveSameIdentity(t *testing.T) {
 // an unset axis contributes exactly one unset combination.
 func TestSweepRunSpecsBufferAxes(t *testing.T) {
 	tests := []struct {
-		name        string
-		sendBuffers []int
-		recvBuffers []int
-		want        int
+		name       string
+		sendQueues []int
+		recvQueues []int
+		want       int
 	}{
 		{"NeitherSet", nil, nil, 1},
 		{"SendOnly", []int{64, 256, 1024}, nil, 3},
@@ -121,7 +121,7 @@ func TestSweepRunSpecsBufferAxes(t *testing.T) {
 			sc := sweepConfig{
 				numNodes: []int{3}, workers: []int{1}, payloads: []int{0}, rates: []int{0},
 				benchmarks: []string{"Q"}, streamModes: []string{"dual"}, reps: 1,
-				sendBuffers: tt.sendBuffers, recvBuffers: tt.recvBuffers,
+				sendQueues: tt.sendQueues, recvQueues: tt.recvQueues,
 			}
 			var got []runSpec
 			for p := range sc.runSpecs() {
@@ -142,7 +142,7 @@ func TestSweepRunSpecsBufferAxes(t *testing.T) {
 				}
 				names[base] = true
 			}
-			if len(tt.sendBuffers) == 0 && got[0].SendBuffer != 0 {
+			if len(tt.sendQueues) == 0 && got[0].SendBuffer != 0 {
 				t.Error("unswept send buffer did not select the default")
 			}
 		})

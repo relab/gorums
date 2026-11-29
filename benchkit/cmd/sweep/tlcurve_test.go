@@ -48,7 +48,7 @@ func TestTLCurveGroups(t *testing.T) {
 	})
 
 	t.Run("SplitByBufferCapacity", func(t *testing.T) {
-		// Same payload and rate, two send-buffer arms with a wide p99 gap
+		// Same payload and rate, two send-queue arms with a wide p99 gap
 		// (bufferbloat: a large buffer trades latency for throughput) ->
 		// 16x > tlSplitRatio. loadScaleDimensions must include the buffer
 		// capacities in the load-scale identity, or both arms share one peak
@@ -76,7 +76,7 @@ func TestTLCurveGroups(t *testing.T) {
 			gp[r.SendBuffer] = r.group
 		}
 		if gp[0] == gp[65536] {
-			t.Errorf("groups = %v, want distinct bands for the two send-buffer arms", gp)
+			t.Errorf("groups = %v, want distinct bands for the two send-queue arms", gp)
 		}
 	})
 

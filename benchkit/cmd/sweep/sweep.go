@@ -17,7 +17,7 @@ type runSpec struct {
 
 // sweepConfig holds the parameter ranges for a sweep.
 // The [sweepConfig.runSpecs] method produces the Cartesian product of all combinations.
-// An empty sendBuffers or recvBuffers contributes one zero value, which selects
+// An empty sendQueues or recvQueues contributes one zero value, which selects
 // the benchmark binary's default. dims holds the custom dimensions, sorted by
 // name; each joins the product with its values.
 type sweepConfig struct {
@@ -25,17 +25,17 @@ type sweepConfig struct {
 	workers     []int
 	payloads    []int
 	rates       []int
-	sendBuffers []int
-	recvBuffers []int
+	sendQueues  []int
+	recvQueues  []int
 	benchmarks  []string
 	streamModes []string
 	dims        []dimDecl
 	reps        int
 }
 
-// bufferValues returns sizes, or a single default-selecting zero when sizes is
-// empty, so an unswept buffer axis contributes exactly one combination.
-func bufferValues(sizes []int) []int {
+// queueValues returns sizes, or a single default-selecting zero when sizes is
+// empty, so an unswept queue axis contributes exactly one combination.
+func queueValues(sizes []int) []int {
 	if len(sizes) == 0 {
 		return []int{0}
 	}
@@ -88,8 +88,8 @@ func (sc sweepConfig) runSpecs() iter.Seq[runSpec] {
 				for _, workers := range sc.workers {
 					for _, payload := range sc.payloads {
 						for _, rate := range sc.rates {
-							for _, sendBuffer := range bufferValues(sc.sendBuffers) {
-								for _, recvBuffer := range bufferValues(sc.recvBuffers) {
+							for _, sendBuffer := range queueValues(sc.sendQueues) {
+								for _, recvBuffer := range queueValues(sc.recvQueues) {
 									for customDims := range sc.customCombinations() {
 										for _, benchmark := range sc.benchmarks {
 											for _, streamMode := range streamModes {

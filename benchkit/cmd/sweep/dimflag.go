@@ -36,7 +36,7 @@ var (
 var reservedDimensionNames = []string{
 	// Built-in dimensions and their flags.
 	"benchmark", "benchmarks", "nodes", "n", "workers", "payload", "rate",
-	"send-buffer", "recv-buffer", "stream-mode",
+	"send-queue", "recv-queue", "stream-mode",
 	// Flags that sweep forwards to every node.
 	"self", "remotes", "time", "output", "interval", "stats-mode",
 	"rate-step", "rate-step-max", "cpuprofile", "memprofile", "verbose",
