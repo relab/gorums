@@ -47,16 +47,16 @@ func TestTLCurveGroups(t *testing.T) {
 		}
 	})
 
-	t.Run("SplitByBufferCapacity", func(t *testing.T) {
+	t.Run("SplitByQueueSize", func(t *testing.T) {
 		// Same payload and rate, two send-queue arms with a wide p99 gap
-		// (bufferbloat: a large buffer trades latency for throughput) ->
-		// 16x > tlSplitRatio. loadScaleDimensions must include the buffer
+		// (bufferbloat: a large queue trades latency for throughput) ->
+		// 16x > tlSplitRatio. loadScaleDimensions must include the queue
 		// capacities in the load-scale identity, or both arms share one peak
 		// and never split regardless of the gap between them.
 		agg := []aggRunRecord{
 			{
 				Benchmark: "Q", Nodes: 3, Workers: 4, Payload: 1024, Rate: 5000,
-				SendBuffer: 0, StreamMode: "dual",
+				SendQueue: 0, StreamMode: "dual",
 				throughput: aggStat{mean: 4000, n: 2},
 				p50US:      aggStat{mean: 200, sd: 1, n: 2},
 				p95US:      aggStat{mean: 300, n: 2},
@@ -64,7 +64,7 @@ func TestTLCurveGroups(t *testing.T) {
 			},
 			{
 				Benchmark: "Q", Nodes: 3, Workers: 4, Payload: 1024, Rate: 5000,
-				SendBuffer: 65536, StreamMode: "dual",
+				SendQueue: 65536, StreamMode: "dual",
 				throughput: aggStat{mean: 4000, n: 2},
 				p50US:      aggStat{mean: 4000, sd: 1, n: 2},
 				p95US:      aggStat{mean: 6000, n: 2},
@@ -73,7 +73,7 @@ func TestTLCurveGroups(t *testing.T) {
 		}
 		gp := map[int]int{}
 		for _, r := range tlCurveRows(agg, []string{"workers"}) {
-			gp[r.SendBuffer] = r.group
+			gp[r.SendQueue] = r.group
 		}
 		if gp[0] == gp[65536] {
 			t.Errorf("groups = %v, want distinct bands for the two send-queue arms", gp)

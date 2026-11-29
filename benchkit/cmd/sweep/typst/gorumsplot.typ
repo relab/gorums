@@ -38,16 +38,16 @@
 #let mode-colors = (dual: rgb("#1f77b4"), dedup: rgb("#d62728"), baseline: rgb("#7f7f7f"))
 #let line-dashes = (none, "dashed", "dash-dotted", "dotted")
 
-// The dimension columns a figure can hold fixed as series identity. Buffer
-// capacities are included so a buffer sweep's arms stay distinct series
+// The dimension columns a figure can hold fixed as series identity. Queue
+// sizes are included so a queue sweep's arms stay distinct series
 // instead of collapsing onto each other (row-at then returns only the first
 // matching row per x value, silently dropping the rest). A sweep with custom
 // dimensions passes its full list through the figures' `dims` argument.
-#let dim-cols = ("nodes", "workers", "payload", "rate", "send_buffer", "recv_buffer")
+#let dim-cols = ("nodes", "workers", "payload", "rate", "send_queue", "recv_queue")
 
 // Short tags for the dimension columns, so a legend entry reads "R1000, dedup"
 // rather than "rate=1000, dedup". A column without a tag keeps its name.
-#let dim-short = (nodes: "N", workers: "W", payload: "P", rate: "R", send_buffer: "SB", recv_buffer: "RB")
+#let dim-short = (nodes: "N", workers: "W", payload: "P", rate: "R", send_queue: "SQ", recv_queue: "RQ")
 #let dim-tag(col, value) = dim-short.at(col, default: col + "=") + value
 
 // Band overlays use the `_ci95` half-width the CSV already carries (Go computed
@@ -452,7 +452,7 @@
 // along — the offered load a saturation curve raises, either the worker count
 // or the offered rate — so a sweep that varies either one gets a curve. Within
 // a panel one curve per remaining dimension combination (benchmark, payload,
-// buffers, stream mode) traces p50 latency against achieved throughput as the
+// queue sizes, stream mode) traces p50 latency against achieved throughput as the
 // load rises; the shaded region is the p95–p99 tail band (it sits above the p50
 // line by construction, not a symmetric error band). Curves are coloured by
 // stream mode when several are compared, else by benchmark; the marker encodes

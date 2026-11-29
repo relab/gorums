@@ -18,8 +18,8 @@ func TestRunConfigDimensionsRoundTrip(t *testing.T) {
 		Workers:    8,
 		Payload:    1024,
 		Rate:       5000,
-		SendBuffer: 256,
-		RecvBuffer: 16,
+		SendQueue:  256,
+		RecvQueue:  16,
 		StreamMode: "dedup",
 	}
 	cfg := NewRunConfig(want)
@@ -50,8 +50,8 @@ func TestRunConfigDimensionsWithFallback(t *testing.T) {
 		Workers:    8,
 		Payload:    1024,
 		Rate:       5000,
-		SendBuffer: 256,
-		RecvBuffer: 16,
+		SendQueue:  256,
+		RecvQueue:  16,
 		StreamMode: "dual",
 	}
 	want := Dimensions{
@@ -60,8 +60,8 @@ func TestRunConfigDimensionsWithFallback(t *testing.T) {
 		Workers:    8,
 		Payload:    1024,
 		Rate:       100,
-		SendBuffer: 256,
-		RecvBuffer: 16,
+		SendQueue:  256,
+		RecvQueue:  16,
 		StreamMode: "dual",
 	}
 	if got := cfg.DimensionsWithFallback(fallback); got != want {

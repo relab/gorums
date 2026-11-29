@@ -30,7 +30,7 @@ type tlPoint struct {
 // tlIdent identifies a load-scale family whose curves stay in one scale band.
 // Benchmark and stream mode are deliberately excluded: those are the contrasts
 // a throughput-latency figure exists to show, so they share a band; payload and
-// the buffer capacities all drive latency apart (a large send buffer trades
+// the queue sizes all drive latency apart (a large send queue trades
 // bufferbloat-style latency for throughput) and thus drive the banding.
 type tlIdent struct{ benchkit.Dimensions }
 

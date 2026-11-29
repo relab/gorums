@@ -98,7 +98,7 @@ func TestWriteManifest(t *testing.T) {
 	}
 	for _, key := range []string{
 		"benchmark", "nodes", "workers", "payload", "rate",
-		"send_buffer", "recv_buffer", "stream_mode", "rep",
+		"send_queue", "recv_queue", "stream_mode", "rep",
 	} {
 		if _, ok := flat[key]; !ok {
 			t.Errorf("flat manifest missing %q: %s", key, data)
@@ -109,7 +109,7 @@ func TestWriteManifest(t *testing.T) {
 	}
 }
 
-func TestOldManifestDefaultsMissingBuffersToZero(t *testing.T) {
+func TestOldManifestDefaultsMissingQueuesToZero(t *testing.T) {
 	const old = `{
 		"benchmark":"Q","nodes":3,"workers":1,"payload":0,
 		"rate":0,"stream_mode":"dual","rep":1
@@ -118,8 +118,8 @@ func TestOldManifestDefaultsMissingBuffersToZero(t *testing.T) {
 	if err := json.Unmarshal([]byte(old), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.SendBuffer != 0 || m.RecvBuffer != 0 {
-		t.Fatalf("missing buffers decoded as send=%d recv=%d, want zero", m.SendBuffer, m.RecvBuffer)
+	if m.SendQueue != 0 || m.RecvQueue != 0 {
+		t.Fatalf("missing queues decoded as send=%d recv=%d, want zero", m.SendQueue, m.RecvQueue)
 	}
 }
 

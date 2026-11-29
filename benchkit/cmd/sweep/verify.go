@@ -242,13 +242,13 @@ func verifyAggCSV(path string, specs []runSpec) ([]verifyFinding, error) {
 }
 
 // aggRowMatches reports whether an agg.csv row, given as dimension column →
-// value, holds the configuration of spec. A spec buffer size of 0 selects the
+// value, holds the configuration of spec. A spec queue size of 0 selects the
 // binary's default, and the row records the size the binary used, so 0 matches
-// any send_buffer or recv_buffer value.
+// any send_queue or recv_queue value.
 func aggRowMatches(schema dimensionSchema, row map[string]string, spec runSpec) bool {
 	want := schema.values(spec.Dimensions)
 	for i, name := range schema.columns() {
-		if (name == "send_buffer" || name == "recv_buffer") && want[i] == "0" {
+		if (name == "send_queue" || name == "recv_queue") && want[i] == "0" {
 			continue
 		}
 		if row[name] != want[i] {

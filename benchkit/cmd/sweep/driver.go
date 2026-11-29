@@ -968,7 +968,7 @@ func remoteSweepCommand(cfg *config, wd, binDir, hostsCSV string) string {
 		"-netcheck=" + strconv.FormatBool(cfg.netcheck),
 		"-fd-limit=" + strconv.Itoa(cfg.fdLimit),
 	}
-	// The buffer axes default to empty, and the list flags reject an empty
+	// The queue axes default to empty, and the list flags reject an empty
 	// value, so forward them only when the launcher set them.
 	if len(cfg.sweep.sendQueues) > 0 {
 		args = append(args, "-send-queue="+joinInts(cfg.sweep.sendQueues))

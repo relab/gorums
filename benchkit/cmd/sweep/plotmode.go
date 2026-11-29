@@ -643,8 +643,8 @@ func readPlotRunsCSV(path string) ([]plotRunRecord, error) {
 			Workers:     atoiOr(field(r, col, "workers"), 0),
 			Payload:     atoiOr(field(r, col, "payload"), 0),
 			Rate:        atoiOr(field(r, col, "rate"), 0),
-			SendBuffer:  atoiOr(field(r, col, "send_buffer"), 0),
-			RecvBuffer:  atoiOr(field(r, col, "recv_buffer"), 0),
+			SendQueue:   atoiOr(field(r, col, "send_queue"), 0),
+			RecvQueue:   atoiOr(field(r, col, "recv_queue"), 0),
 			StreamMode:  field(r, col, "stream_mode"),
 			Custom:      customDims(r),
 			base:        field(r, col, "base"),
@@ -686,8 +686,8 @@ func readReportNodeCDFCSV(path string, opts reportOptions, limit int) ([]plotNod
 			Workers:    atoiOr(field(row, col, "workers"), 0),
 			Payload:    atoiOr(field(row, col, "payload"), 0),
 			Rate:       atoiOr(field(row, col, "rate"), 0),
-			SendBuffer: atoiOr(field(row, col, "send_buffer"), 0),
-			RecvBuffer: atoiOr(field(row, col, "recv_buffer"), 0),
+			SendQueue:  atoiOr(field(row, col, "send_queue"), 0),
+			RecvQueue:  atoiOr(field(row, col, "recv_queue"), 0),
 			StreamMode: field(row, col, "stream_mode"),
 			Custom:     customDims(row),
 		}
@@ -753,8 +753,8 @@ func csvCustomReader(col map[string]int) func(row []string) benchkit.CustomDimen
 
 // reportCDFReducer keeps the full CDF of the first repetition of selected
 // configurations, up to limit runs, plus one health row per node of every
-// eligible run. A configuration is the whole dimension tuple, buffer capacities
-// included, so each arm of a buffer sweep contributes its own CDF.
+// eligible run. A configuration is the whole dimension tuple, queue sizes
+// included, so each arm of a queue sweep contributes its own CDF.
 //
 // Selection spreads the panels across the sweep: a configuration is taken when it
 // is the first to measure some dimension value — a node count, payload, offered

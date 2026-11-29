@@ -1500,8 +1500,8 @@ results, err := p.Run(ctx, sel, w, opts)
             writes a protojson <code>.json</code> sibling for each (for inspection), and prints a
             summary table. In driver mode, successful runs are reduced to compact plot CSVs on the driver; failed-run
             <code>.binpb</code> files are downloaded with the compact results. Per-run output files are named
-            <code>&lt;label&gt;_&lt;bench&gt;_N&lt;n&gt;_W&lt;w&gt;_P&lt;p&gt;[_R&lt;rate&gt;][_SB&lt;send&gt;][_RB&lt;recv&gt;][_&lt;name&gt;=&lt;value&gt;…]_S&lt;stream&gt;_r&lt;rep&gt;_&lt;host&gt;_&lt;port&gt;</code>.
-            The <code>_SB</code> and <code>_RB</code> components appear only when that buffer is swept, and one
+            <code>&lt;label&gt;_&lt;bench&gt;_N&lt;n&gt;_W&lt;w&gt;_P&lt;p&gt;[_R&lt;rate&gt;][_SQ&lt;send&gt;][_RQ&lt;recv&gt;][_&lt;name&gt;=&lt;value&gt;…]_S&lt;stream&gt;_r&lt;rep&gt;_&lt;host&gt;_&lt;port&gt;</code>.
+            The <code>_SQ</code> and <code>_RQ</code> components appear only when that queue is swept, and one
             <code>_&lt;name&gt;=&lt;value&gt;</code> component per custom dimension, sorted by name.</p>
 
         <h3>Flag reference</h3>
@@ -1884,14 +1884,14 @@ results, err := p.Run(ctx, sel, w, opts)
                 <tr><th style="width:32%">Figure</th><th>Shows</th><th>Requires variation in</th></tr>
             </thead>
             <tbody>
-                <tr><td><code>throughput_vs_{nodes,workers,payload,rate,send_buffer,recv_buffer}</code></td><td>Aggregate throughput vs a sweep dimension, faceted by the fewest-valued other dimension</td><td>that dimension</td></tr>
-                <tr><td><code>latency_vs_{nodes,workers,payload,rate,send_buffer,recv_buffer}</code></td><td>Median (p50) latency vs a sweep dimension</td><td>that dimension</td></tr>
+                <tr><td><code>throughput_vs_{nodes,workers,payload,rate,send_queue,recv_queue}</code></td><td>Aggregate throughput vs a sweep dimension, faceted by the fewest-valued other dimension</td><td>that dimension</td></tr>
+                <tr><td><code>latency_vs_{nodes,workers,payload,rate,send_queue,recv_queue}</code></td><td>Median (p50) latency vs a sweep dimension</td><td>that dimension</td></tr>
                 <tr><td><code>goodput_vs_payload</code>, <code>goodput_vs_nodes</code></td><td>Cluster byte throughput (throughput × payload) — the sustained bandwidth in bytes/s</td><td><code>-payload</code> (&gt; 0)</td></tr>
                 <tr><td><code>mem_per_op_vs_nodes</code>, <code>allocs_per_op_vs_nodes</code></td><td>Heap bytes/op and allocations/op vs N</td><td><code>-n</code></td></tr>
                 <tr><td><code>tl_curve_{workers,rate}</code></td><td>Latency vs achieved throughput, one panel per N, one point per level of the load dimension the curve traces along; split into scale-band figures when peak latencies span a wide range. A sweep that varies both load dimensions gets one figure per dimension</td><td><code>-workers</code> or <code>-rate</code> (per N)</td></tr>
-                <tr><td><code>throughput_ratio_vs_{nodes,workers,payload,rate,send_buffer,recv_buffer}</code>, <code>latency_ratio_vs_{nodes,workers,payload,rate,send_buffer,recv_buffer}</code></td><td>Non-baseline/baseline ratio vs a sweep dimension, faceted by the fewest-valued other dimension, with a parity reference line</td><td>exactly two <code>-stream-mode</code>s per configuration, that dimension varying within one comparable series, and — for the latency ratio — latency data in both modes</td></tr>
+                <tr><td><code>throughput_ratio_vs_{nodes,workers,payload,rate,send_queue,recv_queue}</code>, <code>latency_ratio_vs_{nodes,workers,payload,rate,send_queue,recv_queue}</code></td><td>Non-baseline/baseline ratio vs a sweep dimension, faceted by the fewest-valued other dimension, with a parity reference line</td><td>exactly two <code>-stream-mode</code>s per configuration, that dimension varying within one comparable series, and — for the latency ratio — latency data in both modes</td></tr>
                 <tr><td><code>metric_&lt;name&gt;_vs_&lt;dim&gt;</code></td><td>Under a &ldquo;Named metrics&rdquo; heading: one named metric vs a sweep dimension, faceted like <code>throughput_vs_*</code>. A series plots its median (<code>&lt;name&gt;.p50_us</code>, in ms); a counter plots its largest per-node value (<code>&lt;name&gt;.max</code>, in its unit)</td><td>that dimension, and a value of the metric in some configuration</td></tr>
-                <tr><td><code>per_node_cdf</code></td><td>One figure whose panels are per-node latency CDFs, three to a row and fifteen to a page, one panel per run. Runs are the first repetition of a configuration (the full dimension tuple, buffer capacities included) selected to spread across the sweep: a configuration earns a panel when it is the first to measure some dimension value, so the panels cover every node count, payload, rate, and mode rather than crowding into whichever corner sorts first. The remaining panels are filled in run order, so the page is used</td><td>nothing — produced for any run with CDF data</td></tr>
+                <tr><td><code>per_node_cdf</code></td><td>One figure whose panels are per-node latency CDFs, three to a row and fifteen to a page, one panel per run. Runs are the first repetition of a configuration (the full dimension tuple, queue sizes included) selected to spread across the sweep: a configuration earns a panel when it is the first to measure some dimension value, so the panels cover every node count, payload, rate, and mode rather than crowding into whichever corner sorts first. The remaining panels are filled in run order, so the page is used</td><td>nothing — produced for any run with CDF data</td></tr>
                 <tr><td><code>node_health</code></td><td>Hosts × configurations heatmap of per-node throughput relative to each run's median; a slow host shows as a red cell, and a host absent from a configuration as a grey one. A color scale below the grid states the range</td><td>nothing — produced for any sweep</td></tr>
                 <tr><td><code>degraded_share</code></td><td>Heatmap of the degraded-repetition fraction, node count and mode on one axis and the remaining varying dimensions on the other, so one configuration label is split over two axes instead of crowding one</td><td>any degraded repetition</td></tr>
                 <tr><td><code>run_status</code></td><td>Table of run outcomes (succeeded/degraded/failed/skipped) per node count</td><td>any degraded, failed, or skipped run</td></tr>
@@ -1901,7 +1901,7 @@ results, err := p.Run(ctx, sel, w, opts)
         </table>
         <p>Three flags re-shape the report without re-running the sweep. <code>-exclude DIM=VALUE</code>
             (comma-separated; dims: <code>nodes</code>, <code>workers</code>, <code>payload</code>, <code>rate</code>,
-            <code>send_buffer</code>, <code>recv_buffer</code>, <code>stream_mode</code>, <code>benchmark</code>, or a
+            <code>send_queue</code>, <code>recv_queue</code>, <code>stream_mode</code>, <code>benchmark</code>, or a
             <code>-dim</code> name)
             drops matching data points — useful when one extreme
             value stretches every axis and hides the differences among the rest, e.g. <code>-exclude nodes=58</code>
@@ -1998,7 +1998,7 @@ results, err := p.Run(ctx, sel, w, opts)
         <pre>./cmd/sweep/sweep -plot &lt;collected-outdir&gt;</pre>
     </div>
 
-    <h3>Buffer sizing - <code>throughput_vs_send_buffer</code>, <code>throughput_vs_recv_buffer</code></h3>
+    <h3>Queue sizing - <code>throughput_vs_send_queue</code>, <code>throughput_vs_recv_queue</code></h3>
 
     <p>The send queue is the per-node queue of outbound requests
         (<code>-send-queue</code>, default 4096); the receive queue holds received requests that wait for the running
@@ -2009,7 +2009,7 @@ results, err := p.Run(ctx, sel, w, opts)
     <p>The receive queue only affects benchmarks whose handlers reply, so sweep it with two-way calls. The send
         queue's depth is only exercised by a caller that pipelines, so include <code>AsyncMulticast</code> and set
         <code>-max-async</code> above the largest capacity under test, or the async depth becomes the limiter
-        instead of the buffer.</p>
+        instead of the queue.</p>
 
     <p>Receive-side recipe:</p>
     <div class="command-block">
@@ -2026,7 +2026,7 @@ results, err := p.Run(ctx, sel, w, opts)
     <p>Both sides at once, as a grid:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep buffers -n 5 -workers 8 -send-queue 64,1024 -recv-queue 16,4096 -benchmarks QuorumCall,AsyncMulticast -duration 20s -trim 5s -reps 3 -extra-args '-max-async=8192'</pre>
+        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep queues -n 5 -workers 8 -send-queue 64,1024 -recv-queue 16,4096 -benchmarks QuorumCall,AsyncMulticast -duration 20s -trim 5s -reps 3 -extra-args '-max-async=8192'</pre>
     </div>
 
     <p>Measurements on an 8-node LAN cluster found both curves flat: across receive queue sizes 0, 1, 16, and

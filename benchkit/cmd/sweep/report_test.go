@@ -35,11 +35,11 @@ func TestFacetFor(t *testing.T) {
 	}
 }
 
-// TestPlanFiguresBufferDimensions verifies that a swept buffer capacity is
-// plotted like any other dimension, and that a buffer the sweep did not vary
+// TestPlanFiguresQueueDimensions verifies that a swept queue size is
+// plotted like any other dimension, and that a queue the sweep did not vary
 // plans no figure. The unset marker is a constant, so it must not read as a
 // varying dimension.
-func TestPlanFiguresBufferDimensions(t *testing.T) {
+func TestPlanFiguresQueueDimensions(t *testing.T) {
 	tests := []struct {
 		name       string
 		sendQueues []int
@@ -48,24 +48,24 @@ func TestPlanFiguresBufferDimensions(t *testing.T) {
 		notWant    []string
 	}{
 		{
-			name:       "SendBufferVaries",
+			name:       "SendQueueVaries",
 			sendQueues: []int{64, 256, 1024},
 			recvQueues: []int{0},
-			want:       []string{"throughput_vs_send_buffer", "latency_vs_send_buffer"},
-			notWant:    []string{"throughput_vs_recv_buffer"},
+			want:       []string{"throughput_vs_send_queue", "latency_vs_send_queue"},
+			notWant:    []string{"throughput_vs_recv_queue"},
 		},
 		{
-			name:       "RecvBufferVaries",
+			name:       "RecvQueueVaries",
 			sendQueues: []int{0},
 			recvQueues: []int{0, 16},
-			want:       []string{"throughput_vs_recv_buffer", "latency_vs_recv_buffer"},
-			notWant:    []string{"throughput_vs_send_buffer"},
+			want:       []string{"throughput_vs_recv_queue", "latency_vs_recv_queue"},
+			notWant:    []string{"throughput_vs_send_queue"},
 		},
 		{
 			name:       "NeitherVaries",
 			sendQueues: []int{0},
 			recvQueues: []int{0},
-			notWant:    []string{"throughput_vs_send_buffer", "throughput_vs_recv_buffer"},
+			notWant:    []string{"throughput_vs_send_queue", "throughput_vs_recv_queue"},
 		},
 	}
 	for _, tt := range tests {
@@ -75,7 +75,7 @@ func TestPlanFiguresBufferDimensions(t *testing.T) {
 				for _, rb := range tt.recvQueues {
 					agg = append(agg, aggRunRecord{
 						Benchmark: "Q", Nodes: 3, Workers: 1,
-						SendBuffer: sb, RecvBuffer: rb, StreamMode: "dual",
+						SendQueue: sb, RecvQueue: rb, StreamMode: "dual",
 						reps: 3, throughput: aggStat{mean: 1000, n: 3},
 						p50US: aggStat{mean: 1000, n: 3},
 					})
@@ -92,7 +92,7 @@ func TestPlanFiguresBufferDimensions(t *testing.T) {
 			}
 			for _, bad := range tt.notWant {
 				if slugs[bad] {
-					t.Errorf("unexpected figure %q planned for a buffer that does not vary", bad)
+					t.Errorf("unexpected figure %q planned for a queue that does not vary", bad)
 				}
 			}
 		})
@@ -300,18 +300,18 @@ func TestPlanFiguresRatioMetricAware(t *testing.T) {
 
 // TestMetricVsCallUsesHumanFacetLabel verifies that metricVsCall passes the
 // facet dimension's human-readable dimLabel, not the raw CSV column name, so
-// a facet panel titled "send_buffer = 4096" instead reads "Send queue
-// capacity (requests) = 4096". Passing none for facet must also pass none
+// a facet panel titled "send_queue = 4096" instead reads "Send queue
+// size (requests) = 4096". Passing none for facet must also pass none
 // for facet-label rather than an empty label.
 func TestMetricVsCallUsesHumanFacetLabel(t *testing.T) {
 	withFacet := metricVsCall(figureSpec{
 		xcol: "workers", ycol: "throughput", bandCol: "throughput_ci95",
-		facet: "send_buffer",
+		facet: "send_queue",
 	})
-	if !strings.Contains(withFacet, `facet-label: "Send queue capacity (requests)"`) {
+	if !strings.Contains(withFacet, `facet-label: "Send queue size (requests)"`) {
 		t.Errorf("metricVsCall missing human facet-label:\n%s", withFacet)
 	}
-	if strings.Contains(withFacet, `facet-label: "send_buffer"`) {
+	if strings.Contains(withFacet, `facet-label: "send_queue"`) {
 		t.Errorf("metricVsCall used the raw column name as facet-label:\n%s", withFacet)
 	}
 
@@ -422,7 +422,7 @@ func TestExperimentSummary(t *testing.T) {
 	if got != want {
 		t.Errorf("experimentSummary =\n%q\nwant\n%q", got, want)
 	}
-	if strings.Contains(got, "rate") || strings.Contains(got, "buffer") {
+	if strings.Contains(got, "rate") || strings.Contains(got, "queue") {
 		t.Errorf("experimentSummary names a dimension the sweep left unset: %q", got)
 	}
 }
@@ -491,7 +491,7 @@ func TestGenerateReportCompiles(t *testing.T) {
 	for _, n := range []int{3, 9} {
 		for _, w := range []int{2, 4, 8, 16} {
 			for _, p := range []int{0, 1024, 16384} {
-				for _, sendBuffer := range []int{0, 256} {
+				for _, sendQueue := range []int{0, 256} {
 					for _, m := range []string{"dual", "dedup"} {
 						lat := 500.0 + float64(w*50) + float64(p)/100
 						thr := float64(w) * 5000 * float64(n) / 3
@@ -499,7 +499,7 @@ func TestGenerateReportCompiles(t *testing.T) {
 						for _, jitter := range []float64{0.98, 1.02} {
 							runs = append(runs, plotRunRecord{
 								Benchmark: "Q", Nodes: n, Workers: w, Payload: p,
-								SendBuffer: sendBuffer, StreamMode: m,
+								SendQueue: sendQueue, StreamMode: m,
 								status:      runStatusSucceeded,
 								throughput:  thr * jitter,
 								allocsPerOp: 12, memPerOp: 2048,
@@ -823,7 +823,7 @@ func TestPlanFiguresCustomDimensions(t *testing.T) {
 	for _, want := range []string{
 		`xcol: "d"`,
 		`xlabel: [#text("d")]`,
-		`dims: ("nodes", "workers", "payload", "rate", "send_buffer", "recv_buffer", "d", "ready",)`,
+		`dims: ("nodes", "workers", "payload", "rate", "send_queue", "recv_queue", "d", "ready",)`,
 	} {
 		if !strings.Contains(call, want) {
 			t.Errorf("figureCall = %s\nwant it to contain %s", call, want)

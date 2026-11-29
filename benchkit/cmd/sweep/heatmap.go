@@ -140,7 +140,7 @@ func writeNodeHealthCSV(path string, rows []nodeHealthRecord) error {
 	}
 	varying := varyingDimensions(configs)
 	schema := newDimensionSchema(configs)
-	omit := []string{"workers", "payload", "rate", "send_buffer", "recv_buffer"}
+	omit := []string{"workers", "payload", "rate", "send_queue", "recv_queue"}
 	return writeCSV(path,
 		append(schema.columns(omit...), "col", "host", "throughput", "rel", "runs"),
 		rows, func(r nodeHealthRecord) []string {
@@ -202,7 +202,7 @@ var degradedShareRowDims = map[string]bool{"benchmark": true, "nodes": true, "st
 // writeDegradedShareCSV writes the degraded-fraction rows with the compact row
 // and column labels the heatmap uses as its axes. Both name only the dimensions
 // that vary across the rows, so a sweep that held the worker count and the
-// buffer capacities fixed does not repeat them in every label.
+// queue sizes fixed does not repeat them in every label.
 func writeDegradedShareCSV(path string, rows []degradedShareRecord) error {
 	configs := make([]benchkit.Dimensions, len(rows))
 	for i, r := range rows {

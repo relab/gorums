@@ -10,7 +10,7 @@ import (
 func TestDimensionProjections(t *testing.T) {
 	full := benchkit.Dimensions{
 		Benchmark: "Q", Nodes: 9, Workers: 8, Payload: 1024, Rate: 5000,
-		SendBuffer: 256, RecvBuffer: 16, StreamMode: "dual", Custom: custom("d", "20"),
+		SendQueue: 256, RecvQueue: 16, StreamMode: "dual", Custom: custom("d", "20"),
 	}
 
 	comparison := comparisonDimensions(full)
@@ -21,14 +21,14 @@ func TestDimensionProjections(t *testing.T) {
 	}
 
 	if got, want := loadScaleDimensions(full, []string{"workers"}), (benchkit.Dimensions{
-		Payload: 1024, Rate: 5000, SendBuffer: 256, RecvBuffer: 16,
+		Payload: 1024, Rate: 5000, SendQueue: 256, RecvQueue: 16,
 	}); got != want {
 		t.Errorf("loadScaleDimensions = %+v, want %+v", got, want)
 	}
 	// A curve traced along the offered rate must not band by it: its points
 	// differ only in the rate, so they belong to one curve and one band.
 	if got, want := loadScaleDimensions(full, []string{"rate"}), (benchkit.Dimensions{
-		Payload: 1024, SendBuffer: 256, RecvBuffer: 16,
+		Payload: 1024, SendQueue: 256, RecvQueue: 16,
 	}); got != want {
 		t.Errorf("loadScaleDimensions with rate traced = %+v, want %+v", got, want)
 	}
@@ -45,8 +45,8 @@ func TestDimensionProjections(t *testing.T) {
 // unset numeric dimension describes no part of the experiment at all.
 func TestConfigLabel(t *testing.T) {
 	configs := []benchkit.Dimensions{
-		{Benchmark: "Q", Nodes: 9, Workers: 32, Payload: 4096, Rate: 1000, SendBuffer: 4096, StreamMode: "dedup"},
-		{Benchmark: "Q", Nodes: 15, Workers: 32, Payload: 16384, Rate: 1000, SendBuffer: 4096, StreamMode: "dual"},
+		{Benchmark: "Q", Nodes: 9, Workers: 32, Payload: 4096, Rate: 1000, SendQueue: 4096, StreamMode: "dedup"},
+		{Benchmark: "Q", Nodes: 15, Workers: 32, Payload: 16384, Rate: 1000, SendQueue: 4096, StreamMode: "dual"},
 	}
 	varying := varyingDimensions(configs)
 	for _, name := range []string{"nodes", "payload", "stream_mode"} {
@@ -54,7 +54,7 @@ func TestConfigLabel(t *testing.T) {
 			t.Errorf("varyingDimensions omits %q, which differs between the configurations", name)
 		}
 	}
-	for _, name := range []string{"benchmark", "workers", "rate", "send_buffer", "recv_buffer"} {
+	for _, name := range []string{"benchmark", "workers", "rate", "send_queue", "recv_queue"} {
 		if varying[name] {
 			t.Errorf("varyingDimensions includes %q, which every configuration shares", name)
 		}
@@ -86,15 +86,15 @@ func TestDimensionSchemaCustomColumns(t *testing.T) {
 		{Benchmark: "Idea0", Nodes: 3, Custom: custom("t", "2", "d", "20")},
 	}
 	schema := newDimensionSchema(configs)
-	want := []string{"benchmark", "nodes", "workers", "payload", "rate", "send_buffer", "recv_buffer", "stream_mode", "d", "t"}
+	want := []string{"benchmark", "nodes", "workers", "payload", "rate", "send_queue", "recv_queue", "stream_mode", "d", "t"}
 	if got := schema.columns(); !slices.Equal(got, want) {
 		t.Errorf("columns = %v, want %v", got, want)
 	}
-	if got, want := schema.values(configs[0], "workers", "payload", "rate", "send_buffer", "recv_buffer"),
+	if got, want := schema.values(configs[0], "workers", "payload", "rate", "send_queue", "recv_queue"),
 		[]string{"Baseline", "3", "", "", "1"}; !slices.Equal(got, want) {
 		t.Errorf("values = %q, want %q", got, want)
 	}
-	if got, want := schema.axes(), []string{"nodes", "workers", "payload", "rate", "send_buffer", "recv_buffer", "d", "t"}; !slices.Equal(got, want) {
+	if got, want := schema.axes(), []string{"nodes", "workers", "payload", "rate", "send_queue", "recv_queue", "d", "t"}; !slices.Equal(got, want) {
 		t.Errorf("axes = %v, want %v", got, want)
 	}
 	if got := newDimensionSchema([]benchkit.Dimensions{{Benchmark: "Q"}}).columns(); !slices.Equal(got, want[:8]) {

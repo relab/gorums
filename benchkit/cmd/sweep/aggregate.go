@@ -106,7 +106,7 @@ type aggMetric struct {
 // unless includeDegraded is set, excluded from the means (their contaminated
 // aggregates would otherwise bias the configuration). A configuration with no
 // surviving repetitions is dropped. Records are returned sorted by
-// benchmark, nodes, workers, payload, rate, buffer sizes, then stream mode.
+// benchmark, nodes, workers, payload, rate, queue sizes, then stream mode.
 func aggregateReps(runs []plotRunRecord, includeDegraded bool) []aggRunRecord {
 	type bucket struct {
 		thr, allocs, mem      []float64
