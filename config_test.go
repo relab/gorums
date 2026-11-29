@@ -39,60 +39,60 @@ func TestNewConfig(t *testing.T) {
 		wantErr  string
 	}{
 		{
-			name:     "WithNodeList/Success",
-			nodes:    gorums.WithNodeList(nodeList),
+			name:     "NodeList/Success",
+			nodes:    gorums.NodeList(nodeList),
 			wantSize: len(nodeList),
 		},
 		{
-			name:     "WithNodes/Success",
-			nodes:    gorums.WithNodes(nodeMap),
+			name:     "NodeMap/Success",
+			nodes:    gorums.NodeMap(nodeMap),
 			wantSize: len(nodeMap),
 		},
 		{
-			name:    "WithNodeList/Reject/EmptyNodeList",
-			nodes:   gorums.WithNodeList([]string{}),
+			name:    "NodeList/Reject/EmptyNodeList",
+			nodes:   gorums.NodeList([]string{}),
 			wantErr: "gorums: missing required node addresses",
 		},
 		{
-			name:    "WithNodes/Reject/EmptyNodeMap",
-			nodes:   gorums.WithNodes(map[uint32]mock.NodeAddr{}),
+			name:    "NodeMap/Reject/EmptyNodeMap",
+			nodes:   gorums.NodeMap(map[uint32]mock.NodeAddr{}),
 			wantErr: "gorums: missing required node map",
 		},
 		{
-			name: "WithNodes/Reject/ZeroID",
-			nodes: gorums.WithNodes(map[uint32]mock.NodeAddr{
+			name: "NodeMap/Reject/ZeroID",
+			nodes: gorums.NodeMap(map[uint32]mock.NodeAddr{
 				0: "127.0.0.1:9080", // ID 0 should be rejected
 				1: "127.0.0.1:9081",
 			}),
 			wantErr: "gorums: node 0 is reserved",
 		},
 		{
-			name: "WithNodes/Reject/DuplicateAddress",
-			nodes: gorums.WithNodes(map[uint32]mock.NodeAddr{
+			name: "NodeMap/Reject/DuplicateAddress",
+			nodes: gorums.NodeMap(map[uint32]mock.NodeAddr{
 				1: "127.0.0.1:9081",
 				2: "127.0.0.1:9081", // Duplicate address
 			}),
 			wantErr: `gorums: address "127.0.0.1:9081" already in use by node 1`,
 		},
 		{
-			name: "WithNodeList/Reject/DuplicateAddress",
-			nodes: gorums.WithNodeList([]string{
+			name: "NodeList/Reject/DuplicateAddress",
+			nodes: gorums.NodeList([]string{
 				"127.0.0.1:9081",
 				"127.0.0.1:9081", // Duplicate address
 			}),
 			wantErr: `gorums: address "127.0.0.1:9081" already in use by node 1`,
 		},
 		{
-			name: "WithNodes/Reject/ResolvedDuplicateAddress",
-			nodes: gorums.WithNodes(map[uint32]mock.NodeAddr{
+			name: "NodeMap/Reject/ResolvedDuplicateAddress",
+			nodes: gorums.NodeMap(map[uint32]mock.NodeAddr{
 				1: "localhost:9081",
 				2: "127.0.0.1:9081", // Same resolved address
 			}),
 			wantErr: `gorums: address "127.0.0.1:9081" already in use by node 1`,
 		},
 		{
-			name: "WithNodeList/Reject/ResolvedDuplicateAddress",
-			nodes: gorums.WithNodeList([]string{
+			name: "NodeList/Reject/ResolvedDuplicateAddress",
+			nodes: gorums.NodeList([]string{
 				"localhost:9081",
 				"127.0.0.1:9081", // Same resolved address
 			}),
@@ -149,7 +149,7 @@ func TestNewConfigWithBackChannel(t *testing.T) {
 			name: "Reject/PeerServer",
 			srv: func(t *testing.T) *gorums.Server {
 				return gorums.NewServer(gorums.WithPeers(
-					1, gorums.WithNodeList(nodeList), gorumstest.InsecureDialOptions(t),
+					1, gorums.NodeList(nodeList), gorumstest.InsecureDialOptions(t),
 				))
 			},
 			wantErr: "gorums: WithBackChannel server must not be configured with WithPeers",
@@ -162,7 +162,7 @@ func TestNewConfigWithBackChannel(t *testing.T) {
 				t.Cleanup(srv.Stop)
 			}
 			cfg, closeFn, err := gorums.NewConfig(
-				gorums.WithNodeList(nodeList),
+				gorums.NodeList(nodeList),
 				gorums.WithBackChannel(srv),
 				gorumstest.InsecureDialOptions(t),
 			)
@@ -312,7 +312,7 @@ func assertPanic(t *testing.T, wantPrefix string, fn func()) {
 }
 
 func TestConfigExtend(t *testing.T) {
-	initialNodes := gorums.WithNodeList(nodeList[:2]) // {1,2}
+	initialNodes := gorums.NodeList(nodeList[:2]) // {1,2}
 
 	tests := []struct {
 		name         string
@@ -328,48 +328,48 @@ func TestConfigExtend(t *testing.T) {
 			wantSize:     2,
 		},
 		{
-			name:         "WithNodeList/Success",
+			name:         "NodeList/Success",
 			initialNodes: initialNodes,
-			extendNodes:  gorums.WithNodeList(nodeList[2:]),
+			extendNodes:  gorums.NodeList(nodeList[2:]),
 			wantSize:     len(nodeList),
 		},
 		{
-			name:         "WithNodes/Success",
+			name:         "NodeMap/Success",
 			initialNodes: initialNodes,
-			extendNodes: gorums.WithNodes(map[uint32]mock.NodeAddr{
+			extendNodes: gorums.NodeMap(map[uint32]mock.NodeAddr{
 				10: "127.0.0.1:9090",
 				11: "127.0.0.1:9091",
 			}),
 			wantSize: 4, // 2 initial + 2 new
 		},
 		{
-			name:         "WithNodes/Reject/ZeroID",
+			name:         "NodeMap/Reject/ZeroID",
 			initialNodes: initialNodes,
-			extendNodes: gorums.WithNodes(map[uint32]mock.NodeAddr{
+			extendNodes: gorums.NodeMap(map[uint32]mock.NodeAddr{
 				0: "127.0.0.1:9090", // ID 0 should be rejected
 			}),
 			wantErr: "gorums: node 0 is reserved",
 		},
 		{
-			name:         "WithNodes/Reject/IDConflict",
+			name:         "NodeMap/Reject/IDConflict",
 			initialNodes: initialNodes,
-			extendNodes: gorums.WithNodes(map[uint32]mock.NodeAddr{
+			extendNodes: gorums.NodeMap(map[uint32]mock.NodeAddr{
 				2: "127.0.0.1:9090", // ID 2 already exists, rejected
 			}),
 			wantErr: `gorums: node 2 already in use by "127.0.0.1:9082"`,
 		},
 		{
-			name:         "WithNodes/Reject/AddressConflict",
+			name:         "NodeMap/Reject/AddressConflict",
 			initialNodes: initialNodes,
-			extendNodes: gorums.WithNodes(map[uint32]mock.NodeAddr{
+			extendNodes: gorums.NodeMap(map[uint32]mock.NodeAddr{
 				3: "127.0.0.1:9081", // Same address as ID 1
 			}),
 			wantErr: `gorums: address "127.0.0.1:9081" already in use by node 1`,
 		},
 		{
-			name:         "WithNodes/Reject/ResolvedAddressConflict",
+			name:         "NodeMap/Reject/ResolvedAddressConflict",
 			initialNodes: initialNodes,
-			extendNodes: gorums.WithNodes(map[uint32]mock.NodeAddr{
+			extendNodes: gorums.NodeMap(map[uint32]mock.NodeAddr{
 				3: "localhost:9081", // Resolves to same as existing node 1
 			}),
 			wantErr: `gorums: address "127.0.0.1:9081" already in use by node 1`,
@@ -408,7 +408,7 @@ func TestConfigExtendConcurrent(t *testing.T) {
 
 	// Create base configuration so that concurrent Extend operations share the
 	// same node registry.
-	cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList(addrs[0:1]), gorumstest.DialOptions(t))
+	cfg, closeFn, err := gorums.NewConfig(gorums.NodeList(addrs[0:1]), gorumstest.DialOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +430,7 @@ func TestConfigExtendConcurrent(t *testing.T) {
 	for i := range nodeMaps {
 		wg.Go(func() {
 			// Exercise concurrent configuration creation against the same node registry.
-			c, err := cfg.Extend(gorums.WithNodes(nodeMaps[i]))
+			c, err := cfg.Extend(gorums.NodeMap(nodeMaps[i]))
 			if err != nil {
 				errCh <- err
 				return
@@ -468,12 +468,12 @@ func TestConfigClose(t *testing.T) {
 
 	t.Run("ClosesExtendedNodes", func(t *testing.T) {
 		addrs := gorumstest.Servers(t, 2, nil)
-		cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList(addrs[:1]), gorumstest.DialOptions(t))
+		cfg, closeFn, err := gorums.NewConfig(gorums.NodeList(addrs[:1]), gorumstest.DialOptions(t))
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(closeFn)
-		ext, err := cfg.Extend(gorums.WithNodeList(addrs[1:]))
+		ext, err := cfg.Extend(gorums.NodeList(addrs[1:]))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -490,7 +490,7 @@ func TestConfigClose(t *testing.T) {
 
 	t.Run("Idempotent", func(t *testing.T) {
 		addrs := gorumstest.Servers(t, 1, nil)
-		cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList(addrs), gorumstest.DialOptions(t))
+		cfg, closeFn, err := gorums.NewConfig(gorums.NodeList(addrs), gorumstest.DialOptions(t))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -513,13 +513,13 @@ func TestConfigClose(t *testing.T) {
 			name  string
 			nodes gorums.NodeSource
 		}{
-			{name: "NewNode", nodes: gorums.WithNodeList(addrs[1:])},
-			{name: "ExistingNode", nodes: gorums.WithNodes(map[uint32]mock.NodeAddr{1: mock.NodeAddr(addrs[0])})},
+			{name: "NewNode", nodes: gorums.NodeList(addrs[1:])},
+			{name: "ExistingNode", nodes: gorums.NodeMap(map[uint32]mock.NodeAddr{1: mock.NodeAddr(addrs[0])})},
 			{name: "NilNodeSource", nodes: nil},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList(addrs[:1]), gorumstest.DialOptions(t))
+				cfg, closeFn, err := gorums.NewConfig(gorums.NodeList(addrs[:1]), gorumstest.DialOptions(t))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -540,7 +540,7 @@ func TestConfigClose(t *testing.T) {
 		addrs := gorumstest.Servers(t, 1, nil)
 		// NewConfig builds node 1 before it rejects the duplicate address, so
 		// it must close node 1 itself; goleak checks that at cleanup.
-		cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList([]string{addrs[0], addrs[0]}), gorumstest.DialOptions(t))
+		cfg, closeFn, err := gorums.NewConfig(gorums.NodeList([]string{addrs[0], addrs[0]}), gorumstest.DialOptions(t))
 		if err == nil {
 			closeFn()
 			t.Fatalf("NewConfig() with a duplicate address = %v, nil; want error", cfg.NodeIDs())
@@ -553,7 +553,7 @@ func TestConfigClose(t *testing.T) {
 	t.Run("ConcurrentExtend", func(t *testing.T) {
 		addrs := gorumstest.Servers(t, 2, nil)
 		for range 10 {
-			cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList(addrs[:1]), gorumstest.DialOptions(t))
+			cfg, closeFn, err := gorums.NewConfig(gorums.NodeList(addrs[:1]), gorumstest.DialOptions(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -563,7 +563,7 @@ func TestConfigClose(t *testing.T) {
 				// Extend either joins the pool before close takes its snapshot
 				// and is closed with it, or it fails. Neither outcome may leave
 				// a live node behind; goleak checks that at cleanup.
-				_, _ = cfg.Extend(gorums.WithNodeList(addrs[1:]))
+				_, _ = cfg.Extend(gorums.NodeList(addrs[1:]))
 			})
 			wg.Wait()
 		}
@@ -598,7 +598,7 @@ func TestConfigUnion(t *testing.T) {
 
 	// Add newNodes to c1 using Extend (gets IDs 4, 5)
 	newNodes := []string{"127.0.0.1:9084", "127.0.0.1:9085"}
-	c3, err := c1.Extend(gorums.WithNodeList(newNodes)) // c3 = {1, 2, 3, 4, 5}
+	c3, err := c1.Extend(gorums.NodeList(newNodes)) // c3 = {1, 2, 3, 4, 5}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +645,7 @@ func TestConfigDifference(t *testing.T) {
 	c1 := gorumstest.UnreachableConfig(t, nodeList...) // c1 = {1, 2, 3}
 
 	newNodes := []string{"127.0.0.1:9084", "127.0.0.1:9085"}
-	c3, err := c1.Extend(gorums.WithNodeList(newNodes)) // c3 = {1, 2, 3, 4, 5}
+	c3, err := c1.Extend(gorums.NodeList(newNodes)) // c3 = {1, 2, 3, 4, 5}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +733,7 @@ func TestConfigImmutability(t *testing.T) {
 }
 
 func TestConfigWithoutErrors(t *testing.T) {
-	cfg, closeFn, err := gorums.NewConfig(gorums.WithNodes(nodeMap), gorumstest.InsecureDialOptions(t))
+	cfg, closeFn, err := gorums.NewConfig(gorums.NodeMap(nodeMap), gorumstest.InsecureDialOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -803,7 +803,7 @@ func TestConfigWithoutErrors(t *testing.T) {
 // instead of the resolved IP.
 func TestConfigNodeAddress(t *testing.T) {
 	const addr = "localhost:9081"
-	cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList([]string{addr}), gorumstest.InsecureDialOptions(t))
+	cfg, closeFn, err := gorums.NewConfig(gorums.NodeList([]string{addr}), gorumstest.InsecureDialOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -832,7 +832,7 @@ func TestConfigHostnameTLS(t *testing.T) {
 	_, port, _ := net.SplitHostPort(lis.Addr().String())
 	addr := fmt.Sprintf("localhost:%s", port)
 	cfg, closeFn, err := gorums.NewConfig(
-		gorums.WithNodeList([]string{addr}),
+		gorums.NodeList([]string{addr}),
 		gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{RootCAs: pool}))),
 	)
 	if err != nil {

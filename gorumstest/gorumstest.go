@@ -190,7 +190,7 @@ func UnreachableConfig(t testing.TB, addrs ...string) gorums.Config {
 	if len(addrs) == 0 {
 		addrs = []string{unreachableSentinelAddr}
 	}
-	cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList(addrs), InsecureDialOptions(t))
+	cfg, closeFn, err := gorums.NewConfig(gorums.NodeList(addrs), InsecureDialOptions(t))
 	if err != nil {
 		t.Fatalf("NewConfig: %v", err)
 	}

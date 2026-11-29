@@ -115,7 +115,7 @@ func equalNodeIDs(ids []uint32) func(Config) bool {
 
 // peerNodes creates the peer NodeSource used by the E2E tests.
 func peerNodes() NodeSource {
-	return WithNodes(map[uint32]mock.NodeAddr{
+	return NodeMap(map[uint32]mock.NodeAddr{
 		1: "127.0.0.1:9001",
 		2: "127.0.0.1:9002",
 	})
@@ -129,7 +129,7 @@ func peerNodes() NodeSource {
 func connectAsPeer(t *testing.T, peerID uint32, addrs []string) (Config, func()) {
 	t.Helper()
 	peerMD := conn.MetadataWithNodeID(peerID)
-	cfg, closeFn, err := NewConfig(WithNodeList(addrs), testDialOptions(t), WithMetadata(peerMD))
+	cfg, closeFn, err := NewConfig(NodeList(addrs), testDialOptions(t), WithMetadata(peerMD))
 	if err != nil {
 		t.Fatalf("NewConfig() error: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestConfigExtendUsesKnownDedupPeer(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			insecureDialOpts := WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials()))
-			srv := NewServer(WithPeers(2, WithNodes(peers), insecureDialOpts), WithStreamDedup())
+			srv := NewServer(WithPeers(2, NodeMap(peers), insecureDialOpts), WithStreamDedup())
 			t.Cleanup(srv.Stop)
 			if tt.connected {
 				peerStream := mock.NewBidiStream[*stream.Message]()
@@ -170,13 +170,13 @@ func TestConfigExtendUsesKnownDedupPeer(t *testing.T) {
 				t.Cleanup(cleanup)
 			}
 
-			initial, closeFn, err := NewConfig(WithNodes(map[uint32]mock.NodeAddr{2: peers[2]}), insecureDialOpts, withServer(srv), conn.WithStreamDedup())
+			initial, closeFn, err := NewConfig(NodeMap(map[uint32]mock.NodeAddr{2: peers[2]}), insecureDialOpts, withServer(srv), conn.WithStreamDedup())
 			if err != nil {
 				t.Fatalf("initial configuration: %v", err)
 			}
 			t.Cleanup(closeFn)
 
-			extended, err := initial.Extend(WithNodes(map[uint32]mock.NodeAddr{1: peers[1]}))
+			extended, err := initial.Extend(NodeMap(map[uint32]mock.NodeAddr{1: peers[1]}))
 			if err != nil {
 				t.Fatalf("Extend: %v", err)
 			}
@@ -214,7 +214,7 @@ func TestStreamDedupBorrowValidatesPeerAddress(t *testing.T) {
 		3: "127.0.0.1:9083", // self (localID 3)
 	}
 	insecureDialOpts := WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials()))
-	srv := NewServer(WithPeers(3, WithNodes(peers), insecureDialOpts), WithStreamDedup())
+	srv := NewServer(WithPeers(3, NodeMap(peers), insecureDialOpts), WithStreamDedup())
 	t.Cleanup(srv.Stop)
 
 	tests := []struct {
@@ -235,7 +235,7 @@ func TestStreamDedupBorrowValidatesPeerAddress(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, closeFn, err := NewConfig(WithNodes(tt.nodes), insecureDialOpts, withServer(srv), conn.WithStreamDedup())
+			_, closeFn, err := NewConfig(NodeMap(tt.nodes), insecureDialOpts, withServer(srv), conn.WithStreamDedup())
 			if err == nil {
 				t.Cleanup(closeFn)
 				t.Fatalf("newConfig succeeded; want error containing %q", tt.wantErr)
@@ -351,7 +351,7 @@ func TestUnknownPeerIgnored(t *testing.T) {
 	srv, addrs := testPeerServer(t)
 
 	// Connect without metadata (external client) and with an unknown ID.
-	_, closeFn, err := NewConfig(WithNodeList(addrs), testDialOptions(t))
+	_, closeFn, err := NewConfig(NodeList(addrs), testDialOptions(t))
 	if err != nil {
 		t.Fatalf("NewConfig() error: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestKnownPeerServerCallsClient(t *testing.T) {
 		return nil
 	})
 	peerMD := conn.MetadataWithNodeID(2)
-	_, closeFn, err := NewConfig(WithNodeList(addrs), testDialOptions(t), WithMetadata(peerMD), withServer(clientSrv))
+	_, closeFn, err := NewConfig(NodeList(addrs), testDialOptions(t), WithMetadata(peerMD), withServer(clientSrv))
 	if err != nil {
 		t.Fatalf("NewConfig() error: %v", err)
 	}
@@ -450,7 +450,7 @@ func testClientServer(t *testing.T) (*Server, []string) {
 // calls to it.
 func connectAsPeerClient(t *testing.T, addrs []string) (Config, func()) {
 	t.Helper()
-	cfg, closeFn, err := NewConfig(WithNodeList(addrs), testDialOptions(t), withServer(NewServer()))
+	cfg, closeFn, err := NewConfig(NodeList(addrs), testDialOptions(t), withServer(NewServer()))
 	if err != nil {
 		t.Fatalf("NewConfig() error: %v", err)
 	}
@@ -564,7 +564,7 @@ func TestConnectedClientsServerCallsClient(t *testing.T) {
 		wg.Done()
 		return nil
 	})
-	clientConfig, closeFn, err := NewConfig(WithNodeList(addrs), testDialOptions(t), withServer(clientSrv))
+	clientConfig, closeFn, err := NewConfig(NodeList(addrs), testDialOptions(t), withServer(clientSrv))
 	if err != nil {
 		t.Fatalf("NewConfig() error: %v", err)
 	}

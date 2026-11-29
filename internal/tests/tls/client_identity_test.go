@@ -34,7 +34,7 @@ func TestClientIdentityCheck(t *testing.T) {
 			for _, srv := range servers {
 				nodes[srv.NodeID()] = peerNode{srv.Addr(), nodeIdentity(tt.identities[srv.NodeID()])}
 			}
-			cfg, closeFn, err := gorums.NewConfig(gorums.WithNodes(nodes),
+			cfg, closeFn, err := gorums.NewConfig(gorums.NodeMap(nodes),
 				dialOpt,
 				gorums.WithTransportCredentials(ca.dialCreds()),
 			)
@@ -67,7 +67,7 @@ func TestClientIdentityCheck(t *testing.T) {
 func TestClientIdentityInsecure(t *testing.T) {
 	servers := gorumstest.LocalServers(t, 1)
 	cfg, closeFn, err := gorums.NewConfig(
-		gorums.WithNodes(map[gorums.ID]peerNode{1: {servers[0].Addr(), nodeIdentity(1)}}),
+		gorums.NodeMap(map[gorums.ID]peerNode{1: {servers[0].Addr(), nodeIdentity(1)}}),
 		gorumstest.DialOptions(t),
 		gorums.WithTransportCredentials(insecure.NewCredentials()),
 	)

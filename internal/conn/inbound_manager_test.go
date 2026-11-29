@@ -38,7 +38,7 @@ func newInboundManager(t *testing.T, myID uint32, peerNodes NodeSource, onConfig
 // newTestInboundManager creates an InboundManager with myID and three known peers.
 func newTestInboundManager(t *testing.T, myID uint32) *InboundManager {
 	t.Helper()
-	im := newInboundManager(t, myID, WithNodes(map[uint32]mock.NodeAddr{
+	im := newInboundManager(t, myID, NodeMap(map[uint32]mock.NodeAddr{
 		1: "127.0.0.1:9081",
 		2: "127.0.0.1:9082",
 		3: "127.0.0.1:9083",
@@ -56,7 +56,7 @@ func TestNewInboundManager(t *testing.T) {
 	}{
 		{
 			name: "ValidNodes",
-			opt: WithNodes(map[uint32]mock.NodeAddr{
+			opt: NodeMap(map[uint32]mock.NodeAddr{
 				1: "127.0.0.1:9081",
 				2: "127.0.0.1:9082",
 				3: "127.0.0.1:9083",
@@ -66,12 +66,12 @@ func TestNewInboundManager(t *testing.T) {
 		},
 		{
 			name:    "EmptyMapRejected",
-			opt:     WithNodes(map[uint32]mock.NodeAddr{}),
+			opt:     NodeMap(map[uint32]mock.NodeAddr{}),
 			wantErr: "missing required node map",
 		},
 		{
 			name: "NodeZeroRejected",
-			opt: WithNodes(map[uint32]mock.NodeAddr{
+			opt: NodeMap(map[uint32]mock.NodeAddr{
 				0: "127.0.0.1:9080",
 				1: "127.0.0.1:9081",
 			}),
@@ -79,7 +79,7 @@ func TestNewInboundManager(t *testing.T) {
 		},
 		{
 			name: "DuplicateAddressRejected",
-			opt: WithNodes(map[uint32]mock.NodeAddr{
+			opt: NodeMap(map[uint32]mock.NodeAddr{
 				1: "127.0.0.1:9081",
 				2: "127.0.0.1:9081", // same address as ID 1
 			}),
@@ -87,21 +87,21 @@ func TestNewInboundManager(t *testing.T) {
 		},
 		{
 			name: "InvalidAddressRejected",
-			opt: WithNodes(map[uint32]mock.NodeAddr{
+			opt: NodeMap(map[uint32]mock.NodeAddr{
 				1: "not-an-address",
 			}),
 			wantErr: "invalid address",
 		},
 		{
-			// WithNodeList assigns IDs starting at 1.
-			name:       "WithNodeListAssignsIDs",
-			opt:        WithNodeList([]string{"127.0.0.1:9081", "127.0.0.1:9082", "127.0.0.1:9083"}),
+			// NodeList assigns IDs starting at 1.
+			name:       "NodeListAssignsIDs",
+			opt:        NodeList([]string{"127.0.0.1:9081", "127.0.0.1:9082", "127.0.0.1:9083"}),
 			wantIDs:    []uint32{1, 2, 3},
 			wantCfgIDs: []uint32{1}, // only self-node until peers connect
 		},
 		{
-			name:    "WithNodeListEmptyRejected",
-			opt:     WithNodeList([]string{}),
+			name:    "NodeListEmptyRejected",
+			opt:     NodeList([]string{}),
 			wantErr: "missing required node addresses",
 		},
 	}
@@ -134,7 +134,7 @@ func TestNewInboundManager(t *testing.T) {
 }
 
 func TestInboundManagerKeepsHighKnownPeerIDs(t *testing.T) {
-	im := newInboundManager(t, ClientIDStart, WithNodes(map[uint32]mock.NodeAddr{
+	im := newInboundManager(t, ClientIDStart, NodeMap(map[uint32]mock.NodeAddr{
 		ClientIDStart: "127.0.0.1:9081",
 	}), nil, nil)
 
@@ -143,7 +143,7 @@ func TestInboundManagerKeepsHighKnownPeerIDs(t *testing.T) {
 }
 
 func TestInboundManagerDynamicClientIDSkipsKnownPeer(t *testing.T) {
-	im := newInboundManager(t, 1, WithNodes(map[uint32]mock.NodeAddr{
+	im := newInboundManager(t, 1, NodeMap(map[uint32]mock.NodeAddr{
 		1:             "127.0.0.1:9081",
 		ClientIDStart: "127.0.0.1:9082",
 	}), nil, nil)
@@ -413,7 +413,7 @@ func TestInboundManagerAcceptPeer(t *testing.T) {
 // peers 1, 2, and 3, and the given peer verifier.
 func newVerifyingInboundManager(t *testing.T, verify PeerVerifier) *InboundManager {
 	t.Helper()
-	im, err := NewInboundManager(1, WithNodes(map[ID]mock.NodeAddr{
+	im, err := NewInboundManager(1, NodeMap(map[ID]mock.NodeAddr{
 		1: "127.0.0.1:9081",
 		2: "127.0.0.1:9082",
 		3: "127.0.0.1:9083",
@@ -687,7 +687,7 @@ func TestInboundManagerAcceptPeerReplyRidesReceivingStream(t *testing.T) {
 		defer release()
 		send(msg)
 	})
-	im, err := NewInboundManager(1, WithNodes(map[uint32]mock.NodeAddr{
+	im, err := NewInboundManager(1, NodeMap(map[uint32]mock.NodeAddr{
 		1: "127.0.0.1:9081",
 		2: "127.0.0.1:9082",
 	}), 4, DefaultRecvBufferSize, nil, echo, nil)
@@ -741,7 +741,7 @@ func TestInboundManagerAcceptPeerReplyRidesReceivingStream(t *testing.T) {
 // with the installed configuration's self node.
 func TestInboundManagerOnConfigChangeFiresOnceForPeerConfig(t *testing.T) {
 	var calls []Config
-	im := newInboundManager(t, 1, WithNodes(map[uint32]mock.NodeAddr{
+	im := newInboundManager(t, 1, NodeMap(map[uint32]mock.NodeAddr{
 		1: "127.0.0.1:9081",
 		2: "127.0.0.1:9082",
 		3: "127.0.0.1:9083",
@@ -770,7 +770,7 @@ func TestInboundManagerOnConfigChangeFiresOnceForPeerConfig(t *testing.T) {
 // the callback still runs for a later change.
 func TestInboundManagerSetPeerConfigReportsPeerUp(t *testing.T) {
 	var calls [][]uint32
-	im := newInboundManager(t, 1, WithNodes(map[uint32]mock.NodeAddr{
+	im := newInboundManager(t, 1, NodeMap(map[uint32]mock.NodeAddr{
 		1: "127.0.0.1:9081",
 		2: "127.0.0.1:9082",
 	}), func(cfg Config) {
@@ -800,7 +800,7 @@ func TestInboundManagerSetPeerConfigReportsPeerUp(t *testing.T) {
 // later disconnects.
 func TestInboundManagerOnConfigChangePeerConnectDisconnect(t *testing.T) {
 	var snapshots [][]uint32
-	im := newInboundManager(t, 1, WithNodes(map[uint32]mock.NodeAddr{
+	im := newInboundManager(t, 1, NodeMap(map[uint32]mock.NodeAddr{
 		1: "127.0.0.1:9081",
 		2: "127.0.0.1:9082",
 		3: "127.0.0.1:9083",
@@ -835,7 +835,7 @@ func TestInboundManagerOnConfigChangePeerConnectDisconnect(t *testing.T) {
 // fires in sorted ID order as multiple peers connect and disconnect.
 func TestInboundManagerOnConfigChangeMultiplePeers(t *testing.T) {
 	var snapshots [][]uint32
-	im := newInboundManager(t, 1, WithNodes(map[uint32]mock.NodeAddr{
+	im := newInboundManager(t, 1, NodeMap(map[uint32]mock.NodeAddr{
 		1: "127.0.0.1:9081",
 		2: "127.0.0.1:9082",
 		3: "127.0.0.1:9083",
@@ -877,7 +877,7 @@ func TestInboundManagerOnConfigChangeMultiplePeers(t *testing.T) {
 // function twice does not fire the callback a second time on the same disconnect.
 func TestInboundManagerOnConfigChangeIdempotentCleanup(t *testing.T) {
 	var callCount int
-	im := newInboundManager(t, 1, WithNodes(map[uint32]mock.NodeAddr{
+	im := newInboundManager(t, 1, NodeMap(map[uint32]mock.NodeAddr{
 		1: "127.0.0.1:9081",
 		2: "127.0.0.1:9082",
 	}), func(_ Config) {

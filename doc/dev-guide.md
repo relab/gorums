@@ -498,7 +498,7 @@ gRPC's own connection backoff, which `WithBackoff` sets, decides when the next h
 A node with a verifier needs transport credentials for `verifiedCredentials` to wrap.
 `WithTransportCredentials` sets them in `DialOptions.Credentials`.
 Both managers implement `nodeRegistry`, which a `NodeSource` uses to build a configuration.
-`WithNodes` captures each node's address and optional `TLSIdentity` together.
+`NodeMap` captures each node's address and optional `TLSIdentity` together.
 When a server uses that source through `WithPeers`, `conn.NewPeerVerifier` validates the identity set and creates the internal TLS verifier.
 `nodeMap.newConfig` also builds a verifier and passes it to `nodeRegistry.newNode`, so `NewConfig` and `Config.Extend` check the servers they dial.
 The `InboundManager` ignores that verifier and uses its own for its known peers.

@@ -14,7 +14,7 @@ func runClient(addresses []string) error {
 		return fmt.Errorf("no server addresses provided")
 	}
 	cfg, closeFn, err := gorums.NewConfig(
-		gorums.WithNodeList(addresses),
+		gorums.NodeList(addresses),
 		gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	)
 	if err != nil {

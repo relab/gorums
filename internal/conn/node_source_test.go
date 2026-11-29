@@ -64,7 +64,7 @@ func TestNodeSourceInvalidIdentity(t *testing.T) {
 	}{
 		{
 			name: "Partial",
-			nodes: WithNodes(map[ID]tlsNode{
+			nodes: NodeMap(map[ID]tlsNode{
 				1: {"127.0.0.1:9001", "node1.relab.example"},
 				2: {"127.0.0.1:9002", ""},
 			}),
@@ -72,7 +72,7 @@ func TestNodeSourceInvalidIdentity(t *testing.T) {
 		},
 		{
 			name: "Duplicate",
-			nodes: WithNodes(map[ID]tlsNode{
+			nodes: NodeMap(map[ID]tlsNode{
 				1: {"127.0.0.1:9001", "node1.relab.example"},
 				2: {"127.0.0.1:9002", "node1.relab.example"},
 			}),
@@ -90,7 +90,7 @@ func TestNodeSourceInvalidIdentity(t *testing.T) {
 			}
 		})
 		t.Run("Extend/"+tt.name, func(t *testing.T) {
-			pool := WithNodes(map[ID]tlsNode{9: {"127.0.0.1:9109", "node9.relab.example"}})
+			pool := NodeMap(map[ID]tlsNode{9: {"127.0.0.1:9109", "node9.relab.example"}})
 			cfg, closeFn, err := NewConfig(pool, insecureDial)
 			if err != nil {
 				t.Fatalf("NewConfig: %v", err)
@@ -107,9 +107,9 @@ func TestNodeSourceInvalidIdentity(t *testing.T) {
 // if it agrees with the pool on whether dialed servers are identity checked.
 func TestConfigExtendIdentity(t *testing.T) {
 	withIdentity := func(id ID, port int) NodeSource {
-		return WithNodes(map[ID]tlsNode{id: {fmt.Sprintf("127.0.0.1:%d", port), fmt.Sprintf("node%d.relab.example", id)}})
+		return NodeMap(map[ID]tlsNode{id: {fmt.Sprintf("127.0.0.1:%d", port), fmt.Sprintf("node%d.relab.example", id)}})
 	}
-	addressOnly := WithNodeList([]string{"127.0.0.1:9200"})
+	addressOnly := NodeList([]string{"127.0.0.1:9200"})
 	tests := []struct {
 		name    string
 		pool    NodeSource
@@ -117,7 +117,7 @@ func TestConfigExtendIdentity(t *testing.T) {
 		wantErr string
 	}{
 		{name: "IdentityWithIdentity", pool: withIdentity(1, 9101), extend: withIdentity(2, 9102)},
-		{name: "AddressOnlyWithAddressOnly", pool: WithNodeList([]string{"127.0.0.1:9100"}), extend: addressOnly},
+		{name: "AddressOnlyWithAddressOnly", pool: NodeList([]string{"127.0.0.1:9100"}), extend: addressOnly},
 		{
 			name:    "IdentityWithAddressOnly",
 			pool:    withIdentity(1, 9101),
@@ -126,7 +126,7 @@ func TestConfigExtendIdentity(t *testing.T) {
 		},
 		{
 			name:    "AddressOnlyWithIdentity",
-			pool:    WithNodeList([]string{"127.0.0.1:9100"}),
+			pool:    NodeList([]string{"127.0.0.1:9100"}),
 			extend:  withIdentity(2, 9102),
 			wantErr: "with nodes that have TLS identities",
 		},

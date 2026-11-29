@@ -116,7 +116,7 @@ func NewLocalServers(n int, opts ...LocalServerOption) ([]*Server, func(), error
 			}
 			nodes[id] = node
 		}
-		nodeSource = WithNodes(nodes)
+		nodeSource = NodeMap(nodes)
 	}
 	servers := make([]*Server, n)
 	for i := range n {
@@ -172,5 +172,5 @@ func allocateListeners(n int, listen func() (net.Listener, error)) ([]net.Listen
 		listeners[i] = lis
 		addrs[i] = lis.Addr().String()
 	}
-	return listeners, WithNodeList(addrs), nil
+	return listeners, NodeList(addrs), nil
 }

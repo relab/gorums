@@ -256,7 +256,7 @@ func TestServerGracefulStopDrainsExtendedPeerNodes(t *testing.T) {
 	// registered; Servers stops it again, which does nothing.
 	t.Cleanup(peer.Stop)
 	peerID := srv.NodeID() + 1
-	cfg, err := srv.PeerConfig().Extend(gorums.WithNodes(map[gorums.ID]mock.NodeAddr{peerID: mock.NodeAddr(addrs[0])}))
+	cfg, err := srv.PeerConfig().Extend(gorums.NodeMap(map[gorums.ID]mock.NodeAddr{peerID: mock.NodeAddr(addrs[0])}))
 	if err != nil {
 		t.Fatalf("Extend: %v", err)
 	}

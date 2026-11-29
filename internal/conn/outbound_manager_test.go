@@ -69,7 +69,7 @@ func TestOutboundManagerPeerVerifier(t *testing.T) {
 					return tt.verifyErr
 				}
 			}
-			im, err := NewInboundManager(1, WithNodes(map[ID]mock.NodeAddr{
+			im, err := NewInboundManager(1, NodeMap(map[ID]mock.NodeAddr{
 				1: "127.0.0.1:9081",
 				2: mock.NodeAddr(addr),
 			}), 0, DefaultRecvBufferSize, nil, nil, verify)

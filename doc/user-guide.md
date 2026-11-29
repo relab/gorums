@@ -588,7 +588,7 @@ func ExampleStorageClient() {
   }
   // Create a configuration including all nodes
   allNodesConfig, closeFn, err := gorums.NewConfig(
-    gorums.WithNodeList(addrs),
+    gorums.NodeList(addrs),
     gorums.WithGRPCDialOptions(
       grpc.WithTransportCredentials(insecure.NewCredentials()),
     ),
@@ -600,7 +600,7 @@ func ExampleStorageClient() {
 ```
 
 A configuration is a set of nodes on which RPC calls can be invoked.
-`WithNodeList` assigns a unique identifier to each node by address.
+`NodeList` assigns a unique identifier to each node by address.
 
 The `Config` type has several useful methods for combining and filtering configurations.
 Inspect the package documentation or source code for details.
@@ -1728,7 +1728,7 @@ The connecting client attaches the metadata with `WithMetadata`:
 
 ```go
 config, closeFn, err := gorums.NewConfig(
-    gorums.WithNodeList(addrs),
+    gorums.NodeList(addrs),
     gorums.WithMetadata(metadata.New(map[string]string{"client-id": "replica-3"})),
     gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
 )
@@ -1774,7 +1774,7 @@ Later callbacks update it as peers connect or disconnect.
 var connectedCount atomic.Int64
 
 gorumsSrv := gorums.NewServer(
-    gorums.WithPeers(myNodeID, gorums.WithNodeList(peerAddrs),
+    gorums.WithPeers(myNodeID, gorums.NodeList(peerAddrs),
         gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
     ),
     gorums.WithPeerChange(func(cfg gorums.Config) {
@@ -2058,7 +2058,7 @@ func ExampleConfigClient() {
   }
   // Create base configuration c1 from addrs, giving |c1| = 3.
   c1, closeFn, err := gorums.NewConfig(
-    gorums.WithNodeList(addrs),
+    gorums.NodeList(addrs),
     gorums.WithGRPCDialOptions(
       grpc.WithTransportCredentials(insecure.NewCredentials()),
     ),
@@ -2073,7 +2073,7 @@ func ExampleConfigClient() {
     "127.0.0.1:9081",
   }
   // Extend c1 with newAddrs; c2 shares c1's connection pool, |c2| = |c1| + |newAddrs| = 5.
-  c2, _ := c1.Extend(gorums.WithNodeList(newAddrs))
+  c2, _ := c1.Extend(gorums.NodeList(newAddrs))
 
   // c3 = nodes in c2 not in c1, giving |c3| = |newAddrs| = 2.
   c3 := c2.Difference(c1)
@@ -2176,8 +2176,8 @@ The type is an alias for `uint32`, so a value from a protobuf `uint32` field nee
 
 * ID 0 is reserved.
   It marks a handler-only server and a client that announces no ID.
-* With `WithNodes`, the application chooses the ID of each node.
-  With `WithNodeList`, Gorums assigns IDs in list order, starting after the highest ID in the configuration's connection pool, or from 1 for a new pool.
+* With `NodeMap`, the application chooses the ID of each node.
+  With `NodeList`, Gorums assigns IDs in list order, starting after the highest ID in the configuration's connection pool, or from 1 for a new pool.
 * Servers configured with `WithPeers` must agree on the ID of each peer, because a server announces its own ID when it connects.
 * A server assigns IDs from 2^20 upward to back-channel clients, and it skips configured IDs.
 * Under `WithStreamDedup`, the peer with the lower ID dials the other.
@@ -2200,7 +2200,7 @@ nodes := map[gorums.ID]replica{
   3: {addr: "10.0.0.3:9000"},
 }
 srv := gorums.NewServer(
-  gorums.WithPeers(myID, gorums.WithNodes(nodes), dialOpts...),
+  gorums.WithPeers(myID, gorums.NodeMap(nodes), dialOpts...),
 )
 ```
 
@@ -2228,7 +2228,7 @@ for _, m := range members {
   byID[m.ID] = m
   idOf[m.Name] = m.ID
 }
-cfg, closeFn, err := gorums.NewConfig(gorums.WithNodes(byID), dialOpts...)
+cfg, closeFn, err := gorums.NewConfig(gorums.NodeMap(byID), dialOpts...)
 ```
 
 `cfg.Node(idOf[name])` returns the node for an application ID, or nil if the configuration has no such node.
@@ -2493,7 +2493,7 @@ Enable peer tracking for the server at construction time:
 
 ```go
 gorumsSrv := gorums.NewServer(
-    gorums.WithPeers(myNodeID, gorums.WithNodeList(peerAddrs),
+    gorums.WithPeers(myNodeID, gorums.NodeList(peerAddrs),
         gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
     ),
 )
@@ -2608,7 +2608,7 @@ If you also need to track known peers with static node IDs, combine with `WithPe
 
 ```go
 gorumsSrv := gorums.NewServer(
-    gorums.WithPeers(myNodeID, gorums.WithNodeList(knownPeers), // static known peers
+    gorums.WithPeers(myNodeID, gorums.NodeList(knownPeers), // static known peers
         gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
     ),
     // anonymous clients are tracked automatically
@@ -2638,7 +2638,7 @@ pb.RegisterStorageServer(clientSrv, &clientStorage{})
 // The configuration is used to reach the server(s); WithBackChannel installs
 // clientSrv as the back-channel handler on its connections.
 config, closeFn, err := gorums.NewConfig(
-    gorums.WithNodeList(serverAddrs),
+    gorums.NodeList(serverAddrs),
     gorums.WithBackChannel(clientSrv),
     gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
 )
@@ -2895,7 +2895,7 @@ A server that dials peer X trusts whoever answers at X's address.
 So any client that can reach a server can claim to be one of its peers.
 Under `WithStreamDedup`, a forged claim for a lower ID also redirects the server's own calls to that peer, because the server sends them over the peer's inbound stream.
 
-To authenticate peers, give the node type passed to `WithNodes` a `TLSIdentity() string` method in addition to `Addr() string`.
+To authenticate peers, give the node type passed to `NodeMap` a `TLSIdentity() string` method in addition to `Addr() string`.
 Keep the expected certificate identity with the node's address:
 
 ```go
@@ -2913,13 +2913,13 @@ nodes := map[gorums.ID]replica{
     3: {"10.0.0.3:9000", "spiffe://relab/node/3"},
 }
 srv := gorums.NewServer(
-    gorums.WithPeers(myID, gorums.WithNodes(nodes),
+    gorums.WithPeers(myID, gorums.NodeMap(nodes),
         gorums.WithTransportCredentials(dialCreds), // TLS credentials; see below
     ),
 )
 ```
 
-`WithNodes` captures the addresses and identities together.
+`NodeMap` captures the addresses and identities together.
 Later changes to the map or its node values do not affect that source.
 `WithPeers` automatically enables identity checks if any captured node implements `gorums.TLSIdentity`; no separate verification option is needed.
 Every node in that peer set, including the local node, must then implement the method and return an identity that a certificate can match.
@@ -2930,7 +2930,7 @@ An empty identity never disables authentication.
 ```mermaid
 flowchart TD
     nodes["Node map with addresses and TLS identities"]
-    nodes --> source["WithNodes captures both"]
+    nodes --> source["NodeMap captures both"]
     source --> server["WithPeers enables authentication"]
     server --> inbound["Check claimed peer ID on inbound streams"]
     server --> outbound["Check dialed peer ID in each TLS handshake"]
@@ -2966,7 +2966,7 @@ With TLS peer identities, `ServerContext.SenderID` is authenticated for every co
 
 `SenderID` names only the last hop.
 
-Address-only node types and `WithNodeList` preserve the unauthenticated behavior.
+Address-only node types and `NodeList` preserve the unauthenticated behavior.
 Identity metadata enables the checks for a source passed to `WithPeers`.
 It also enables the dial-side check for a source passed to `NewConfig` or `Config.Extend`.
 A client built that way needs no certificate of its own: it checks the certificate of each server it dials, and a mismatch fails the call with `codes.Unauthenticated`.
@@ -3006,7 +3006,7 @@ srv := gorums.NewServer(
         ClientCAs:    caPool,
         ClientAuth:   tls.VerifyClientCertIfGiven, // clients without a certificate are still served
     }))),
-    gorums.WithPeers(2, gorums.WithNodes(nodes),
+    gorums.WithPeers(2, gorums.NodeMap(nodes),
         gorums.WithTransportCredentials(credentials.NewTLS(&tls.Config{
             Certificates: []tls.Certificate{cert}, // presented to the peers this server dials
             RootCAs:      caPool,

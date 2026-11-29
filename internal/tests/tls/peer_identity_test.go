@@ -383,7 +383,7 @@ func TestPeerIdentityClients(t *testing.T) {
 				dialOpt,
 				gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(ca.dialCreds(tt.certs...))),
 			}, tt.opts...)
-			cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList([]string{server2.Addr()}), opts...)
+			cfg, closeFn, err := gorums.NewConfig(gorums.NodeList([]string{server2.Addr()}), opts...)
 			if err != nil {
 				t.Fatalf("NewConfig: %v", err)
 			}
