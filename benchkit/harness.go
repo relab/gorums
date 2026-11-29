@@ -477,7 +477,7 @@ func StopRemote(ctx context.Context, cfg Config, opts Options, result *Result) (
 	if err != nil {
 		return nil, err
 	}
-	if err := result.addServerStats(replies); err != nil {
+	if err := result.addServerStats(replies, nil); err != nil {
 		return nil, err
 	}
 	return replies, nil
