@@ -79,7 +79,7 @@ func normalizeStreamMode(mode string) (string, error) {
 func (f *flags) options() benchkit.Options {
 	opts := f.StandardFlags.Options()
 	opts.MaxAsync = f.maxAsync
-	opts.SendBuffer, opts.RecvBuffer = f.sendBuffer, f.recvBuffer
+	opts.SendQueue, opts.RecvQueue = f.sendBuffer, f.recvBuffer
 	return opts
 }
 

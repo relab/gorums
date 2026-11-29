@@ -1327,8 +1327,8 @@ results, err := p.Run(ctx, sel, w, opts)
   int64 rate_step     = 14;  <span class="c">// ramp increment, ops/s; 0 = no ramp</span>
   int64 rate_step_max = 15;  <span class="c">// ramp ceiling, ops/s; 0 = no ramp</span>
   int64 call_timeout  = 16;  <span class="c">// per-call deadline, nanoseconds; 0 = disabled</span>
-  int32 send_buffer   = 17;  <span class="c">// per-node send queue capacity</span>
-  int32 recv_buffer   = 18;  <span class="c">// server receive queue capacity</span>
+  int32 send_queue    = 17;  <span class="c">// per-node send queue size</span>
+  int32 recv_queue    = 18;  <span class="c">// receive queue size of each channel</span>
   map&lt;string, string&gt; custom_dimensions = 19;  <span class="c">// custom sweep dimensions (sweep -dim), stamped by sweep</span>
 }
 

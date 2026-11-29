@@ -176,8 +176,8 @@ type RunConfig struct {
 	xxx_hidden_RateStep         int64                  `protobuf:"varint,14,opt,name=rate_step,json=rateStep"`
 	xxx_hidden_RateStepMax      int64                  `protobuf:"varint,15,opt,name=rate_step_max,json=rateStepMax"`
 	xxx_hidden_CallTimeout      int64                  `protobuf:"varint,16,opt,name=call_timeout,json=callTimeout"`
-	xxx_hidden_SendBuffer       int32                  `protobuf:"varint,17,opt,name=send_buffer,json=sendBuffer"`
-	xxx_hidden_RecvBuffer       int32                  `protobuf:"varint,18,opt,name=recv_buffer,json=recvBuffer"`
+	xxx_hidden_SendQueue        int32                  `protobuf:"varint,17,opt,name=send_queue,json=sendQueue"`
+	xxx_hidden_RecvQueue        int32                  `protobuf:"varint,18,opt,name=recv_queue,json=recvQueue"`
 	xxx_hidden_CustomDimensions map[string]string      `protobuf:"bytes,19,rep,name=custom_dimensions,json=customDimensions" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields               protoimpl.UnknownFields
 	sizeCache                   protoimpl.SizeCache
@@ -320,16 +320,16 @@ func (x *RunConfig) GetCallTimeout() int64 {
 	return 0
 }
 
-func (x *RunConfig) GetSendBuffer() int32 {
+func (x *RunConfig) GetSendQueue() int32 {
 	if x != nil {
-		return x.xxx_hidden_SendBuffer
+		return x.xxx_hidden_SendQueue
 	}
 	return 0
 }
 
-func (x *RunConfig) GetRecvBuffer() int32 {
+func (x *RunConfig) GetRecvQueue() int32 {
 	if x != nil {
-		return x.xxx_hidden_RecvBuffer
+		return x.xxx_hidden_RecvQueue
 	}
 	return 0
 }
@@ -405,12 +405,12 @@ func (x *RunConfig) SetCallTimeout(v int64) {
 	x.xxx_hidden_CallTimeout = v
 }
 
-func (x *RunConfig) SetSendBuffer(v int32) {
-	x.xxx_hidden_SendBuffer = v
+func (x *RunConfig) SetSendQueue(v int32) {
+	x.xxx_hidden_SendQueue = v
 }
 
-func (x *RunConfig) SetRecvBuffer(v int32) {
-	x.xxx_hidden_RecvBuffer = v
+func (x *RunConfig) SetRecvQueue(v int32) {
+	x.xxx_hidden_RecvQueue = v
 }
 
 func (x *RunConfig) SetCustomDimensions(v map[string]string) {
@@ -436,8 +436,8 @@ type RunConfig_builder struct {
 	RateStep        int64
 	RateStepMax     int64
 	CallTimeout     int64
-	SendBuffer      int32
-	RecvBuffer      int32
+	SendQueue       int32
+	RecvQueue       int32
 	// Values of the custom sweep dimensions, keyed by dimension name. The sweep
 	// tool stamps them from the run manifest; a binary may leave them empty.
 	CustomDimensions map[string]string
@@ -463,8 +463,8 @@ func (b0 RunConfig_builder) Build() *RunConfig {
 	x.xxx_hidden_RateStep = b.RateStep
 	x.xxx_hidden_RateStepMax = b.RateStepMax
 	x.xxx_hidden_CallTimeout = b.CallTimeout
-	x.xxx_hidden_SendBuffer = b.SendBuffer
-	x.xxx_hidden_RecvBuffer = b.RecvBuffer
+	x.xxx_hidden_SendQueue = b.SendQueue
+	x.xxx_hidden_RecvQueue = b.RecvQueue
 	x.xxx_hidden_CustomDimensions = b.CustomDimensions
 	return m0
 }
@@ -2962,7 +2962,7 @@ var File_benchkit_benchkit_proto protoreflect.FileDescriptor
 
 const file_benchkit_benchkit_proto_rawDesc = "" +
 	"\n" +
-	"\x17benchkit/benchkit.proto\x12\bbenchkit\"\xec\x05\n" +
+	"\x17benchkit/benchkit.proto\x12\bbenchkit\"\xe8\x05\n" +
 	"\tRunConfig\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tnum_nodes\x18\x02 \x01(\x05R\bnumNodes\x12\x12\n" +
@@ -2983,11 +2983,11 @@ const file_benchkit_benchkit_proto_rawDesc = "" +
 	"\tmax_async\x18\r \x01(\x05R\bmaxAsync\x12\x1b\n" +
 	"\trate_step\x18\x0e \x01(\x03R\brateStep\x12\"\n" +
 	"\rrate_step_max\x18\x0f \x01(\x03R\vrateStepMax\x12!\n" +
-	"\fcall_timeout\x18\x10 \x01(\x03R\vcallTimeout\x12\x1f\n" +
-	"\vsend_buffer\x18\x11 \x01(\x05R\n" +
-	"sendBuffer\x12\x1f\n" +
-	"\vrecv_buffer\x18\x12 \x01(\x05R\n" +
-	"recvBuffer\x12V\n" +
+	"\fcall_timeout\x18\x10 \x01(\x03R\vcallTimeout\x12\x1d\n" +
+	"\n" +
+	"send_queue\x18\x11 \x01(\x05R\tsendQueue\x12\x1d\n" +
+	"\n" +
+	"recv_queue\x18\x12 \x01(\x05R\trecvQueue\x12V\n" +
 	"\x11custom_dimensions\x18\x13 \x03(\v2).benchkit.RunConfig.CustomDimensionsEntryR\x10customDimensions\x1aC\n" +
 	"\x15CustomDimensionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +

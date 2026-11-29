@@ -115,8 +115,8 @@ func TestConfigDelta(t *testing.T) {
 		{"StreamMode", func(c *RunConfig) { c.SetStreamMode("dedup") }, "stream_mode"},
 		{"StatsMode", func(c *RunConfig) { c.SetStatsMode(StatsMode_HDR) }, "stats_mode"},
 		{"NumNodes", func(c *RunConfig) { c.SetNumNodes(8) }, "num_nodes"},
-		{"SendBuffer", func(c *RunConfig) { c.SetSendBuffer(4096) }, "send_buffer"},
-		{"RecvBuffer", func(c *RunConfig) { c.SetRecvBuffer(4096) }, "recv_buffer"},
+		{"SendQueue", func(c *RunConfig) { c.SetSendQueue(4096) }, "send_queue"},
+		{"RecvQueue", func(c *RunConfig) { c.SetRecvQueue(4096) }, "recv_queue"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
