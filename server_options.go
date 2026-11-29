@@ -107,7 +107,7 @@ func WithServerLogger(logger *log.Logger) ServerOption {
 // receives it panics if the node source is invalid, for example if it
 // contains a duplicate or malformed address.
 //
-// If any node supplied through [WithNodes] implements [TLSIdentity], the server
+// If any node supplied through [NodeMap] implements [TLSIdentity], the server
 // authenticates every peer, in both directions, before callbacks or handlers
 // run. Every node must then supply a unique identity that a certificate SAN can
 // match; see [TLSIdentity]. The servers must also use mutual TLS with the

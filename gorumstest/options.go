@@ -16,7 +16,7 @@ import (
 //	gorumstest.Config(t, 3, nil,
 //		gorums.WithBackoff(...),        // DialOption
 //		gorums.WithBufferSizes(10, 10), // ServerOption
-//		gorums.WithNodeList(...),       // NodeSource
+//		gorums.NodeList(...),       // NodeSource
 //	)
 //
 // [LocalServers] also accepts a [gorums.LocalServerOption].
@@ -61,14 +61,14 @@ func (to *testOptions) serverFunc(t testing.TB, srvFn func(i int) ServerIface) f
 }
 
 // nodeSource returns the appropriate NodeSource for the configuration.
-// It uses provided options if available, otherwise defaults to WithNodeList.
+// It uses provided options if available, otherwise defaults to NodeList.
 func (to *testOptions) nodeSource(addrs []string) gorums.NodeSource {
 	if len(to.nodeSourceOpts) > 0 {
 		// Use the last provided NodeSource (allows overriding)
 		return to.nodeSourceOpts[len(to.nodeSourceOpts)-1]
 	}
-	// Default: use WithNodeList, which assigns sequential IDs starting from 1
-	return gorums.WithNodeList(addrs)
+	// Default: use NodeList, which assigns sequential IDs starting from 1
+	return gorums.NodeList(addrs)
 }
 
 // extractTestOptions separates a slice of Option into their specific types.

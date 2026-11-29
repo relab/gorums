@@ -3,7 +3,7 @@ package gorums
 import "github.com/relab/gorums/internal/conn"
 
 // NodeSource identifies the set of nodes to build a [Config] from. Create one
-// with [WithNodes] or [WithNodeList]; the interface is sealed so it can only
+// with [NodeMap] or [NodeList]; the interface is sealed so it can only
 // be implemented within the gorums module.
 type NodeSource = conn.NodeSource
 
@@ -11,7 +11,7 @@ type NodeSource = conn.NodeSource
 type NodeAddress = conn.NodeAddress
 
 // TLSIdentity supplies the expected name in a peer's verified TLS certificate.
-// A node type passed to [WithNodes] may implement it in addition to
+// A node type passed to [NodeMap] may implement it in addition to
 // [NodeAddress] to enable authentication of the peers configured by [WithPeers]
 // and of the servers dialed by [NewConfig].
 //
@@ -26,7 +26,7 @@ type NodeAddress = conn.NodeAddress
 // when the dialer's credentials are not set with [WithTransportCredentials].
 type TLSIdentity = conn.TLSIdentity
 
-// WithNodes returns a NodeSource containing the provided mapping from
+// NodeMap returns a NodeSource containing the provided mapping from
 // application-specific IDs to types implementing NodeAddress.
 // Node IDs must be greater than 0. It captures each node's address and, when
 // the node implements [TLSIdentity], its expected certificate identity.
@@ -36,20 +36,20 @@ type TLSIdentity = conn.TLSIdentity
 // [WithTransportCredentials]. A dialed server must present a verified
 // certificate with the node's identity. Otherwise, the connection closes before
 // it carries any stream, and calls to the node fail with codes.Unauthenticated.
-func WithNodes[T NodeAddress](nodes map[ID]T) NodeSource {
-	return conn.WithNodes(nodes)
+func NodeMap[T NodeAddress](nodes map[ID]T) NodeSource {
+	return conn.NodeMap(nodes)
 }
 
-// WithNodeList returns a NodeSource for the provided list of node addresses.
+// NodeList returns a NodeSource for the provided list of node addresses.
 // Unique Node IDs are generated sequentially starting from the maximum existing
 // node ID plus one, or from 1 if no nodes exist, preventing conflicts with
 // existing nodes.
-func WithNodeList(addrsList []string) NodeSource {
-	return conn.WithNodeList(addrsList)
+func NodeList(addrsList []string) NodeSource {
+	return conn.NodeList(addrsList)
 }
 
 // ID identifies a node. The application chooses the IDs of configured nodes
-// with [WithNodes], or [WithNodeList] assigns them in list order. Servers
+// with [NodeMap], or [NodeList] assigns them in list order. Servers
 // configured with [WithPeers] must agree on the ID of each peer, because a
 // server announces its own ID when it connects. ID 0 is reserved:
 // it marks a handler-only server and a client that announces no ID. A server
@@ -106,7 +106,7 @@ type Config = conn.Config
 // Example:
 //
 //	cfg, closeFn, err := NewConfig(
-//	    gorums.WithNodeList([]string{"localhost:8080", "localhost:8081", "localhost:8082"}),
+//	    gorums.NodeList([]string{"localhost:8080", "localhost:8081", "localhost:8082"}),
 //	    gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
 //	)
 //	if err != nil {

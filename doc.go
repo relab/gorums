@@ -71,7 +71,7 @@
 //
 // A [Node] is a client-side handle to a peer reached through a network or
 // local transport. A configuration is an immutable, ordered set of nodes built
-// with [NewConfig] from a node source, e.g., [WithNodes] or [WithNodeList].
+// with [NewConfig] from a node source, e.g., [NodeMap] or [NodeList].
 // Set operations such as [Config.Add], [Config.Remove], and [Config.Union]
 // derive new configurations that share the underlying node connections, so
 // protocol code can cheaply target subsets of the membership.

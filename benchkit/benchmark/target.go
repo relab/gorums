@@ -92,7 +92,7 @@ func setupCoordinator(opts *benchkit.Options, remotes []string, configSize int, 
 		opts.NumNodes = configSize
 	}
 
-	cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList(remotes[:opts.NumNodes]), dialOpts...)
+	cfg, closeFn, err := gorums.NewConfig(gorums.NodeList(remotes[:opts.NumNodes]), dialOpts...)
 	if err != nil {
 		return target, nil, fmt.Errorf("configuration setup: %w", err)
 	}

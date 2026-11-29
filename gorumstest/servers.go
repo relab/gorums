@@ -34,7 +34,7 @@ type ServerIface = servers.ServerIface
 // Example usage:
 //
 //	addrs := gorumstest.Servers(t, 3, serverFn)
-//	cfg, closeFn, err := gorums.NewConfig(gorums.WithNodeList(addrs), gorumstest.DialOptions(t))
+//	cfg, closeFn, err := gorums.NewConfig(gorums.NodeList(addrs), gorumstest.DialOptions(t))
 //	t.Cleanup(closeFn)
 //	...
 //

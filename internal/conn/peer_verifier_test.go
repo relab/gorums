@@ -58,7 +58,7 @@ func identityNodes(identities map[ID]string) NodeSource {
 	for id, identity := range identities {
 		nodes[id] = tlsNode{fmt.Sprintf("127.0.0.1:%d", 9000+id), identity}
 	}
-	return WithNodes(nodes)
+	return NodeMap(nodes)
 }
 
 // TestPeerVerifierTLS verifies that the verifier accepts a stream only if
@@ -123,7 +123,7 @@ func TestPeerVerifierTLS(t *testing.T) {
 	t.Run("MapChangedAfterConstruction", func(t *testing.T) {
 		node := &tlsNode{"127.0.0.1:9002", "spiffe://relab/node/2"}
 		nodes := map[ID]*tlsNode{2: node}
-		source := WithNodes(nodes)
+		source := NodeMap(nodes)
 		node.identity = "spiffe://relab/node/3"
 		delete(nodes, 2)
 		verify, err := NewPeerVerifier(source)
@@ -263,9 +263,9 @@ func TestPeerVerifierAddressOnly(t *testing.T) {
 		nodes NodeSource
 	}{
 		{name: "Nil"},
-		{name: "Empty", nodes: WithNodes(map[ID]tlsNode{})},
-		{name: "List", nodes: WithNodeList([]string{"127.0.0.1:9001"})},
-		{name: "Map", nodes: WithNodes(map[ID]mock.NodeAddr{1: "127.0.0.1:9001"})},
+		{name: "Empty", nodes: NodeMap(map[ID]tlsNode{})},
+		{name: "List", nodes: NodeList([]string{"127.0.0.1:9001"})},
+		{name: "Map", nodes: NodeMap(map[ID]mock.NodeAddr{1: "127.0.0.1:9001"})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -94,7 +94,7 @@ func runLocalCluster(srvOpts gorums.ServerOption) ([]string, func(), error) {
 
 // peerConfig returns the node ID and peer list for a server with the given
 // address and peer addresses. The node ID is assumed to follow the ordering
-// semantics of WithNodeList, where each node's ID is the 1-based index of
+// semantics of NodeList, where each node's ID is the 1-based index of
 // its address in the sorted peer list. Sorting ensures deterministic node ID
 // assignment regardless of the order of addresses in the input list.
 // The server's own address must be included in the peer list.
@@ -106,7 +106,7 @@ func peerConfig(address string, peers []string) (gorums.ID, gorums.NodeSource, e
 	if idx < 0 {
 		return 0, nil, fmt.Errorf("server address %q not found in -addrs list", address)
 	}
-	return gorums.ID(idx + 1), gorums.WithNodeList(sorted), nil
+	return gorums.ID(idx + 1), gorums.NodeList(sorted), nil
 }
 
 // registerAndServe registers the storage service on srv and starts serving in

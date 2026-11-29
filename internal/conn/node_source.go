@@ -34,8 +34,8 @@ type TLSIdentity interface {
 	TLSIdentity() string
 }
 
-// WithNodes is exported and documented as gorums.WithNodes.
-func WithNodes[T NodeAddress](nodes map[ID]T) NodeSource {
+// NodeMap is exported and documented as gorums.NodeMap.
+func NodeMap[T NodeAddress](nodes map[ID]T) NodeSource {
 	nm := make(nodeMap, len(nodes))
 	for _, id := range slices.Sorted(maps.Keys(nodes)) {
 		node := nodes[id]
@@ -90,8 +90,8 @@ func (nm nodeMap) newConfig(registry nodeRegistry) (Config, error) {
 	return builder.configuration(), nil
 }
 
-// WithNodeList is exported and documented as gorums.WithNodeList.
-func WithNodeList(addrsList []string) NodeSource {
+// NodeList is exported and documented as gorums.NodeList.
+func NodeList(addrsList []string) NodeSource {
 	return nodeList(addrsList)
 }
 
@@ -115,7 +115,7 @@ func (nl nodeList) newConfig(registry nodeRegistry) (Config, error) {
 }
 
 // nodeBuilder helps construct a Config while tracking addresses to prevent duplicates.
-// It encapsulates the common logic shared between WithNodes and WithNodeList.
+// It encapsulates the common logic shared between NodeMap and NodeList.
 type nodeBuilder struct {
 	registry nodeRegistry
 	verify   PeerVerifier  // optional; checks the remote end of each node's streams

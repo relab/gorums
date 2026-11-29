@@ -38,7 +38,7 @@ func TestLocalServersMissingDialOptions(t *testing.T) {
 func TestLocalServersInvalidPeers(t *testing.T) {
 	servers, stop, err := gorums.NewLocalServers(2,
 		gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)),
-		gorums.WithLocalServerOptions(gorums.WithPeers(1, gorums.WithNodeList([]string{"not-an-address"}))),
+		gorums.WithLocalServerOptions(gorums.WithPeers(1, gorums.NodeList([]string{"not-an-address"}))),
 	)
 	if err == nil {
 		stop()
