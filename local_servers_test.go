@@ -167,7 +167,7 @@ func TestLocalServersAppliesServerOptions(t *testing.T) {
 
 // TestLocalServersAppliesDialOptions verifies that a DialOption passed via
 // WithLocalOptions is applied to every server's outbound configuration.
-// WithLogger's "ready" line is written synchronously when the outbound
+// WithDialLogger's "ready" line is written synchronously when the outbound
 // manager is constructed, so this does not depend on any network activity.
 func TestLocalServersAppliesDialOptions(t *testing.T) {
 	const n = 3
@@ -175,7 +175,7 @@ func TestLocalServersAppliesDialOptions(t *testing.T) {
 	logger := log.New(&buf, "", 0)
 	_, stop, err := gorums.NewLocalServers(
 		n,
-		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t), gorums.WithLogger(logger)),
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t), gorums.WithDialLogger(logger)),
 	)
 	if err != nil {
 		t.Fatalf("NewLocalServers: %v", err)
@@ -211,9 +211,9 @@ func TestLocalServersAppliesPerServerOptions(t *testing.T) {
 				}
 			})
 		}),
-		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t), gorums.WithLogger(log.New(&sharedLog, "", 0))),
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t), gorums.WithDialLogger(log.New(&sharedLog, "", 0))),
 		gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.DialOption {
-			return gorums.WithLogger(log.New(&perServerLog, fmt.Sprintf("server %d: ", id), 0))
+			return gorums.WithDialLogger(log.New(&perServerLog, fmt.Sprintf("server %d: ", id), 0))
 		}),
 	)
 	if err != nil {
@@ -224,7 +224,7 @@ func TestLocalServersAppliesPerServerOptions(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	// The per-server options come after the shared ones, so their
-	// WithPeerChange callback and WithLogger replace the shared ones.
+	// WithPeerChange callback and WithDialLogger replace the shared ones.
 	if sharedChanges != 0 {
 		t.Errorf("shared WithPeerChange callback ran %d times; want 0", sharedChanges)
 	}

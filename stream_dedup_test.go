@@ -382,7 +382,7 @@ func TestStreamDedupFrameworkErrorLogger(t *testing.T) {
 			}
 			opts := []gorumstest.Option{
 				gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.DialOption {
-					return gorums.WithLogger(log.New(logs[id-1], "", 0))
+					return gorums.WithDialLogger(log.New(logs[id-1], "", 0))
 				}),
 				gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.DialOption {
 					if id != 1 {
