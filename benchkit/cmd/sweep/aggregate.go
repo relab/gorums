@@ -146,7 +146,7 @@ func aggregateReps(runs []plotRunRecord, includeDegraded bool) []aggRunRecord {
 			b.p99 = append(b.p99, *r.p99US)
 		}
 		for _, m := range r.metrics {
-			values := metricValues(m)
+			values := m.Values()
 			if values == nil {
 				continue
 			}

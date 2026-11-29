@@ -150,7 +150,7 @@ func (s *hdrStore) snapshot() *LatencyHistogram {
 
 // offsetHistogram returns src re-quantized onto the canonical HDR layout with
 // delta added to every value, for clock-offset correction of a server-measured
-// histogram (delta is the negated per-peer offset, mirroring [CorrectLatencies]
+// histogram (delta is the negated per-peer offset, mirroring [Result.CorrectLatencies]
 // on the raw-sample path). Returns nil when src is nil or empty.
 func offsetHistogram(src *LatencyHistogram, delta int64) *LatencyHistogram {
 	if src == nil {

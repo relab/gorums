@@ -137,6 +137,15 @@ func (d *LatencyDist) MeanAndStdDev() (mean, stddev float64) {
 	return stats.MeanAndStdDev(d.samples())
 }
 
+// StatsUS returns the mean and the p50, p95, and p99 latencies of d in
+// microseconds, the unit the plot data and report figures use. The caller must
+// have checked that d is not empty.
+func (d *LatencyDist) StatsUS() (meanUS, p50US, p95US, p99US float64) {
+	mean, _ := d.MeanAndStdDev()
+	qs := d.Quantiles(0.50, 0.95, 0.99)
+	return mean / 1e3, qs[0] / 1e3, qs[1] / 1e3, qs[2] / 1e3
+}
+
 // Quantiles returns the requested quantile values (in [0, 1]) in the units of
 // the recorded samples, or nil when the distribution is empty. Over raw samples
 // the quantiles are interpolated; over histogram pairs each is the recorded

@@ -693,7 +693,7 @@ func ServerMeasured(cfg Config, setup SetupFunc, lifecycleOpts ...LifecycleOptio
 			LogOffsets("servers", before, after)
 			offsets := AverageOffsets(before, after)
 			for id, reply := range replies {
-				CorrectLatencies(reply, offsets[id])
+				reply.CorrectLatencies(offsets[id])
 			}
 			// Verify the corrected per-server replies: exactly what the
 			// aggregation step below will combine.

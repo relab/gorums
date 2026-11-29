@@ -55,7 +55,7 @@ func (s *Series) Add(d time.Duration) {
 
 // AddBySender records one one-way latency sample from the sender with node ID
 // id, and marks the series server-measured. [Stats.GetResultCorrected] adds
-// each sender's clock offset to its samples, and [CorrectLatencies] corrects
+// each sender's clock offset to its samples, and [Result.CorrectLatencies] corrects
 // the samples of a server's reply, as for the primary series. It panics when
 // the series holds samples from [Series.Add] since the last reset.
 func (s *Series) AddBySender(id uint32, d time.Duration) {
@@ -101,7 +101,7 @@ func (s *Series) tick() {
 
 // metric returns the series as a Metric with the given name, or nil when it
 // holds no samples. The samples of a server-measured series are uncorrected;
-// a sender's negative samples keep their sign, so that [CorrectLatencies] can
+// a sender's negative samples keep their sign, so that [Result.CorrectLatencies] can
 // correct them.
 func (s *Series) metric(name string) *Metric {
 	return s.snapshot(name, nil, false)
@@ -332,7 +332,7 @@ func (s *Stats) correctedMetrics(offsets map[uint32]int64) []*Metric {
 }
 
 // correctMetrics subtracts offset from every value of the server-measured
-// series in metrics, as [CorrectLatencies] does for the primary series.
+// series in metrics, as [Result.CorrectLatencies] does for the primary series.
 func correctMetrics(metrics []*Metric, offset int64) {
 	for _, m := range metrics {
 		d := m.GetDistribution()
@@ -345,11 +345,11 @@ func correctMetrics(metrics []*Metric, offset int64) {
 	}
 }
 
-// describeMetric returns the description of m that [metricDescription]
-// builds, for error messages.
-func describeMetric(m *Metric) string {
-	d := m.GetDistribution()
-	return metricDescription(d != nil, d.GetHistogram() != nil, m.GetMeasurementMode(), m.GetUnit())
+// describe returns the description of x that [metricDescription] builds, for
+// error messages.
+func (x *Metric) describe() string {
+	d := x.GetDistribution()
+	return metricDescription(d != nil, d.GetHistogram() != nil, x.GetMeasurementMode(), x.GetUnit())
 }
 
 // metricDescription returns the kind, measurement mode, and unit of a metric,
@@ -422,7 +422,7 @@ func (mm *metricMerger) merge(src []*Metric) error {
 			mm.set[name] = proto.CloneOf(m)
 			continue
 		}
-		if err := checkMetricMerge(name, describeMetric(cur), describeMetric(m)); err != nil {
+		if err := checkMetricMerge(name, cur.describe(), m.describe()); err != nil {
 			return err
 		}
 		if c := m.GetCounter(); c != nil {

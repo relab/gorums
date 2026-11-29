@@ -82,7 +82,7 @@ func TestCorrectLatencies(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := Result_builder{Latencies: slices.Clone(tt.in)}.Build()
-			CorrectLatencies(r, tt.offset)
+			r.CorrectLatencies(tt.offset)
 			if got := r.GetLatencies(); !slices.Equal(got, tt.want) {
 				t.Errorf("CorrectLatencies(%v, %d) = %v, want %v", tt.in, tt.offset, got, tt.want)
 			}
@@ -99,7 +99,7 @@ func TestCorrectLatenciesHistogram(t *testing.T) {
 	src := hist(20_000, 20_000, 20_000) // 3 samples at 20µs
 
 	r := Result_builder{Histogram: src}.Build()
-	CorrectLatencies(r, 5_000) // subtract 5µs
+	r.CorrectLatencies(5_000) // subtract 5µs
 	if got := totalCount(r.GetHistogram()); got != 3 {
 		t.Fatalf("count after correction = %d, want 3", got)
 	}
@@ -110,7 +110,7 @@ func TestCorrectLatenciesHistogram(t *testing.T) {
 	// A zero offset must leave the histogram untouched (same pointer, no
 	// re-quantization).
 	unchanged := Result_builder{Histogram: src}.Build()
-	CorrectLatencies(unchanged, 0)
+	unchanged.CorrectLatencies(0)
 	if unchanged.GetHistogram() != src {
 		t.Error("zero-offset correction replaced the histogram, want unchanged")
 	}
@@ -134,7 +134,7 @@ func TestCorrectLatenciesNegativeSamples(t *testing.T) {
 			s.End()
 
 			r := s.GetResult()
-			CorrectLatencies(r, -int64(behind))
+			r.CorrectLatencies(-int64(behind))
 			if got := r.GetTotalOps(); got != 1 {
 				t.Errorf("TotalOps = %d, want 1", got)
 			}
@@ -204,7 +204,7 @@ func TestCorrectLatenciesMetrics(t *testing.T) {
 			Distribution: Distribution_builder{Histogram: hist(20_000, 20_000)}.Build(),
 		}.Build(),
 	}}.Build()
-	CorrectLatencies(r, 100)
+	r.CorrectLatencies(100)
 
 	if got, want := metricByName(r, "deliver").GetDistribution().GetSamples(), []int64{200, 300}; !slices.Equal(got, want) {
 		t.Errorf("deliver samples = %v, want %v", got, want)

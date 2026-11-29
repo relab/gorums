@@ -70,30 +70,16 @@ func sortedMetricColumns(seen map[metricColumn]bool) []metricColumn {
 	})
 }
 
-// metricValues returns the values of m in the order of the stat names of its
-// column group: the mean and percentiles of a series in microseconds, or the
-// sum and max of a counter. It returns nil for a series without samples, whose
-// statistics are not meaningful.
-func metricValues(m *benchkit.MetricSummary) []float64 {
-	if c := m.GetCounter(); c != nil {
-		return []float64{float64(c.GetSum()), float64(c.GetMax())}
-	}
-	d := m.GetDistribution()
-	if d.GetSamples() == 0 {
-		return nil
-	}
-	return []float64{d.GetMeanUs(), d.GetP50Us(), d.GetP95Us(), d.GetP99Us()}
-}
-
 // metricFields returns the values of one node's m as CSV fields, in the order
 // of the stat names of its column group: the sum and max of a counter as exact
-// integers, or the values of a series that [metricValues] returns. It returns
+// integers, or the values of a series that [benchkit.MetricSummary.Values]
+// returns. It returns
 // nil for a series without samples.
 func metricFields(m *benchkit.MetricSummary) []string {
 	if c := m.GetCounter(); c != nil {
 		return []string{strconv.FormatUint(c.GetSum(), 10), strconv.FormatUint(c.GetMax(), 10)}
 	}
-	values := metricValues(m)
+	values := m.Values()
 	if values == nil {
 		return nil
 	}
