@@ -29,8 +29,8 @@ func newBenchPeer(srv *gorums.Server) *benchkit.Peer {
 func setupSymmetricServers(n int, serverOpts []gorums.ServerOption, dialOpts ...gorums.DialOption) (peerConfig, func(), error) {
 	servers, stop, err := gorums.NewLocalServers(
 		n,
-		gorums.WithLocalServerOptions(serverOpts...),
-		gorums.WithLocalDialOptions(dialOpts...),
+		gorums.WithLocalOptions(serverOpts...),
+		gorums.WithLocalOptions(dialOpts...),
 	)
 	if err != nil {
 		return nil, nil, err

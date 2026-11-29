@@ -64,8 +64,8 @@ func runServer(address string, peers []string, srvOpt gorums.ServerOption) error
 func runLocalCluster(srvOpts gorums.ServerOption) ([]string, func(), error) {
 	dialOpts := gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials()))
 	servers, stop, err := gorums.NewLocalServers(4,
-		gorums.WithLocalServerOptions(srvOpts),
-		gorums.WithLocalDialOptions(dialOpts),
+		gorums.WithLocalOptions(srvOpts),
+		gorums.WithLocalOptions(dialOpts),
 	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("creating local servers: %w", err)

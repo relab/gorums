@@ -1714,7 +1714,7 @@ func localIdentityNodes() gorums.LocalServerOption {
 // credentials that TLS identities require. They are insecure, so every
 // identity check fails: the connections do not use TLS.
 func insecureIdentityCredentials() gorums.LocalServerOption {
-	return gorums.WithLocalDialOptions(gorums.WithTransportCredentials(insecure.NewCredentials()))
+	return gorums.WithLocalOptions(gorums.WithTransportCredentials(insecure.NewCredentials()))
 }
 
 // TestServerIdentityRefusals verifies that a server with peer identities

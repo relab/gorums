@@ -2618,7 +2618,7 @@ gorumsSrv := gorums.NewServer(
 For example, a local test cluster:
 
 ```go
-servers, stop, err := gorums.NewLocalServers(4, gorums.WithLocalDialOptions(
+servers, stop, err := gorums.NewLocalServers(4, gorums.WithLocalOptions(
     gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
 ))
 ```
@@ -3032,7 +3032,7 @@ Set `ClientCAs` on the server and `RootCAs` on the dialer to a pool that holds o
 That CA must issue each identity only to its replica.
 With `InsecureSkipVerify` on the dialer, or `ClientAuth` set to `tls.RequestClientCert` or `tls.RequireAnyClientCert` on the server, no chain is verified, and every peer connection or stream is refused.
 
-For a local cluster, `NewLocalServers` takes options that differ per server: `WithLocalServerOptionsFunc` and `WithLocalDialOptionsFunc` take a function that returns the options for a given node ID, such as that server's certificate.
+For a local cluster, `NewLocalServers` takes options that differ per server: `WithLocalOptionFunc` takes a function that returns a `ServerOption` or a `DialOption` for a given node ID, such as that server's certificate.
 Use `WithLocalNodes` to keep each expected identity with its allocated listener address:
 
 ```go

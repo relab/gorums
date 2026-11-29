@@ -46,13 +46,11 @@ func peerGroup(t *testing.T, ca *testCA, n int, certIDs []gorums.ID, opts ...gor
 		gorums.WithLocalNodes(func(id gorums.ID, addr string) gorums.NodeAddress {
 			return peerNode{addr, nodeIdentity(id)}
 		}),
-		gorums.WithLocalServerOptionsFunc(func(id gorums.ID) []gorums.ServerOption {
-			return []gorums.ServerOption{
-				gorums.WithGRPCServerOptions(grpc.Creds(ca.serverCreds(certs[id]))),
-			}
+		gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
+			return gorums.WithGRPCServerOptions(grpc.Creds(ca.serverCreds(certs[id])))
 		}),
-		gorums.WithLocalDialOptionsFunc(func(id gorums.ID) []gorums.DialOption {
-			return []gorums.DialOption{gorums.WithTransportCredentials(ca.dialCreds(certs[id]))}
+		gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.DialOption {
+			return gorums.WithTransportCredentials(ca.dialCreds(certs[id]))
 		}),
 	}, opts...)
 	servers = gorumstest.LocalServers(t, n, opts...)
@@ -173,7 +171,7 @@ func TestPeerIdentityDialCheckOpensNoStream(t *testing.T) {
 			var streams, handshakes atomic.Int32
 			// Server 2 serves with node 3's certificate, and counts the
 			// handshakes and streams from server 1.
-			observeServer2 := gorums.WithLocalServerOptionsFunc(func(id gorums.ID) []gorums.ServerOption {
+			observeServer2 := gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
 				if id != 2 {
 					return nil
 				}
@@ -190,7 +188,7 @@ func TestPeerIdentityDialCheckOpensNoStream(t *testing.T) {
 						return nil
 					},
 				}
-				return []gorums.ServerOption{gorums.WithGRPCServerOptions(
+				return gorums.WithGRPCServerOptions(
 					grpc.Creds(credentials.NewTLS(cfg)),
 					grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 						md, _ := metadata.FromIncomingContext(stream.Context())
@@ -199,7 +197,7 @@ func TestPeerIdentityDialCheckOpensNoStream(t *testing.T) {
 						}
 						return handler(srv, stream)
 					}),
-				)}
+				)
 			})
 			servers, _ := peerGroup(t, ca, 3, nil, append(mode.opts, observeServer2)...)
 			node2 := servers[0].PeerConfig().Node(2)
@@ -235,16 +233,14 @@ func TestPeerIdentityRefusalIsPaced(t *testing.T) {
 	for _, mode := range peerIdentityModes {
 		t.Run(mode.name, func(t *testing.T) {
 			var streams atomic.Int32
-			countOnServer3 := gorums.WithLocalServerOptionsFunc(func(id gorums.ID) []gorums.ServerOption {
+			countOnServer3 := gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
 				if id != 3 {
 					return nil
 				}
-				return []gorums.ServerOption{
-					gorums.WithGRPCServerOptions(grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-						streams.Add(1)
-						return handler(srv, stream)
-					})),
-				}
+				return gorums.WithGRPCServerOptions(grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+					streams.Add(1)
+					return handler(srv, stream)
+				}))
 			})
 			// Server 2 presents node 3's certificate, so server 3 refuses
 			// server 2's claim.
@@ -275,15 +271,15 @@ func TestPeerIdentityRefusedPeerNeverConnected(t *testing.T) {
 	for _, mode := range peerIdentityModes {
 		t.Run(mode.name, func(t *testing.T) {
 			var reported atomic.Bool
-			watchServer2 := gorums.WithLocalServerOptionsFunc(func(id gorums.ID) []gorums.ServerOption {
+			watchServer2 := gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
 				if id != 2 {
 					return nil
 				}
-				return []gorums.ServerOption{gorums.WithPeerChange(func(cfg gorums.Config) {
+				return gorums.WithPeerChange(func(cfg gorums.Config) {
 					if slices.Contains(cfg.NodeIDs(), 3) {
 						reported.Store(true)
 					}
-				})}
+				})
 			})
 			// Server 2 presents node 3's certificate, so server 3 refuses
 			// server 2's streams.
@@ -311,23 +307,23 @@ func TestPeerIdentityRefusedPeerNeverConnected(t *testing.T) {
 func TestPeerIdentityReadyAfterRefusal(t *testing.T) {
 	var allow atomic.Bool
 	var accepted atomic.Int32
-	refuseOn2 := gorums.WithLocalServerOptionsFunc(func(id gorums.ID) []gorums.ServerOption {
+	refuseOn2 := gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
 		if id != 2 {
 			return nil
 		}
-		return []gorums.ServerOption{
-			gorums.WithGRPCServerOptions(grpc.KeepaliveParams(keepalive.ServerParameters{
+		return gorums.WithGRPCServerOptions(
+			grpc.KeepaliveParams(keepalive.ServerParameters{
 				MaxConnectionAge:      300 * time.Millisecond,
 				MaxConnectionAgeGrace: 50 * time.Millisecond,
-			})),
-			gorums.WithGRPCServerOptions(grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+			}),
+			grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 				if !allow.Load() {
 					return status.Error(codes.Unauthenticated, "peer is not trusted")
 				}
 				accepted.Add(1)
 				return handler(srv, stream)
-			})),
-		}
+			}),
+		)
 	})
 	servers, calls := peerGroup(t, newTestCA(t), 2, nil, gorums.WithStreamDedup(), refuseOn2)
 	observer := servers[0]

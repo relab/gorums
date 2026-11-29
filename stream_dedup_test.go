@@ -270,8 +270,8 @@ func TestStreamDedupNodesBornShared(t *testing.T) {
 func TestStreamDedupCallBeforePeerConnectsFailsFast(t *testing.T) {
 	servers, stop, err := gorums.NewLocalServers(
 		2,
-		gorums.WithLocalServerOptions(gorums.WithStreamDedup()),
-		gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)),
+		gorums.WithLocalOptions(gorums.WithStreamDedup()),
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)),
 	)
 	if err != nil {
 		t.Fatalf("NewLocalServers: %v", err)
@@ -380,13 +380,17 @@ func TestStreamDedupFrameworkErrorLogger(t *testing.T) {
 				firstStream <- cancel
 				return st, nil
 			}
-			opts := []gorumstest.Option{gorums.WithLocalDialOptionsFunc(func(id gorums.ID) []gorums.DialOption {
-				opts := []gorums.DialOption{gorums.WithLogger(log.New(logs[id-1], "", 0))}
-				if id == 1 {
-					opts = append(opts, gorums.WithGRPCDialOptions(grpc.WithStreamInterceptor(intercept)))
-				}
-				return opts
-			})}
+			opts := []gorumstest.Option{
+				gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.DialOption {
+					return gorums.WithLogger(log.New(logs[id-1], "", 0))
+				}),
+				gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.DialOption {
+					if id != 1 {
+						return nil
+					}
+					return gorums.WithGRPCDialOptions(grpc.WithStreamInterceptor(intercept))
+				}),
+			}
 			if tt.dedup {
 				opts = append(opts, gorums.WithStreamDedup())
 			}

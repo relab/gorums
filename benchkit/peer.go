@@ -257,7 +257,7 @@ func RunLocal(ctx context.Context, n int, sel *regexp.Regexp, w Workload, opts O
 		return nil, fmt.Errorf("RunLocal needs at least 2 peers, got %d", n)
 	}
 	servers, stop, err := gorums.NewLocalServers(n,
-		append([]gorums.LocalServerOption{gorums.WithLocalServerOptions(opts.ServerOptions()...)}, localOpts...)...)
+		append([]gorums.LocalServerOption{gorums.WithLocalOptions(opts.ServerOptions()...)}, localOpts...)...)
 	if err != nil {
 		return nil, err
 	}
