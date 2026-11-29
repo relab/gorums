@@ -483,6 +483,28 @@ func StopRemote(ctx context.Context, cfg Config, opts Options, result *Result) (
 	return replies, nil
 }
 
+// stopRemoteCorrected collects each remote server's Stop reply, estimates the
+// servers' clock offsets again, and appends the replies to result as
+// [StopRemote] does, with each reply's server-measured series corrected by the
+// average of the before offsets and the new estimate. It returns the corrected
+// replies keyed by node ID. The estimate runs after Control.Stop, so its
+// ClockSync rounds are not part of the servers' statistics.
+func stopRemoteCorrected(ctx context.Context, cfg Config, result *Result, before map[uint32]int64) (map[uint32]*Result, error) {
+	replies, err := CollectReplies(NewControlClient(cfg).Stop(ctx, &StopRequest{}).Results())
+	if err != nil {
+		return nil, err
+	}
+	after, err := EstimateOffsets(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	LogOffsets("servers", before, after)
+	if err := result.addServerStats(replies, AverageOffsets(before, after)); err != nil {
+		return nil, err
+	}
+	return replies, nil
+}
+
 // SetupFunc builds, once per run and configuration, the operation that the
 // harness measures. Work such as creating the client and request belongs in
 // the SetupFunc, so it is not measured.
@@ -571,8 +593,9 @@ type LifecycleOption func(*lifecycleHooks)
 // lifecycleHooks holds the optional hooks of one lifecycle. The zero value
 // disables every hook.
 type lifecycleHooks struct {
-	quiesce func(context.Context) error
-	verify  func(map[uint32]*Result) error
+	quiesce   func(context.Context) error
+	verify    func(map[uint32]*Result) error
+	clockSync bool
 }
 
 // newLifecycleHooks applies opts to a zero hook set.
@@ -612,22 +635,44 @@ func (h lifecycleHooks) runVerify(replies map[uint32]*Result) error {
 // replies, keyed by node ID, invoked after the measurement completes. A
 // non-nil error fails the run, so no result file is written for a run that
 // does not verify (e.g. reject when per-server TotalOps diverge beyond a
-// tolerance). In a local client-measured run there are no remote replies and
-// the hook receives a nil map.
+// tolerance). The server-measured series in the replies are already corrected
+// for each server's clock offset. In a local client-measured run there are no
+// remote replies and the hook receives a nil map.
 func WithVerify(f func(map[uint32]*Result) error) LifecycleOption {
 	return func(h *lifecycleHooks) { h.verify = f }
 }
 
+// WithClockSync makes a remote [ClientMeasured] run estimate the clock offset
+// of each server before Control.Start and again after Control.Stop, and
+// correct the servers' server-measured series by the average of the two
+// estimates. A server records such a series with [Series.AddBySender], timed
+// from a stamp that the client set. Both estimates run outside the
+// measurement window, as in [ServerMeasured]. A local run has no server replies
+// and synchronizes no clocks. [ServerMeasured] always synchronizes clocks and
+// ignores this option.
+func WithClockSync() LifecycleOption {
+	return func(h *lifecycleHooks) { h.clockSync = true }
+}
+
 // ClientMeasured returns a [Bench].Run function that measures, on the client,
 // the latency and throughput of the operation that setup builds for cfg.
-// In remote mode, the Result also holds each server's memory stats, collected
-// with [StartRemote] and [StopRemote]. The lifecycle options add hooks, such as
-// [WithQuiesce] and [WithVerify].
+// In remote mode, the Result also holds each server's memory stats and named
+// metrics from its Control.Stop reply. A server-measured series is an error,
+// unless [WithClockSync] corrects it. The lifecycle options add hooks, such as
+// [WithQuiesce], [WithVerify], and [WithClockSync].
 func ClientMeasured(cfg Config, setup SetupFunc, lifecycleOpts ...LifecycleOption) func(context.Context, Options) (*Result, error) {
 	hooks := newLifecycleHooks(lifecycleOpts)
 	return func(ctx context.Context, opts Options) (*Result, error) {
 		ctx, cancel := BenchContext(ctx, opts)
 		defer cancel()
+		syncClocks := hooks.clockSync && opts.Remote
+		var before map[uint32]int64
+		if syncClocks {
+			var err error
+			if before, err = EstimateOffsets(ctx, cfg); err != nil {
+				return nil, err
+			}
+		}
 		if err := StartRemote(ctx, cfg, opts); err != nil {
 			return nil, err
 		}
@@ -638,7 +683,12 @@ func ClientMeasured(cfg Config, setup SetupFunc, lifecycleOpts ...LifecycleOptio
 		if err := hooks.runQuiesce(ctx); err != nil {
 			return nil, err
 		}
-		replies, err := StopRemote(ctx, cfg, opts, result)
+		var replies map[uint32]*Result
+		if syncClocks {
+			replies, err = stopRemoteCorrected(ctx, cfg, result, before)
+		} else {
+			replies, err = StopRemote(ctx, cfg, opts, result)
+		}
 		if err != nil {
 			return nil, err
 		}

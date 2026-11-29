@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -965,6 +966,111 @@ func TestRunRejectsUnstampedServerMeasuredMetric(t *testing.T) {
 			}
 			if err != nil {
 				t.Errorf("Run = %v, want nil", err)
+			}
+		})
+	}
+}
+
+// skewedControl is a [Control] whose clock runs skew ahead of the client's
+// clock, as seen by ClockSync.
+type skewedControl struct {
+	*Control
+	skew time.Duration
+}
+
+// ClockSync returns the server's wall-clock time shifted by the skew.
+func (c skewedControl) ClockSync(gorums.ServerContext, *ClockSyncRequest) (*ClockSyncResponse, error) {
+	return ClockSyncResponse_builder{ServerTime: time.Now().Add(c.skew).UnixNano()}.Build(), nil
+}
+
+// TestClientMeasuredClockSync verifies that WithClockSync lets a remote
+// client-measured run keep a server-measured series that the servers record,
+// corrected for each server's clock offset, while the primary series stays
+// client-measured. Each server's clock runs ahead by its own skew, so a
+// server records the true delivery time plus its skew; the result and the
+// verify hook must both hold the true delivery time. Without the option, the
+// series is an error; in local mode, the option collects no server metrics
+// and synchronizes no clocks.
+func TestClientMeasuredClockSync(t *testing.T) {
+	const deliver = 5 * time.Millisecond
+	skews := []time.Duration{3 * time.Millisecond, -2 * time.Millisecond}
+	nearDeliver := func(t *testing.T, where string, samples []int64) {
+		t.Helper()
+		for _, s := range samples {
+			if d := time.Duration(s) - deliver; d < -time.Millisecond || d > time.Millisecond {
+				t.Errorf("%s deliver sample = %v, want within 1ms of %v", where, time.Duration(s), deliver)
+			}
+		}
+	}
+	tests := []struct {
+		name        string
+		remote      bool
+		opts        []LifecycleOption
+		wantErr     string
+		wantDeliver bool
+	}{
+		{name: "Remote", remote: true, opts: []LifecycleOption{WithClockSync()}, wantDeliver: true},
+		{name: "RemoteNoOption", remote: true, wantErr: `"deliver"`},
+		{name: "Local", opts: []LifecycleOption{WithClockSync()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrls := make([]*Control, len(skews))
+			cfg := gorumstest.Config(t, len(ctrls), func(i int) gorumstest.ServerIface {
+				srv := gorums.NewServer()
+				ctrls[i] = NewControl()
+				RegisterControlServer(srv, skewedControl{Control: ctrls[i], skew: skews[i]})
+				return srv
+			})
+			recorded := make([]atomic.Bool, len(ctrls))
+			setup := setupOp(func() error {
+				for i, c := range ctrls {
+					if recorded[i].CompareAndSwap(false, true) {
+						c.Stats().Series("deliver").AddBySender(0, deliver+skews[i])
+					}
+				}
+				return nil
+			})
+			var verified map[uint32]*Result
+			opts := append(slices.Clone(tt.opts), WithVerify(func(replies map[uint32]*Result) error {
+				verified = replies
+				return nil
+			}))
+			run := ClientMeasured(cfg, setup, opts...)
+			ctx := gorumstest.Context(t, 10*time.Second)
+			result, err := run(ctx, Options{Remote: tt.remote, Workers: 1, Duration: 20 * time.Millisecond})
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("run = %v, want an error containing %s", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			if got := result.GetConfig().GetMeasurementMode(); got != MeasurementMode_CLIENT_MEASURED {
+				t.Errorf("measurement mode = %v, want CLIENT_MEASURED", got)
+			}
+			m := metricByName(result, "deliver")
+			if !tt.wantDeliver {
+				if m != nil {
+					t.Errorf("deliver = %v, want no deliver metric in local mode", m)
+				}
+				return
+			}
+			if m.GetMeasurementMode() != MeasurementMode_SERVER_MEASURED {
+				t.Errorf("deliver mode = %v, want SERVER_MEASURED", m.GetMeasurementMode())
+			}
+			samples := m.GetDistribution().GetSamples()
+			if len(samples) != len(ctrls) {
+				t.Fatalf("deliver samples = %v, want %d samples", samples, len(ctrls))
+			}
+			nearDeliver(t, "result", samples)
+			if len(verified) != len(ctrls) {
+				t.Fatalf("verify hook got %d replies, want %d", len(verified), len(ctrls))
+			}
+			for id, reply := range verified {
+				nearDeliver(t, fmt.Sprintf("node %d reply", id), metricByName(reply, "deliver").GetDistribution().GetSamples())
 			}
 		})
 	}
