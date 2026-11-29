@@ -57,7 +57,7 @@ func TestLocalServersOptions(t *testing.T) {
 			peerChanges++
 		}),
 		gorums.WithLogger(log.New(&dialLog, "", 0)),
-		gorums.WithLocalServerOptionsFunc(func(id gorums.ID) []gorums.ServerOption {
+		gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
 			mu.Lock()
 			defer mu.Unlock()
 			perServer = append(perServer, id)
@@ -74,7 +74,7 @@ func TestLocalServersOptions(t *testing.T) {
 		t.Errorf("dial logger recorded %d \"ready\" lines; want %d, one per server", got, n)
 	}
 	if want := []gorums.ID{1, 2}; !slices.Equal(perServer, want) {
-		t.Errorf("WithLocalServerOptionsFunc called for %v; want %v", perServer, want)
+		t.Errorf("WithLocalOptionFunc called for %v; want %v", perServer, want)
 	}
 }
 

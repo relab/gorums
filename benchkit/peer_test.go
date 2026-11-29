@@ -483,8 +483,8 @@ func pingWorkload(sends int) Workload {
 // the given stream mode.
 func localOpts(t *testing.T, serverOpts []gorums.ServerOption) []gorums.LocalServerOption {
 	return []gorums.LocalServerOption{
-		gorums.WithLocalServerOptions(serverOpts...),
-		gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)),
+		gorums.WithLocalOptions(serverOpts...),
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)),
 	}
 }
 
@@ -666,9 +666,9 @@ func TestPeerRunLocalSetupError(t *testing.T) {
 func TestPeerRunLocalIncompleteMesh(t *testing.T) {
 	captureDiag(t)
 	gate, _ := streamGate(2)
-	opts := append(localOpts(t, nil), gorums.WithLocalServerOptionsFunc(func(id gorums.ID) []gorums.ServerOption {
+	opts := append(localOpts(t, nil), gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
 		if id == 3 {
-			return []gorums.ServerOption{gate}
+			return gate
 		}
 		return nil
 	}))

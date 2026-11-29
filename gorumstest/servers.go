@@ -70,7 +70,7 @@ func Servers(t testing.TB, numServers int, srvFn func(i int) ServerIface) []stri
 //   - a [gorums.DialOption], applied to every server's outbound
 //     configuration after [DialOptions];
 //   - a [gorums.LocalServerOption], such as
-//     [gorums.WithLocalServerOptionsFunc] for options that differ per server.
+//     [gorums.WithLocalOptionFunc] for options that differ per server.
 //
 // LocalServers panics on an Option of any other type.
 func LocalServers(t testing.TB, n int, opts ...Option) []*gorums.Server {
@@ -103,16 +103,16 @@ func LocalServers(t testing.TB, n int, opts ...Option) []*gorums.Server {
 // Option of any other type.
 func localServerOptions(t testing.TB, opts []Option) []gorums.LocalServerOption {
 	localOpts := []gorums.LocalServerOption{
-		gorums.WithLocalDialOptions(DialOptions(t)),
+		gorums.WithLocalOptions(DialOptions(t)),
 		gorums.WithLocalListeners(servers.ListenFunc(t)),
-		gorums.WithLocalServerOptions(ServerLogger(t)),
+		gorums.WithLocalOptions(ServerLogger(t)),
 	}
 	for _, opt := range opts {
 		switch o := opt.(type) {
 		case gorums.ServerOption:
-			localOpts = append(localOpts, gorums.WithLocalServerOptions(o))
+			localOpts = append(localOpts, gorums.WithLocalOptions(o))
 		case gorums.DialOption:
-			localOpts = append(localOpts, gorums.WithLocalDialOptions(o))
+			localOpts = append(localOpts, gorums.WithLocalOptions(o))
 		case gorums.LocalServerOption:
 			localOpts = append(localOpts, o)
 		default:

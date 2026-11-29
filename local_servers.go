@@ -9,50 +9,46 @@ import (
 // localServerOptions accumulates the options [NewLocalServers] applies to
 // every server it creates.
 type localServerOptions struct {
-	serverOpts    []ServerOption
-	dialOpts      []DialOption
-	serverOptsFns []func(id ID) []ServerOption
-	dialOptsFns   []func(id ID) []DialOption
-	listen        func() (net.Listener, error)
-	nodeFunc      func(id ID, addr string) NodeAddress
+	serverOpts   []ServerOption
+	dialOpts     []DialOption
+	serverOptFns []func(id ID) ServerOption
+	dialOptFns   []func(id ID) DialOption
+	listen       func() (net.Listener, error)
+	nodeFunc     func(id ID, addr string) NodeAddress
 }
 
-// LocalServerOption configures [NewLocalServers]. Use [WithLocalServerOptions]
-// and [WithLocalDialOptions] to build one.
+// LocalServerOption configures [NewLocalServers]. Use [WithLocalOptions] and
+// [WithLocalOptionFunc] to build one.
 type LocalServerOption func(*localServerOptions)
 
-// WithLocalServerOptions applies opts to every server created by [NewLocalServers].
-func WithLocalServerOptions(opts ...ServerOption) LocalServerOption {
+// WithLocalOptions applies opts to every server created by [NewLocalServers].
+// [ServerOption]s configure the servers, and [DialOption]s configure each
+// server's outbound configuration. One call takes options of one kind.
+func WithLocalOptions[O ServerOption | DialOption](opts ...O) LocalServerOption {
 	return func(o *localServerOptions) {
-		o.serverOpts = append(o.serverOpts, opts...)
+		switch opts := any(opts).(type) {
+		case []ServerOption:
+			o.serverOpts = append(o.serverOpts, opts...)
+		case []DialOption:
+			o.dialOpts = append(o.dialOpts, opts...)
+		}
 	}
 }
 
-// WithLocalDialOptions applies opts to every server's outbound configuration
-// created by [NewLocalServers].
-func WithLocalDialOptions(opts ...DialOption) LocalServerOption {
+// WithLocalOptionFunc applies the option that fn returns for a server's node
+// ID to that server, after the options from [WithLocalOptions]. A
+// [ServerOption] configures the server, and a [DialOption] configures its
+// outbound configuration. If fn returns nil, the server is unchanged. Use it
+// for options that differ per server, such as the TLS certificate each server
+// presents. Call it once per option.
+func WithLocalOptionFunc[O ServerOption | DialOption](fn func(id ID) O) LocalServerOption {
 	return func(o *localServerOptions) {
-		o.dialOpts = append(o.dialOpts, opts...)
-	}
-}
-
-// WithLocalServerOptionsFunc applies the options that fn returns for a
-// server's node ID to that server, after the options from
-// [WithLocalServerOptions]. Use it for options that differ per server, such
-// as the TLS certificate each server presents.
-func WithLocalServerOptionsFunc(fn func(id ID) []ServerOption) LocalServerOption {
-	return func(o *localServerOptions) {
-		o.serverOptsFns = append(o.serverOptsFns, fn)
-	}
-}
-
-// WithLocalDialOptionsFunc applies the options that fn returns for a server's
-// node ID to that server's outbound configuration, after the options from
-// [WithLocalDialOptions]. Use it for options that differ per server, such as
-// the client certificate each server presents to its peers.
-func WithLocalDialOptionsFunc(fn func(id ID) []DialOption) LocalServerOption {
-	return func(o *localServerOptions) {
-		o.dialOptsFns = append(o.dialOptsFns, fn)
+		switch fn := any(fn).(type) {
+		case func(ID) ServerOption:
+			o.serverOptFns = append(o.serverOptFns, fn)
+		case func(ID) DialOption:
+			o.dialOptFns = append(o.dialOptFns, fn)
+		}
 	}
 }
 
@@ -79,10 +75,9 @@ func WithLocalNodes(fn func(id ID, addr string) NodeAddress) LocalServerOption {
 // NewLocalServers creates n Gorums servers listening on random localhost ports.
 //
 // Each server is assigned a node ID from 1 to n. Every server tracks and calls
-// all the other servers. Use [WithLocalServerOptions] to add [ServerOption]s
-// to every server, and [WithLocalDialOptions] to add [DialOption]s to each
-// server's outbound connections. Use [WithLocalServerOptionsFunc] and
-// [WithLocalDialOptionsFunc] for options that differ per server.
+// all the other servers. Use [WithLocalOptions] to add [ServerOption]s to
+// every server and [DialOption]s to each server's outbound connections. Use
+// [WithLocalOptionFunc] for options that differ per server.
 // [WithLocalNodes] supplies node values with optional TLS identities.
 //
 // The returned servers are not started; call [Server.ListenAndServe] after
@@ -122,15 +117,19 @@ func NewLocalServers(n int, opts ...LocalServerOption) ([]*Server, func(), error
 	for i := range n {
 		myID := ID(i + 1)
 		dialOpts := slices.Clone(localOpts.dialOpts)
-		for _, fn := range localOpts.dialOptsFns {
-			dialOpts = append(dialOpts, fn(myID)...)
+		for _, fn := range localOpts.dialOptFns {
+			if opt := fn(myID); opt != nil {
+				dialOpts = append(dialOpts, opt)
+			}
 		}
 		serverOpts := append(
 			[]ServerOption{WithPeers(myID, nodeSource, dialOpts...)},
 			localOpts.serverOpts...,
 		)
-		for _, fn := range localOpts.serverOptsFns {
-			serverOpts = append(serverOpts, fn(myID)...)
+		for _, fn := range localOpts.serverOptFns {
+			if opt := fn(myID); opt != nil {
+				serverOpts = append(serverOpts, opt)
+			}
 		}
 		srv, err := newServer(serverOpts...)
 		if err != nil {

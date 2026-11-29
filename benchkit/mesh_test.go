@@ -32,14 +32,14 @@ var streamModes = []struct {
 // options from fn applied to each server by node ID. The listeners are bound
 // once and stay open until the test ends. The test registers its services and
 // then serves.
-func meshServers(t *testing.T, n int, opts []gorums.ServerOption, fn func(id gorums.ID) []gorums.ServerOption) []*gorums.Server {
+func meshServers(t *testing.T, n int, opts []gorums.ServerOption, fn func(id gorums.ID) gorums.ServerOption) []*gorums.Server {
 	t.Helper()
 	localOpts := []gorums.LocalServerOption{
-		gorums.WithLocalServerOptions(opts...),
-		gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)),
+		gorums.WithLocalOptions(opts...),
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)),
 	}
 	if fn != nil {
-		localOpts = append(localOpts, gorums.WithLocalServerOptionsFunc(fn))
+		localOpts = append(localOpts, gorums.WithLocalOptionFunc(fn))
 	}
 	servers, stop, err := gorums.NewLocalServers(n, localOpts...)
 	if err != nil {
@@ -82,9 +82,9 @@ func TestMeshAwaitMeshWaitsForPeerView(t *testing.T) {
 	for _, mode := range streamModes {
 		t.Run(mode.name, func(t *testing.T) {
 			gate, openGate := streamGate(2)
-			servers := meshServers(t, 3, mode.opts, func(id gorums.ID) []gorums.ServerOption {
+			servers := meshServers(t, 3, mode.opts, func(id gorums.ID) gorums.ServerOption {
 				if id == 3 {
-					return []gorums.ServerOption{gate}
+					return gate
 				}
 				return nil
 			})

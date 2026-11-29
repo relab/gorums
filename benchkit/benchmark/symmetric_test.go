@@ -31,8 +31,8 @@ func localServers(t *testing.T, n int, serverOpt gorums.ServerOption) []*gorums.
 	t.Helper()
 	servers, stop, err := gorums.NewLocalServers(
 		n,
-		gorums.WithLocalServerOptions(serverOpt),
-		gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)),
+		gorums.WithLocalOptions(serverOpt),
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)),
 	)
 	if err != nil {
 		t.Fatalf("NewLocalServers: %v", err)

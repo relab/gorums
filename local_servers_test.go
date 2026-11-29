@@ -37,8 +37,8 @@ func TestLocalServersMissingDialOptions(t *testing.T) {
 // that the inbound manager rejects as an error instead of panicking.
 func TestLocalServersInvalidPeers(t *testing.T) {
 	servers, stop, err := gorums.NewLocalServers(2,
-		gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)),
-		gorums.WithLocalServerOptions(gorums.WithPeers(1, gorums.NodeList([]string{"not-an-address"}))),
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)),
+		gorums.WithLocalOptions(gorums.WithPeers(1, gorums.NodeList([]string{"not-an-address"}))),
 	)
 	if err == nil {
 		stop()
@@ -56,7 +56,7 @@ func TestLocalServersInvalidPeers(t *testing.T) {
 // function closes a server's preallocated listener even when the server
 // was started on a different listener with Serve.
 func TestLocalServersStopClosesPreallocatedListener(t *testing.T) {
-	servers, stop, err := gorums.NewLocalServers(2, gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)))
+	servers, stop, err := gorums.NewLocalServers(2, gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestLocalServersStopClosesPreallocatedListener(t *testing.T) {
 // when none of the servers has had ListenAndServe called yet, so no file
 // descriptors are leaked.
 func TestLocalServersStopBeforeServeClosesListeners(t *testing.T) {
-	servers, stop, err := gorums.NewLocalServers(3, gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)))
+	servers, stop, err := gorums.NewLocalServers(3, gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)))
 	if err != nil {
 		t.Fatalf("NewLocalServers: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestLocalServersStopBeforeServeClosesListeners(t *testing.T) {
 // assigns node IDs 1..n in the order the servers are returned.
 func TestLocalServersAssignsSequentialNodeIDs(t *testing.T) {
 	const n = 4
-	servers, stop, err := gorums.NewLocalServers(n, gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)))
+	servers, stop, err := gorums.NewLocalServers(n, gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)))
 	if err != nil {
 		t.Fatalf("NewLocalServers: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestLocalServersAssignsSequentialNodeIDs(t *testing.T) {
 // deduplication enabled.
 func TestLocalServersPeerConfigSize(t *testing.T) {
 	const n = 4
-	servers, stop, err := gorums.NewLocalServers(n, gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)))
+	servers, stop, err := gorums.NewLocalServers(n, gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)))
 	if err != nil {
 		t.Fatalf("NewLocalServers: %v", err)
 	}
@@ -140,14 +140,14 @@ func TestLocalServersPeerConfigSize(t *testing.T) {
 }
 
 // TestLocalServersAppliesServerOptions verifies that a ServerOption passed
-// via WithLocalServerOptions is applied to every server, not just the first.
+// via WithLocalOptions is applied to every server, not just the first.
 func TestLocalServersAppliesServerOptions(t *testing.T) {
 	const n = 3
 	var connects atomic.Int32
 	servers, stop, err := gorums.NewLocalServers(
 		n,
-		gorums.WithLocalServerOptions(gorums.WithConnectCallback(func(context.Context) { connects.Add(1) })),
-		gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)),
+		gorums.WithLocalOptions(gorums.WithConnectCallback(func(context.Context) { connects.Add(1) })),
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)),
 	)
 	if err != nil {
 		t.Fatalf("NewLocalServers: %v", err)
@@ -166,7 +166,7 @@ func TestLocalServersAppliesServerOptions(t *testing.T) {
 }
 
 // TestLocalServersAppliesDialOptions verifies that a DialOption passed via
-// WithLocalDialOptions is applied to every server's outbound configuration.
+// WithLocalOptions is applied to every server's outbound configuration.
 // WithLogger's "ready" line is written synchronously when the outbound
 // manager is constructed, so this does not depend on any network activity.
 func TestLocalServersAppliesDialOptions(t *testing.T) {
@@ -175,7 +175,7 @@ func TestLocalServersAppliesDialOptions(t *testing.T) {
 	logger := log.New(&buf, "", 0)
 	_, stop, err := gorums.NewLocalServers(
 		n,
-		gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t), gorums.WithLogger(logger)),
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t), gorums.WithLogger(logger)),
 	)
 	if err != nil {
 		t.Fatalf("NewLocalServers: %v", err)
@@ -187,9 +187,9 @@ func TestLocalServersAppliesDialOptions(t *testing.T) {
 	}
 }
 
-// TestLocalServersAppliesPerServerOptions verifies that
-// WithLocalServerOptionsFunc and WithLocalDialOptionsFunc give each server the
-// options for its own node ID, after the shared options.
+// TestLocalServersAppliesPerServerOptions verifies that WithLocalOptionFunc
+// gives each server the server and dial options for its own node ID, after
+// the shared options.
 func TestLocalServersAppliesPerServerOptions(t *testing.T) {
 	const n = 3
 	var mu sync.Mutex
@@ -197,23 +197,23 @@ func TestLocalServersAppliesPerServerOptions(t *testing.T) {
 	sawOwnNode := make(map[gorums.ID]bool)
 	var sharedLog, perServerLog bytes.Buffer
 	_, stop, err := gorums.NewLocalServers(n,
-		gorums.WithLocalServerOptions(gorums.WithPeerChange(func(gorums.Config) {
+		gorums.WithLocalOptions(gorums.WithPeerChange(func(gorums.Config) {
 			mu.Lock()
 			defer mu.Unlock()
 			sharedChanges++
 		})),
-		gorums.WithLocalServerOptionsFunc(func(id gorums.ID) []gorums.ServerOption {
-			return []gorums.ServerOption{gorums.WithPeerChange(func(cfg gorums.Config) {
+		gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
+			return gorums.WithPeerChange(func(cfg gorums.Config) {
 				mu.Lock()
 				defer mu.Unlock()
 				if cfg.Node(id) != nil {
 					sawOwnNode[id] = true
 				}
-			})}
+			})
 		}),
-		gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t), gorums.WithLogger(log.New(&sharedLog, "", 0))),
-		gorums.WithLocalDialOptionsFunc(func(id gorums.ID) []gorums.DialOption {
-			return []gorums.DialOption{gorums.WithLogger(log.New(&perServerLog, fmt.Sprintf("server %d: ", id), 0))}
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t), gorums.WithLogger(log.New(&sharedLog, "", 0))),
+		gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.DialOption {
+			return gorums.WithLogger(log.New(&perServerLog, fmt.Sprintf("server %d: ", id), 0))
 		}),
 	)
 	if err != nil {
@@ -238,6 +238,38 @@ func TestLocalServersAppliesPerServerOptions(t *testing.T) {
 		if want := fmt.Sprintf("server %d: ready", id); !strings.Contains(perServerLog.String(), want) {
 			t.Errorf("per-server log = %q; want a line %q", perServerLog.String(), want)
 		}
+	}
+}
+
+// TestLocalServersSkipsNilPerServerOption verifies that WithLocalOptionFunc
+// leaves a server unchanged when fn returns nil for its node ID.
+func TestLocalServersSkipsNilPerServerOption(t *testing.T) {
+	const n = 3
+	var mu sync.Mutex
+	var changed []gorums.ID
+	_, stop, err := gorums.NewLocalServers(n,
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)),
+		gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
+			if id != 2 {
+				return nil
+			}
+			return gorums.WithPeerChange(func(gorums.Config) {
+				mu.Lock()
+				defer mu.Unlock()
+				changed = append(changed, id)
+			})
+		}),
+		gorums.WithLocalOptionFunc(func(gorums.ID) gorums.DialOption { return nil }),
+	)
+	if err != nil {
+		t.Fatalf("NewLocalServers: %v", err)
+	}
+	t.Cleanup(stop)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(changed) == 0 || slices.ContainsFunc(changed, func(id gorums.ID) bool { return id != 2 }) {
+		t.Errorf("WithPeerChange callback ran for servers %v; want only server 2", changed)
 	}
 }
 
@@ -285,7 +317,7 @@ func TestLocalServersNodes(t *testing.T) {
 // TestLocalServersStopIsIdempotent verifies that the stop function
 // returned by NewLocalServers can be called more than once without panicking.
 func TestLocalServersStopIsIdempotent(t *testing.T) {
-	_, stop, err := gorums.NewLocalServers(3, gorums.WithLocalDialOptions(gorumstest.InsecureDialOptions(t)))
+	_, stop, err := gorums.NewLocalServers(3, gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)))
 	if err != nil {
 		t.Fatalf("NewLocalServers: %v", err)
 	}
