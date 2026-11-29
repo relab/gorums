@@ -180,8 +180,8 @@ func ConfigDelta(a, b *RunConfig) []string {
 	add("rate_step", a.GetRateStep(), b.GetRateStep())
 	add("rate_step_max", a.GetRateStepMax(), b.GetRateStepMax())
 	add("call_timeout", time.Duration(a.GetCallTimeout()), time.Duration(b.GetCallTimeout()))
-	add("send_buffer", a.GetSendBuffer(), b.GetSendBuffer())
-	add("recv_buffer", a.GetRecvBuffer(), b.GetRecvBuffer())
+	add("send_queue", a.GetSendQueue(), b.GetSendQueue())
+	add("recv_queue", a.GetRecvQueue(), b.GetRecvQueue())
 	add("custom_dimensions", NewCustomDimensions(a.GetCustomDimensions()), NewCustomDimensions(b.GetCustomDimensions()))
 	return delta
 }

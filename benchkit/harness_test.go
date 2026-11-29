@@ -838,12 +838,12 @@ func TestOptionsServerOptions(t *testing.T) {
 		},
 		{
 			name:      "SendQueueOnly",
-			opts:      Options{SendBuffer: 256},
+			opts:      Options{SendQueue: 256},
 			wantCount: 1, wantQueueCount: 1,
 		},
 		{
 			name:      "DedupAndQueues",
-			opts:      Options{StreamMode: "dedup", SendBuffer: 256, RecvBuffer: 16},
+			opts:      Options{StreamMode: "dedup", SendQueue: 256, RecvQueue: 16},
 			wantCount: 3, wantQueueCount: 2, wantDedup: true,
 		},
 	}

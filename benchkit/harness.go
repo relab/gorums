@@ -70,11 +70,11 @@ type Options struct {
 	// manifest — instead of silently zeroing the node's throughput until the
 	// run-scoped context expires.
 	CallTimeout time.Duration
-	// SendBuffer and RecvBuffer record the queue sizes the run is configured
+	// SendQueue and RecvQueue record the queue sizes the run is configured
 	// with, so results differing only by queue size stay distinguishable.
 	// Zero keeps the Gorums default for that queue.
-	SendBuffer uint
-	RecvBuffer uint
+	SendQueue uint
+	RecvQueue uint
 }
 
 // rampEnabled reports whether rate ramping is active: both ramp options
@@ -119,11 +119,11 @@ func (o Options) StreamDedupOption() gorums.ServerOption {
 // omitting the option for a queue whose size is zero.
 func (o Options) QueueOptions() []gorums.ServerOption {
 	var opts []gorums.ServerOption
-	if o.RecvBuffer > 0 {
-		opts = append(opts, gorums.WithServerRecvQueue(o.RecvBuffer))
+	if o.RecvQueue > 0 {
+		opts = append(opts, gorums.WithServerRecvQueue(o.RecvQueue))
 	}
-	if o.SendBuffer > 0 {
-		opts = append(opts, gorums.WithServerSendQueue(o.SendBuffer))
+	if o.SendQueue > 0 {
+		opts = append(opts, gorums.WithServerSendQueue(o.SendQueue))
 	}
 	return opts
 }
@@ -833,8 +833,8 @@ func Run(ctx context.Context, sel *regexp.Regexp, benches []Bench, opts Options)
 			RateStep:        int64(opts.RateStep),
 			RateStepMax:     int64(opts.RateStepMax),
 			CallTimeout:     int64(opts.CallTimeout),
-			SendBuffer:      int32(opts.SendBuffer),
-			RecvBuffer:      int32(opts.RecvBuffer),
+			SendQueue:       int32(opts.SendQueue),
+			RecvQueue:       int32(opts.RecvQueue),
 		}.Build())
 		i := sort.Search(len(results), func(i int) bool {
 			return results[i].GetConfig().GetName() >= result.GetConfig().GetName()

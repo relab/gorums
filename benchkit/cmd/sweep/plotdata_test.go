@@ -877,7 +877,7 @@ func TestPlotDataRoundTripPreservesBufferSizes(t *testing.T) {
 	for _, r := range pd.GetRuns() {
 		for _, b := range r.GetBenchmarks() {
 			c := b.GetConfig()
-			got[[2]int{int(c.GetSendBuffer()), int(c.GetRecvBuffer())}] = true
+			got[[2]int{int(c.GetSendQueue()), int(c.GetRecvQueue())}] = true
 		}
 	}
 	for _, want := range [][2]int{{0, 0}, {0, 16}, {64, 0}} {
@@ -913,7 +913,7 @@ func TestCollectPlotDataPreservesBufferSizes(t *testing.T) {
 			benchkit.Result_builder{
 				Config: benchkit.RunConfig_builder{
 					Name: "QuorumCall", NumNodes: 3, Workers: 1,
-					RecvBuffer: a.recvBuffer, StreamMode: "dual",
+					RecvQueue: a.recvBuffer, StreamMode: "dual",
 				}.Build(),
 				Throughput: a.throughput,
 				TotalOps:   1000,

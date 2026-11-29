@@ -108,8 +108,8 @@ func (cfg *RunConfig) Dimensions() Dimensions {
 		Workers:    int(cfg.GetWorkers()),
 		Payload:    int(cfg.GetPayload()),
 		Rate:       int(cfg.GetRate()),
-		SendBuffer: int(cfg.GetSendBuffer()),
-		RecvBuffer: int(cfg.GetRecvBuffer()),
+		SendBuffer: int(cfg.GetSendQueue()),
+		RecvBuffer: int(cfg.GetRecvQueue()),
 		StreamMode: cfg.GetStreamMode(),
 		Custom:     NewCustomDimensions(cfg.GetCustomDimensions()),
 	}
@@ -139,8 +139,8 @@ func (cfg *RunConfig) ApplyDimensions(d Dimensions) {
 	cfg.SetWorkers(int32(d.Workers))
 	cfg.SetPayload(int32(d.Payload))
 	cfg.SetRate(int64(d.Rate))
-	cfg.SetSendBuffer(int32(d.SendBuffer))
-	cfg.SetRecvBuffer(int32(d.RecvBuffer))
+	cfg.SetSendQueue(int32(d.SendBuffer))
+	cfg.SetRecvQueue(int32(d.RecvBuffer))
 	cfg.SetStreamMode(d.StreamMode)
 	cfg.SetCustomDimensions(d.Custom.Map())
 }
