@@ -10,8 +10,8 @@ import (
 
 // serverOptions contains configuration options for creating a new Server.
 type serverOptions struct {
-	recvBufferSize  uint
-	sendBufferSize  uint
+	recvQueueSize   uint
+	sendQueueSize   uint
 	grpcOpts        []grpc.ServerOption
 	connectCallback func(context.Context)
 	interceptors    []ServerInterceptor
@@ -27,29 +27,52 @@ type serverOptions struct {
 // ServerOption configures a [Server].
 type ServerOption func(*serverOptions)
 
-// WithBufferSizes configures the send and receive buffer sizes for the server.
-// The receiveSize is the number of requests received on each inbound stream
-// that can wait for the running handler. When that many are waiting, the
-// stream's receive loop blocks, and with it the replies to the server's own
-// calls that arrive on the same stream. A handler that waits for a reply from
-// the sending peer before [ServerContext.Release] therefore blocks until its
-// context ends if the peer fills the queue first. Dispatching the call before
-// Release and waiting after it avoids this. A receiveSize of 0 selects
-// [DefaultRecvBufferSize].
-//
-// The sendSize is the capacity of each per-node send queue of the server.
-// A queue carries the server's requests to a peer and its replies to a caller.
-// A request that finds the queue full returns [ErrSendQueueFull]. A reply to a
-// peer from [WithPeers], or to a client in [Server.ConnectedClients], is
-// dropped and counted by [Node.DroppedReplies], because the server also sends
-// requests to these nodes, and a reply that waited could stall both nodes.
-// A reply to any other client waits for queue space. A sendSize of 0 selects
-// [DefaultSendBufferSize]. Larger values may increase throughput at the cost
-// of higher latency.
-func WithBufferSizes(receiveSize, sendSize uint) ServerOption {
+// newServerOptions returns the default server options with opts applied in
+// order, skipping nil options.
+func newServerOptions(opts ...ServerOption) serverOptions {
+	serverOpts := serverOptions{
+		recvQueueSize: conn.DefaultRecvQueueSize,
+		sendQueueSize: conn.DefaultSendQueueSize,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&serverOpts)
+		}
+	}
+	if serverOpts.logger == nil {
+		serverOpts.logger = log.Default()
+	}
+	return serverOpts
+}
+
+// WithServerRecvQueue sets the number of requests received on each inbound
+// stream that can wait for the running handler. When that many are waiting,
+// the stream's receive loop blocks, and with it the replies to the server's
+// own calls that arrive on the same stream. A handler that waits for a reply
+// from the sending peer before [ServerContext.Release] therefore blocks until
+// its context ends if the peer fills the queue first. Dispatching the call
+// before Release and waiting after it avoids this. The size must be positive;
+// the option panics on 0.
+func WithServerRecvQueue(size uint) ServerOption {
+	checkQueueSize("WithServerRecvQueue", size)
 	return func(o *serverOptions) {
-		o.recvBufferSize = receiveSize
-		o.sendBufferSize = sendSize
+		o.recvQueueSize = size
+	}
+}
+
+// WithServerSendQueue sets the capacity of each per-node send queue of the
+// server. A queue carries the server's requests to a peer and its replies to
+// a caller. A request that finds the queue full returns [ErrSendQueueFull].
+// A reply to a peer from [WithPeers], or to a client in
+// [Server.ConnectedClients], is dropped and counted by [Node.DroppedReplies],
+// because the server also sends requests to these nodes, and a reply that
+// waited could stall both nodes. A reply to any other client waits for queue
+// space. Larger values may increase throughput at the cost of higher latency.
+// The size must be positive; the option panics on 0.
+func WithServerSendQueue(size uint) ServerOption {
+	checkQueueSize("WithServerSendQueue", size)
+	return func(o *serverOptions) {
+		o.sendQueueSize = size
 	}
 }
 

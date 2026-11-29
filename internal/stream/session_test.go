@@ -20,9 +20,9 @@ import (
 )
 
 // newTestSession returns a session over a mock stream; it is not started.
-func newTestSession(t *testing.T, sendBufferSize uint, handler RequestHandler, serverRequests, outbound bool) *session {
+func newTestSession(t *testing.T, sendQueueSize uint, handler RequestHandler, serverRequests, outbound bool) *session {
 	t.Helper()
-	e := newEndpoint(t.Context(), 1, sendBufferSize, testRecvBufferSize, handler, newLatency())
+	e := newEndpoint(t.Context(), 1, sendQueueSize, testRecvQueueSize, handler, newLatency())
 	t.Cleanup(e.cancel)
 	ctx, cancel := context.WithCancel(e.ctx)
 	return newSession(ctx, cancel, &e, mock.NewBidiStream[*Message](), serverRequests, outbound)
@@ -125,7 +125,7 @@ func (c *closeSendStream) CloseSend() error {
 // records CloseSend.
 func newDrainTestSession(t *testing.T) (*session, *closeSendStream) {
 	t.Helper()
-	e := newEndpoint(t.Context(), 1, 4, testRecvBufferSize, nil, newLatency())
+	e := newEndpoint(t.Context(), 1, 4, testRecvQueueSize, nil, newLatency())
 	t.Cleanup(e.cancel)
 	ctx, cancel := context.WithCancel(e.ctx)
 	st := &closeSendStream{BidiStream: mock.NewBidiStream[*Message]()}
@@ -232,7 +232,7 @@ func TestLastErrReportsStalledSend(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := newEndpoint(t.Context(), 1, 1, testRecvBufferSize, nil, nil)
+			e := newEndpoint(t.Context(), 1, 1, testRecvQueueSize, nil, nil)
 			t.Cleanup(e.cancel)
 			e.recordHealth(tt.lastErr)
 			if tt.blocked > 0 {
@@ -250,7 +250,7 @@ func TestLastErrReportsStalledSend(t *testing.T) {
 func TestSessionSendMarksSendInProgress(t *testing.T) {
 	stream := mock.NewGatedBidiStream[*Message]()
 	t.Cleanup(stream.Close)
-	e := newEndpoint(t.Context(), 1, 4, testRecvBufferSize, nil, nil)
+	e := newEndpoint(t.Context(), 1, 4, testRecvQueueSize, nil, nil)
 	t.Cleanup(e.cancel)
 	ctx, cancel := context.WithCancel(e.ctx)
 	s := newSession(ctx, cancel, &e, stream, true, true)
@@ -292,7 +292,7 @@ func TestSessionDispatchNotWedgedByReentrantReply(t *testing.T) {
 		// Capacity 0: once the send loop is occupied in Send, the queue has
 		// no slack, so a reply would have to wait for space.
 		stream := mock.NewGatedBidiStream[*Message]()
-		e := newEndpoint(context.Background(), 1, 0, testRecvBufferSize, handler, nil)
+		e := newEndpoint(context.Background(), 1, 0, testRecvQueueSize, handler, nil)
 		ctx, cancel := context.WithCancel(e.ctx)
 		s := newSession(ctx, cancel, &e, stream, true, true)
 		// As in an outbound channel, the receive loop runs while the session
@@ -566,7 +566,7 @@ func (s *scriptedStream) end(err error) { s.recv <- scriptedRecv{err: err} }
 // started.
 func newScriptedSession(t *testing.T, sendErr error, outbound bool) (*session, *scriptedStream) {
 	t.Helper()
-	e := newEndpoint(t.Context(), 1, 4, testRecvBufferSize, nil, nil)
+	e := newEndpoint(t.Context(), 1, 4, testRecvQueueSize, nil, nil)
 	t.Cleanup(e.cancel)
 	ctx, cancel := context.WithCancel(e.ctx)
 	stream := &scriptedStream{sendErr: sendErr, recv: make(chan scriptedRecv, 4)}
@@ -987,7 +987,7 @@ func (h *doneRequestHandler) HandleRequest(context.Context, ID, *Message, time.T
 func BenchmarkSessionHandleRequest(b *testing.B) {
 	var wg sync.WaitGroup
 	handler := &doneRequestHandler{wg: &wg}
-	e := newEndpoint(b.Context(), 1, 1, testRecvBufferSize, handler, newLatency())
+	e := newEndpoint(b.Context(), 1, 1, testRecvQueueSize, handler, newLatency())
 	b.Cleanup(e.cancel)
 	ctx, cancel := context.WithCancel(e.ctx)
 	s := newSession(ctx, cancel, &e, mock.NewBidiStream[*Message](), false, false)

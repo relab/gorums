@@ -91,15 +91,15 @@ type endpoint struct {
 }
 
 // newEndpoint returns an endpoint that lives until parent ends or cancel is
-// called. The recvBufferSize must be positive.
-func newEndpoint(parent context.Context, id ID, sendBufferSize, recvBufferSize uint, handler RequestHandler, latency *Latency) endpoint {
+// called. The recvQueueSize must be positive.
+func newEndpoint(parent context.Context, id ID, sendQueueSize, recvQueueSize uint, handler RequestHandler, latency *Latency) endpoint {
 	ctx, cancel := context.WithCancel(parent)
 	return endpoint{
 		id:       id,
 		ctx:      ctx,
 		cancel:   cancel,
-		queue:    newSendQueue(id, sendBufferSize, ctx.Done()),
-		requests: newDispatcher(ctx.Done(), recvBufferSize),
+		queue:    newSendQueue(id, sendQueueSize, ctx.Done()),
+		requests: newDispatcher(ctx.Done(), recvQueueSize),
 		handler:  handler,
 		latency:  latency,
 	}

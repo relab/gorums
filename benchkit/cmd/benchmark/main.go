@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -42,8 +43,8 @@ func parseFlags() *flags {
 	flag.BoolVar(&f.serverStats, "server-stats", false, "Show server statistics separately.")
 	flag.IntVar(&f.configSize, "config-size", 4, "Size of the configuration to use. In local mode this is the number of in-process servers and must be >= 1. In coordinator mode, values < 1 or greater than the number of remotes use all remotes. Ignored in distributed mode (-self), where every remote is used.")
 	flag.IntVar(&f.qSize, "quorum-size", 0, "Number of replies to wait for before completing a quorum call.")
-	flag.UintVar(&f.sendBuffer, "send-buffer", 0, "The size of the client's (and server's reverse channel) send buffer.")
-	flag.UintVar(&f.recvBuffer, "recv-buffer", 0, "The size of the server's receive buffer and the client's receive buffer.")
+	flag.UintVar(&f.sendBuffer, "send-buffer", gorums.DefaultSendQueueSize, "The per-node send queue size of the client and the server; must be positive.")
+	flag.UintVar(&f.recvBuffer, "recv-buffer", gorums.DefaultRecvQueueSize, "The receive queue size of the client and the server; must be positive.")
 	flag.BoolVar(&f.list, "list", false, "List all available benchmarks.")
 	flag.StringVar(&f.label, "label", "", "Label for this run, stored in the output file.")
 	flag.StringVar(&f.compare, "compare", "", "Compare against results in this `file`.")
@@ -54,6 +55,10 @@ func parseFlags() *flags {
 		os.Exit(2)
 	}
 	f.StreamMode = mode
+	if err := f.checkQueueSizes(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	return f
 }
 
@@ -74,28 +79,27 @@ func normalizeStreamMode(mode string) (string, error) {
 func (f *flags) options() benchkit.Options {
 	opts := f.StandardFlags.Options()
 	opts.MaxAsync = f.maxAsync
-	opts.SendBuffer, opts.RecvBuffer = f.bufferSizes()
+	opts.SendBuffer, opts.RecvBuffer = f.sendBuffer, f.recvBuffer
 	return opts
 }
 
-// bufferSizes resolves the -send-buffer and -recv-buffer flags to the actual
-// capacities this run uses. A send-buffer flag left at its zero default is
-// resolved here to gorums.DefaultSendBufferSize, the same substitution
-// gorums.WithDialBufferSizes applies internally, so recorded results show what
-// actually ran rather than a zero that does not reflect it. Zero is already
-// the real receive-buffer default, so it needs no such resolution.
-func (f *flags) bufferSizes() (sendBuffer, recvBuffer uint) {
-	sendBuffer = f.sendBuffer
-	if sendBuffer == 0 {
-		sendBuffer = gorums.DefaultSendBufferSize
+// checkQueueSizes returns an error if the -send-buffer or -recv-buffer flag is
+// zero, because each Gorums queue-size option requires a positive size.
+func (f *flags) checkQueueSizes() error {
+	if f.sendBuffer == 0 {
+		return errors.New("-send-buffer must be positive")
 	}
-	return sendBuffer, f.recvBuffer
+	if f.recvBuffer == 0 {
+		return errors.New("-recv-buffer must be positive")
+	}
+	return nil
 }
 
 func (f *flags) dialOpts() []gorums.DialOption {
 	return []gorums.DialOption{
 		gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
-		gorums.WithDialBufferSizes(f.recvBuffer, f.sendBuffer),
+		gorums.WithDialRecvQueue(f.recvBuffer),
+		gorums.WithDialSendQueue(f.sendBuffer),
 	}
 }
 
@@ -147,7 +151,7 @@ func runServer(addr string, recvSize, sendSize uint) {
 	lis, err := net.Listen("tcp", addr)
 	checkf("Failed to listen on '%s': %v", addr, err)
 
-	srv := benchmark.NewServer(gorums.WithBufferSizes(recvSize, sendSize))
+	srv := benchmark.NewServer(gorums.WithServerRecvQueue(recvSize), gorums.WithServerSendQueue(sendSize))
 	go func() { checkf("serve failed: %v", srv.Serve(lis)) }()
 	benchkit.Logf("Running benchmark server on '%s'\n", addr)
 

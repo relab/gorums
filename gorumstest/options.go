@@ -15,8 +15,8 @@ import (
 //
 //	gorumstest.Config(t, 3, nil,
 //		gorums.WithBackoff(...),        // DialOption
-//		gorums.WithBufferSizes(10, 10), // ServerOption
-//		gorums.NodeList(...),       // NodeSource
+//		gorums.WithServerRecvQueue(10), // ServerOption
+//		gorums.NodeList(...),           // NodeSource
 //	)
 //
 // [LocalServers] also accepts a [gorums.LocalServerOption].

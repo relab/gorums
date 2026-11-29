@@ -43,7 +43,7 @@ func TestLocalChannelReentrantCall(t *testing.T) {
 			outerDone <- nil
 		}
 	})
-	c = NewLocalChannel(1, handler, testRecvBufferSize, nil, nil)
+	c = NewLocalChannel(1, handler, testRecvQueueSize, nil, nil)
 
 	c.Enqueue(NodeRequest{
 		Ctx:          t.Context(),
@@ -85,7 +85,7 @@ func TestLocalChannelUnmatchedErrors(t *testing.T) {
 		}.Build())
 	})
 	var logBuf lockedBuffer
-	c := NewLocalChannel(1, handler, testRecvBufferSize, nil, log.New(&logBuf, "", 0))
+	c := NewLocalChannel(1, handler, testRecvQueueSize, nil, log.New(&logBuf, "", 0))
 
 	responseChan := make(chan response, 1)
 	c.Enqueue(NodeRequest{
@@ -135,7 +135,7 @@ func TestLocalChannelUnmatchedErrorsEndedCall(t *testing.T) {
 		}.Build())
 	})
 	var logBuf lockedBuffer
-	c := NewLocalChannel(1, handler, testRecvBufferSize, nil, log.New(&logBuf, "", 0))
+	c := NewLocalChannel(1, handler, testRecvQueueSize, nil, log.New(&logBuf, "", 0))
 
 	ctx, cancel := context.WithCancel(t.Context())
 	c.Enqueue(NodeRequest{
@@ -194,7 +194,7 @@ func TestLocalChannelResponseLatency(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 			send(Message_builder{MessageSeqNo: msg.GetMessageSeqNo()}.Build())
 		})
-		c := NewLocalChannel(1, handler, testRecvBufferSize, nil, nil)
+		c := NewLocalChannel(1, handler, testRecvQueueSize, nil, nil)
 		responseChan := make(chan response, 1)
 		if err := c.Enqueue(NodeRequest{
 			Ctx:          t.Context(),
@@ -224,7 +224,7 @@ func TestLocalChannelObservesLatency(t *testing.T) {
 			send(reply)
 		})
 		latency := newLatency()
-		c := NewLocalChannel(1, handler, testRecvBufferSize, latency, nil)
+		c := NewLocalChannel(1, handler, testRecvQueueSize, latency, nil)
 		for seqNo := range uint64(2) {
 			responseChan := make(chan response, 1)
 			if err := c.Enqueue(NodeRequest{

@@ -817,35 +817,34 @@ func TestClientMeasuredVerify(t *testing.T) {
 }
 
 // TestOptionsServerOptions verifies which server options a run's configuration
-// implies. These carry the stream topology and the buffer capacities to the
-// server; BufferSizesOption is unconditional, so only StreamDedupOption varies
-// the count.
+// implies. These carry the stream topology and the queue sizes to the server;
+// a zero queue size keeps the Gorums default, so it adds no option.
 func TestOptionsServerOptions(t *testing.T) {
 	tests := []struct {
-		name      string
-		opts      Options
-		wantCount int
-		wantDedup bool
+		name           string
+		opts           Options
+		wantCount      int
+		wantQueueCount int
+		wantDedup      bool
 	}{
 		{
 			name:      "NothingConfigured",
-			wantCount: 1,
+			wantCount: 0,
 		},
 		{
 			name:      "DedupOnly",
 			opts:      Options{StreamMode: "dedup"},
-			wantCount: 2, wantDedup: true,
+			wantCount: 1, wantDedup: true,
 		},
 		{
-			// Zero is a real receive-buffer size, and still produces an option.
-			name:      "RecvBufferZero",
-			opts:      Options{RecvBuffer: 0},
-			wantCount: 1,
+			name:      "SendQueueOnly",
+			opts:      Options{SendBuffer: 256},
+			wantCount: 1, wantQueueCount: 1,
 		},
 		{
-			name:      "DedupAndBuffers",
+			name:      "DedupAndQueues",
 			opts:      Options{StreamMode: "dedup", SendBuffer: 256, RecvBuffer: 16},
-			wantCount: 2, wantDedup: true,
+			wantCount: 3, wantQueueCount: 2, wantDedup: true,
 		},
 	}
 	for _, tt := range tests {
@@ -853,11 +852,11 @@ func TestOptionsServerOptions(t *testing.T) {
 			if got := len(tt.opts.ServerOptions()); got != tt.wantCount {
 				t.Errorf("ServerOptions() length = %d, want %d", got, tt.wantCount)
 			}
+			if got := len(tt.opts.QueueOptions()); got != tt.wantQueueCount {
+				t.Errorf("QueueOptions() length = %d, want %d", got, tt.wantQueueCount)
+			}
 			if got := tt.opts.StreamDedupOption() != nil; got != tt.wantDedup {
 				t.Errorf("StreamDedupOption() non-nil = %v, want %v", got, tt.wantDedup)
-			}
-			if tt.opts.BufferSizesOption() == nil {
-				t.Error("BufferSizesOption() = nil, want non-nil")
 			}
 		})
 	}

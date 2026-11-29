@@ -505,7 +505,7 @@ So `time.Since(ctx.ReceivedAt())` at the start of a handler is the time that the
 A protocol that compares the arrival time of a message with a deadline reads `ReceivedAt`, not `time.Now`, so that a slow handler does not make a correct peer look late.
 A server interceptor reads the same value.
 A request that a server sends to itself has the time at which the call queued it.
-When the request queue of the stream is full, the server reads later requests only after room opens, so their time is the read time; `WithBufferSizes` sets the queue size.
+When the request queue of the stream is full, the server reads later requests only after room opens, so their time is the read time; `WithServerRecvQueue` sets the queue size.
 A handler that waits for a reply before `Release` keeps the next request waiting.
 If the sender fills the stream's dispatch queue in the meantime, the wait lasts until the context ends; see [Send Queue Capacity and Backpressure](#send-queue-capacity-and-backpressure).
 
@@ -3088,8 +3088,8 @@ Peer identity checks do not authenticate clients that claim no peer ID; the tran
 
 ## Send Queue Capacity and Backpressure
 
-The per-node send queue defaults to 4096 entries.
-Passing zero as the send-size argument of `WithBufferSizes` or `WithDialBufferSizes` selects that default.
+The per-node send queue defaults to `DefaultSendQueueSize` (4096) entries.
+`WithDialSendQueue` sets the capacity for outbound channels, and `WithServerSendQueue` sets it for a server.
 All application requests fail with `ErrSendQueueFull` when their destination queue is full.
 Admission never waits for space, including for the local self-node, so a stalled destination cannot stop fan-out to the remaining nodes.
 Replies to two-way requests follow one of two rules, depending on whether the two nodes send requests to each other.
@@ -3103,16 +3103,16 @@ Replies to two-way requests follow one of two rules, depending on whether the tw
   A reply to such a client waits for space in the queue, because the wait cannot stop the client from reading.
 
 Sweeps from 64 to 4096 entries showed no throughput difference, so the default rests on failure behavior: it keeps a peer that stops draining for a while from making two-way requests fail, at a cost of about 256 KiB per channel.
-Choose an explicit positive capacity when a smaller backlog is required.
+Choose a smaller capacity when a smaller backlog is required.
+Each queue option panics on a size of 0.
 
 On the receiving side, requests from a stream wait in a dispatch queue while the previous request's handler runs, so that handlers start in arrival order.
-The receive-size argument of `WithBufferSizes` sets that queue's capacity per stream, with a default of 4096 when zero.
+`WithServerRecvQueue` sets that queue's capacity per stream; the default is `DefaultRecvQueueSize` (4096).
 A queue of zero slots cost up to about 12% of quorum-call throughput at high concurrency in LAN sweeps, and 16 slots recovered nearly all of it, so the larger default is cheap at 8 bytes per slot.
 When the queue is full, the server stops reading from the stream until a handler releases or returns.
 Replies on that stream then wait too.
 A handler that waits for a reply from the sending peer before `Release` waits until its context ends if the peer fills the queue in the meantime.
 Dispatch such a call before `Release` and wait for the reply after `Release`, or choose a receive size larger than the number of requests the peer can send while the call is in flight.
 An outbound channel queues requests that the peer sends back on its stream the same way, for example a client's back channel or a peer's connection to another peer.
-The receive-size argument of `WithDialBufferSizes` sets that capacity for outbound channels, as the receive-size argument of `WithBufferSizes` does for inbound streams.
-Zero selects the default of 4096.
+`WithDialRecvQueue` sets that capacity for outbound channels, as `WithServerRecvQueue` does for inbound streams, with the same default.
 A server in a peer group passes it through `WithPeers`, together with its other dial options.

@@ -22,8 +22,8 @@ type DialOptions struct {
 	Credentials     credentials.TransportCredentials // if non-nil, replaces the credentials in GRPCDialOptions; nodes with TLS identities require it
 	Logger          *log.Logger
 	Backoff         backoff.Config
-	SendBufferSize  uint
-	RecvBufferSize  uint
+	SendQueueSize   uint
+	RecvQueueSize   uint
 	Metadata        metadata.MD
 	Handler         stream.RequestHandler
 	LocalNodeID     ID              // if non-zero, skip setting handler on this node ID
@@ -45,18 +45,18 @@ func (o *DialOptions) borrowsStream(id ID) bool {
 	return o.StreamDedup && o.InboundManager != nil && id < o.LocalNodeID
 }
 
-// DefaultSendBufferSize is exported and documented as gorums.DefaultSendBufferSize.
-const DefaultSendBufferSize = 4096
+// DefaultSendQueueSize is exported and documented as gorums.DefaultSendQueueSize.
+const DefaultSendQueueSize = 4096
 
-// DefaultRecvBufferSize is exported and documented as gorums.DefaultRecvBufferSize.
-const DefaultRecvBufferSize = 4096
+// DefaultRecvQueueSize is exported and documented as gorums.DefaultRecvQueueSize.
+const DefaultRecvQueueSize = 4096
 
 // NewDialOptions returns a DialOptions initialized with default values.
 func NewDialOptions() DialOptions {
 	return DialOptions{
-		Backoff:        backoff.DefaultConfig,
-		SendBufferSize: DefaultSendBufferSize,
-		RecvBufferSize: DefaultRecvBufferSize,
+		Backoff:       backoff.DefaultConfig,
+		SendQueueSize: DefaultSendQueueSize,
+		RecvQueueSize: DefaultRecvQueueSize,
 	}
 }
 

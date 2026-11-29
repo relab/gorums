@@ -72,8 +72,8 @@ func NodeTransport(n *Node) *stream.Transport {
 // nodeOptions contains configuration options for creating a new Node.
 type nodeOptions struct {
 	ID              ID
-	SendBufferSize  uint
-	RecvBufferSize  uint
+	SendQueueSize   uint
+	RecvQueueSize   uint
 	MsgIDGen        func() uint64
 	Metadata        metadata.MD
 	GRPCDialOptions []grpc.DialOption
@@ -110,8 +110,8 @@ func newOutboundNode(addr string, opts nodeOptions) (*Node, error) {
 
 	// Create new outbound channel and establish gRPC node stream
 	transport.StoreChannel(stream.NewOutboundChannel(ctx, n.id, conn, stream.OutboundOptions{
-		SendBufferSize: opts.SendBufferSize,
-		RecvBufferSize: opts.RecvBufferSize,
+		SendQueueSize:  opts.SendQueueSize,
+		RecvQueueSize:  opts.RecvQueueSize,
 		Handler:        opts.Handler,
 		Latency:        transport.Latency(),
 		EagerReconnect: opts.EagerReconnect,
@@ -131,10 +131,10 @@ func newInboundNode(id ID, addr string, msgIDGen func() uint64) *Node {
 // network. It is used for the self-node when a server calls its own peers,
 // which include itself. The provided handler serves requests directly without
 // a gRPC round-trip. The logger may be nil.
-func newLocalNode(id ID, addr string, msgIDGen func() uint64, handler stream.RequestHandler, recvBufferSize uint, logger *log.Logger, mgr *outboundManager) *Node {
+func newLocalNode(id ID, addr string, msgIDGen func() uint64, handler stream.RequestHandler, recvQueueSize uint, logger *log.Logger, mgr *outboundManager) *Node {
 	transport := stream.NewTransport(id, msgIDGen)
 	n := newNode(id, addr, mgr, transport)
-	transport.StoreChannel(stream.NewLocalChannel(id, handler, recvBufferSize, transport.Latency(), logger))
+	transport.StoreChannel(stream.NewLocalChannel(id, handler, recvQueueSize, transport.Latency(), logger))
 	return n
 }
 

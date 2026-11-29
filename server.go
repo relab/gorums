@@ -119,21 +119,7 @@ func NewServer(opts ...ServerOption) *Server {
 // newServer builds the [Server] that [NewServer] returns, reporting an invalid
 // peer configuration as an error instead of panicking.
 func newServer(opts ...ServerOption) (*Server, error) {
-	var serverOpts serverOptions
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&serverOpts)
-		}
-	}
-	if serverOpts.sendBufferSize == 0 {
-		serverOpts.sendBufferSize = conn.DefaultSendBufferSize
-	}
-	if serverOpts.recvBufferSize == 0 {
-		serverOpts.recvBufferSize = conn.DefaultRecvBufferSize
-	}
-	if serverOpts.logger == nil {
-		serverOpts.logger = log.Default()
-	}
+	serverOpts := newServerOptions(opts...)
 	verify, err := conn.NewPeerVerifier(serverOpts.peerNodes)
 	if err != nil {
 		return nil, err
@@ -151,8 +137,8 @@ func newServer(opts ...ServerOption) (*Server, error) {
 	im, err := conn.NewInboundManager(
 		serverOpts.myID,
 		serverOpts.peerNodes,
-		serverOpts.sendBufferSize,
-		serverOpts.recvBufferSize,
+		serverOpts.sendQueueSize,
+		serverOpts.recvQueueSize,
 		serverOpts.onConfigChange,
 		s,
 		verify,
@@ -468,7 +454,7 @@ func (ctx *ServerContext) ReceivedAt() time.Time {
 // both send before they return. A call dispatched
 // after Release may overtake the same call from the next request's handler. A
 // reply that the handler waits for before Release arrives only while the
-// stream's dispatch queue has room (see [WithBufferSizes]). It is safe to call
+// stream's dispatch queue has room (see [WithServerRecvQueue]). It is safe to call
 // Release multiple times.
 func (ctx *ServerContext) Release() {
 	if ctx.release != nil {

@@ -16,7 +16,7 @@
 (*   dq, dhand, dlive, OpenD, TakeD, SendD, EndD                           *)
 (*        internal/stream/outbound.go (run) and session.go (sendLoop, end) *)
 (*   dpend, apend    session.pending (pendingCalls)                        *)
-(*   ddisp, adisp    endpoint.requests (dispatcher, RecvBufferSize)        *)
+(*   ddisp, adisp    endpoint.requests (dispatcher, RecvQueueSize)         *)
 (*   ReplyD, ReplyS  endpoint.reply                                        *)
 (*   AcceptS, ServerEndS, live, slot                                       *)
 (*        internal/conn/node.go (attachStream, liveChannels)               *)
@@ -31,9 +31,9 @@ EXTENDS Naturals, Sequences, FiniteSets, TLC
 CONSTANTS
     DCalls,             \* calls that D sends to A
     BCalls,             \* calls that A's shared node sends to D
-    QCap,               \* send queue capacity, on both sides
+    QCap,               \* send queue capacity (SendQueueSize), on both sides
     WireCap,            \* frames in flight per stream direction (flow control)
-    RecvBuf,            \* dispatcher buffer (RecvBufferSize)
+    RecvCap,            \* receive queue capacity of a dispatcher (RecvQueueSize)
     MaxFaults,          \* number of stream breaks the network may inject
     AllowCancel,        \* callers may give up (context deadline)
     \* Bug switches. All FALSE models the current code.
@@ -44,7 +44,7 @@ CONSTANTS
     \* Network switch.
     LateFrames          \* a break loses only a suffix of the frames in flight
 
-ASSUME QCap >= 1 /\ WireCap >= 1 /\ RecvBuf >= 1 /\ MaxFaults \in Nat
+ASSUME QCap >= 1 /\ WireCap >= 1 /\ RecvCap >= 1 /\ MaxFaults \in Nat
 ASSUME DCalls \cap BCalls = {}
 
 \* Every stream ends only when it breaks, so D opens at most MaxFaults+1.
@@ -191,7 +191,7 @@ SendD ==
     /\ UNCHANGED <<s2c, broken, faults, avars, cvars>>
 
 \* session.handle: a reply goes to its pending call, a request to the
-\* dispatcher. Receiving waits while the dispatcher buffer is full.
+\* dispatcher. Receiving waits while the dispatcher's queue is full.
 \* After a break, D still receives the frames that the break did not lose,
 \* until the session ends.
 RecvD(s) ==
@@ -205,7 +205,7 @@ RecvD(s) ==
                           /\ ddel' = Count(ddel, {f.id})
                      ELSE UNCHANGED <<dpend, dst, ddel>>   \* unmatched; dropped
                 /\ UNCHANGED ddisp
-           ELSE /\ Len(ddisp) < RecvBuf
+           ELSE /\ Len(ddisp) < RecvCap
                 /\ s2c' = [s2c EXCEPT ![s] = Tail(@)]
                 /\ ddisp' = Append(ddisp, f.id)
                 /\ UNCHANGED <<dpend, dst, ddel>>
@@ -338,7 +338,7 @@ RecvS(s) ==
            ELSE IF sst[s] = "closed"
              THEN /\ c2s' = [c2s EXCEPT ![s] = Tail(@)]
                   /\ UNCHANGED <<adisp, apend, bst, bdel>>
-             ELSE /\ Len(adisp[s]) < RecvBuf
+             ELSE /\ Len(adisp[s]) < RecvCap
                   /\ c2s' = [c2s EXCEPT ![s] = Tail(@)]
                   /\ adisp' = [adisp EXCEPT ![s] = Append(@, f.id)]
                   /\ UNCHANGED <<apend, bst, bdel>>
@@ -462,14 +462,14 @@ TypeOK ==
     /\ dq \in Seq(Item_(DCalls \cup BCalls)) /\ Len(dq) <= QCap
     /\ dhand \in Hand(DCalls \cup BCalls)
     /\ dlive \in 0..MaxFaults + 1
-    /\ ddisp \in Seq(BCalls) /\ Len(ddisp) <= RecvBuf
+    /\ ddisp \in Seq(BCalls) /\ Len(ddisp) <= RecvCap
     /\ drun \in Run(BCalls)
     /\ dpend \in [Streams -> SUBSET DCalls]
     /\ cst \in [Streams -> {"none", "open", "ended"}]
     /\ \A s \in Streams : Len(c2s[s]) <= WireCap /\ Len(s2c[s]) <= WireCap
     /\ faults \in 0..MaxFaults
     /\ sst \in [Streams -> {"none", "attached", "closed", "detached"}]
-    /\ \A s \in Streams : Len(aq[s]) <= QCap /\ Len(adisp[s]) <= RecvBuf
+    /\ \A s \in Streams : Len(aq[s]) <= QCap /\ Len(adisp[s]) <= RecvCap
     /\ apend \in [Streams -> SUBSET BCalls]
     /\ slot \in 0..MaxFaults + 1
     /\ dst \in [DCalls -> Status] /\ bst \in [BCalls -> Status]

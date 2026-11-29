@@ -58,7 +58,7 @@ func (a inboundAcceptor) AcceptPeer(ctx context.Context, stream InboundStream) (
 	if a.refuse {
 		return nil, func() {}, status.Error(codes.Unauthenticated, "stream refused by test acceptor")
 	}
-	ch := NewInboundChannel(ctx, 0, stream, InboundOptions{RecvBufferSize: testRecvBufferSize})
+	ch := NewInboundChannel(ctx, 0, stream, InboundOptions{RecvQueueSize: testRecvQueueSize})
 	return ch, func() { _ = ch.Close() }, nil
 }
 
@@ -89,7 +89,7 @@ func TestServerNodeStreamAcceptance(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var changes atomic.Int32
-			opts := OutboundOptions{RecvBufferSize: testRecvBufferSize, EagerReconnect: true, OnStreamChange: func() { changes.Add(1) }}
+			opts := OutboundOptions{RecvQueueSize: testRecvQueueSize, EagerReconnect: true, OnStreamChange: func() { changes.Add(1) }}
 			tc := setupChannelOptions(t, opts, NewServer(nil, inboundAcceptor{refuse: tt.refuse}).NodeStream, tt.srvOpts...)
 			if !tt.refuse {
 				if !waitUntil(defaultTestTimeout, tc.StreamUp) {
@@ -126,7 +126,7 @@ func TestServerNodeStreamReplyDoesNotWedgeReceiveLoop(t *testing.T) {
 	})
 	// Capacity 0: once the send loop is occupied in Send, the queue has no
 	// slack, so a reply must be dropped rather than wait for space.
-	ch := NewInboundChannel(ctx, 1, fs, InboundOptions{RecvBufferSize: testRecvBufferSize, Handler: echo})
+	ch := NewInboundChannel(ctx, 1, fs, InboundOptions{RecvQueueSize: testRecvQueueSize, Handler: echo})
 	t.Cleanup(func() { _ = ch.Close() })
 	srv := NewServer(nil, channelAcceptor{ch: ch})
 
@@ -186,7 +186,7 @@ type handlerAcceptor struct {
 }
 
 func (a *handlerAcceptor) AcceptPeer(ctx context.Context, stream InboundStream) (*InboundChannel, func(), error) {
-	ch := NewInboundChannel(ctx, 0, stream, InboundOptions{SendBufferSize: 10, RecvBufferSize: testRecvBufferSize, Handler: a.handler})
+	ch := NewInboundChannel(ctx, 0, stream, InboundOptions{SendQueueSize: 10, RecvQueueSize: testRecvQueueSize, Handler: a.handler})
 	a.last.Store(ch)
 	return ch, func() { _ = ch.Close() }, nil
 }
