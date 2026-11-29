@@ -799,7 +799,8 @@
                     <code>Finish</code> returns an error for a server-measured series on <code>m.Stats</code>.</td></tr>
                 <tr><td><code>StopRemote</code> (client-measured, remote)</td><td>The servers' metrics, merged by name,
                     join the client's metrics.
-                    A server-measured series is an error, because this lifecycle has no clock offsets.</td></tr>
+                    A server-measured series is an error, because <code>StopRemote</code> has no clock offsets.
+                    <code>ClientMeasured</code> with <code>WithClockSync</code> corrects the series instead.</td></tr>
                 <tr><td><code>AggregateServerResults</code></td><td>Metrics merge by name: series combine their
                     distributions, and counters add <code>sum</code> and <code>nodes</code> and keep the larger
                     <code>max</code>.</td></tr>
@@ -1019,6 +1020,13 @@
             the boundary measurement; <code>WithVerify</code> registers a correctness check over the per-server
             <code>Control.Stop</code> replies (nil in a local client-measured run, where there are no remote
             replies).</p>
+        <p><code>WithClockSync</code> applies to <code>ClientMeasured</code> only.
+            In a remote run, it estimates each server's clock offset before <code>Control.Start</code> and again
+            after <code>Control.Stop</code>, and corrects the servers' server-measured named series by the average
+            of the two estimates.
+            The primary series stays client-measured.
+            Both estimates run outside the measurement window.
+            <code>ServerMeasured</code> always synchronizes clocks.</p>
         <table>
             <thead>
                 <tr>
@@ -1031,7 +1039,10 @@
                 <tr>
                     <td><code>ClientMeasured</code></td>
                     <td><code>StartRemote</code> → <code>MeasureLatency</code> (paced client-timed window from t=0) →
-                        <code>StopRemote</code> to collect server memory stats.</td>
+                        <code>Control.Stop</code> to collect server memory stats and named metrics.
+                        With <code>WithClockSync</code>, a clock-offset estimate runs before <code>StartRemote</code>
+                        and after <code>Control.Stop</code>, and the servers' server-measured series are
+                        corrected.</td>
                     <td>QuorumCall, SlowServer</td>
                 </tr>
                 <tr>
