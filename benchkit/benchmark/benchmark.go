@@ -144,7 +144,10 @@ func runAsyncQCBenchmark(ctx context.Context, opts benchkit.Options, config Conf
 		fmt.Fprintln(os.Stderr, warning)
 	}
 
-	result := m.Finish()
+	result, err := m.Finish()
+	if err != nil {
+		return nil, err
+	}
 	if _, err := benchkit.StopRemote(ctx, config, opts, result); err != nil {
 		return nil, err
 	}

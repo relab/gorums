@@ -63,3 +63,24 @@ func TestMeasurementAttachMetrics(t *testing.T) {
 		}
 	})
 }
+
+// TestMeasurementFinishRejectsServerMeasuredMetric verifies that Finish
+// returns an error for a server-measured series on the client Stats, which no
+// clock offset corrects, and returns the result for a client-measured series.
+func TestMeasurementFinishRejectsServerMeasuredMetric(t *testing.T) {
+	m := StartMeasurement(Options{})
+	m.Stats.Series("echo").AddBySender(1, time.Microsecond)
+	if _, err := m.Finish(); err == nil || !strings.Contains(err.Error(), `"echo"`) {
+		t.Errorf("Finish = %v, want an error naming \"echo\"", err)
+	}
+
+	m = StartMeasurement(Options{})
+	m.Stats.Series("echo").Add(time.Microsecond)
+	r, err := m.Finish()
+	if err != nil {
+		t.Fatalf("Finish = %v, want nil for a client-measured series", err)
+	}
+	if got, want := metricNames(r), []string{"echo"}; !slices.Equal(got, want) {
+		t.Errorf("metric names = %v, want %v", got, want)
+	}
+}

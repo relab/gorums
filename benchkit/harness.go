@@ -527,7 +527,7 @@ func MeasureLatency(ctx context.Context, opts Options, configs iter.Seq[Config],
 		m.stop()
 		return nil, err
 	}
-	return m.Finish(), nil
+	return m.Finish()
 }
 
 // MeasureOneWay builds the client-side send window for a server-measured run. It
@@ -723,10 +723,11 @@ func ServerMeasured(cfg Config, setup SetupFunc, lifecycleOpts ...LifecycleOptio
 
 // Run runs the benchmarks whose names match sel, with opts, and returns their
 // results sorted by name, each stamped with the run metadata from opts. Run
-// returns an error when sel matches no benchmark, and when a client-measured
-// result holds a server-measured series, which no clock offset corrected.
-// When ctx ends, the running benchmark stops, and Run returns an error that
-// wraps ctx.Err().
+// returns an error when sel matches no benchmark, and when a benchmark returns
+// a result that holds a server-measured series but that neither
+// [Measurement.Finish] nor [Measurement.Attach] built, since no lifecycle
+// corrected the series. When ctx ends, the running benchmark stops, and Run
+// returns an error that wraps ctx.Err().
 func Run(ctx context.Context, sel *regexp.Regexp, benches []Bench, opts Options) ([]*Result, error) {
 	if err := opts.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid options: %w", err)
@@ -753,8 +754,10 @@ func Run(ctx context.Context, sel *regexp.Regexp, benches []Bench, opts Options)
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("benchmark %s: %w", b.Name, err)
 		}
-		if result.GetConfig().GetMeasurementMode() == MeasurementMode_CLIENT_MEASURED {
-			if err := serverMeasuredMetric(result.GetMetrics(), "a client-measured run"); err != nil {
+		// Every lifecycle that corrects clock offsets builds its result with
+		// Finish or Attach, which stamp the config.
+		if result.GetConfig() == nil {
+			if err := serverMeasuredMetric(result.GetMetrics(), "a result that neither Measurement.Finish nor Measurement.Attach built"); err != nil {
 				return nil, fmt.Errorf("benchmark %s: %w", b.Name, err)
 			}
 		}
