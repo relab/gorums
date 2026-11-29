@@ -10,7 +10,7 @@ import (
 )
 
 // Dimensions identifies one benchmark configuration across the sweep
-// pipeline. Zero buffer sizes select the benchmark binary's defaults. Custom
+// pipeline. Zero queue sizes select the benchmark binary's defaults. Custom
 // holds the values of the custom dimensions a sweep declares.
 type Dimensions struct {
 	Benchmark  string           `json:"benchmark"`
@@ -18,8 +18,8 @@ type Dimensions struct {
 	Workers    int              `json:"workers"`
 	Payload    int              `json:"payload"`
 	Rate       int              `json:"rate"`
-	SendBuffer int              `json:"send_buffer"`
-	RecvBuffer int              `json:"recv_buffer"`
+	SendQueue  int              `json:"send_queue"`
+	RecvQueue  int              `json:"recv_queue"`
 	StreamMode string           `json:"stream_mode"`
 	Custom     CustomDimensions `json:"custom,omitempty"`
 }
@@ -108,8 +108,8 @@ func (cfg *RunConfig) Dimensions() Dimensions {
 		Workers:    int(cfg.GetWorkers()),
 		Payload:    int(cfg.GetPayload()),
 		Rate:       int(cfg.GetRate()),
-		SendBuffer: int(cfg.GetSendQueue()),
-		RecvBuffer: int(cfg.GetRecvQueue()),
+		SendQueue:  int(cfg.GetSendQueue()),
+		RecvQueue:  int(cfg.GetRecvQueue()),
 		StreamMode: cfg.GetStreamMode(),
 		Custom:     NewCustomDimensions(cfg.GetCustomDimensions()),
 	}
@@ -125,8 +125,8 @@ func (cfg *RunConfig) DimensionsWithFallback(fallback Dimensions) Dimensions {
 	dims.Workers = cmp.Or(dims.Workers, fallback.Workers)
 	dims.Payload = cmp.Or(dims.Payload, fallback.Payload)
 	dims.Rate = cmp.Or(dims.Rate, fallback.Rate)
-	dims.SendBuffer = cmp.Or(dims.SendBuffer, fallback.SendBuffer)
-	dims.RecvBuffer = cmp.Or(dims.RecvBuffer, fallback.RecvBuffer)
+	dims.SendQueue = cmp.Or(dims.SendQueue, fallback.SendQueue)
+	dims.RecvQueue = cmp.Or(dims.RecvQueue, fallback.RecvQueue)
 	dims.StreamMode = cmp.Or(dims.StreamMode, fallback.StreamMode)
 	dims.Custom = cmp.Or(dims.Custom, fallback.Custom)
 	return dims
@@ -139,8 +139,8 @@ func (cfg *RunConfig) ApplyDimensions(d Dimensions) {
 	cfg.SetWorkers(int32(d.Workers))
 	cfg.SetPayload(int32(d.Payload))
 	cfg.SetRate(int64(d.Rate))
-	cfg.SetSendQueue(int32(d.SendBuffer))
-	cfg.SetRecvQueue(int32(d.RecvBuffer))
+	cfg.SetSendQueue(int32(d.SendQueue))
+	cfg.SetRecvQueue(int32(d.RecvQueue))
 	cfg.SetStreamMode(d.StreamMode)
 	cfg.SetCustomDimensions(d.Custom.Map())
 }

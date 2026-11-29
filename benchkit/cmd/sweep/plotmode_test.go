@@ -366,17 +366,17 @@ func TestReadReportNodeCDFCSVSelectsRunsAndReducesHealth(t *testing.T) {
 	}
 }
 
-// TestReduceReportCDFDistinguishesBufferArms verifies that two runs differing
-// only by a buffer capacity count as two configurations, so each arm of a
-// buffer sweep contributes its own per-node CDF instead of the arms merging
+// TestReduceReportCDFDistinguishesQueueArms verifies that two runs differing
+// only by a queue size count as two configurations, so each arm of a
+// queue sweep contributes its own per-node CDF instead of the arms merging
 // into a single sample.
-func TestReduceReportCDFDistinguishesBufferArms(t *testing.T) {
+func TestReduceReportCDFDistinguishesQueueArms(t *testing.T) {
 	var rows []plotNodeCDFRecord
-	for _, sendBuffer := range []int{64, 256} {
+	for _, sendQueue := range []int{64, 256} {
 		for point := range 3 {
 			rows = append(rows, plotNodeCDFRecord{
-				Benchmark: "Q", Nodes: 3, Workers: 8, SendBuffer: sendBuffer, StreamMode: "dual",
-				base: "run-S" + strconv.Itoa(sendBuffer), label: "run",
+				Benchmark: "Q", Nodes: 3, Workers: 8, SendQueue: sendQueue, StreamMode: "dual",
+				base: "run-S" + strconv.Itoa(sendQueue), label: "run",
 				status: runStatusSucceeded, rep: 1,
 				node: "bb1:9000", throughput: 5000,
 				prob: float64(point) / 2, cdfUS: float64(100 + point),
@@ -927,16 +927,16 @@ func TestGenerateReportSaturationCurveNonRampedCompiles(t *testing.T) {
 	}
 }
 
-func TestExcludedByBufferDimension(t *testing.T) {
-	dims := benchkit.Dimensions{SendBuffer: 256, RecvBuffer: 0}
-	if !excludedByDim(map[string]map[string]bool{"send_buffer": {"256": true}}, dims) {
-		t.Error("send_buffer=256 did not exclude matching dimensions")
+func TestExcludedByQueueDimension(t *testing.T) {
+	dims := benchkit.Dimensions{SendQueue: 256, RecvQueue: 0}
+	if !excludedByDim(map[string]map[string]bool{"send_queue": {"256": true}}, dims) {
+		t.Error("send_queue=256 did not exclude matching dimensions")
 	}
-	if !excludedByDim(map[string]map[string]bool{"recv_buffer": {"0": true}}, dims) {
-		t.Error("recv_buffer=0 did not exclude matching dimensions")
+	if !excludedByDim(map[string]map[string]bool{"recv_queue": {"0": true}}, dims) {
+		t.Error("recv_queue=0 did not exclude matching dimensions")
 	}
-	if excludedByDim(map[string]map[string]bool{"send_buffer": {"64": true}}, dims) {
-		t.Error("send_buffer=64 excluded non-matching dimensions")
+	if excludedByDim(map[string]map[string]bool{"send_queue": {"64": true}}, dims) {
+		t.Error("send_queue=64 excluded non-matching dimensions")
 	}
 }
 
@@ -1045,7 +1045,7 @@ func TestGenerateReportCustomDimensionsCompiles(t *testing.T) {
 	}
 	want := `metric-vs(agg, xcol: "d", ycol: "p50_ms", band-col: "p50_ms_ci95", ylabel: [#text("p50 (ms)")], ` +
 		`xlabel: [#text("d")], yscale: 1, facet: none, facet-label: none, ` +
-		`dims: ("nodes", "workers", "payload", "rate", "send_buffer", "recv_buffer", "d", "ready",))`
+		`dims: ("nodes", "workers", "payload", "rate", "send_queue", "recv_queue", "d", "ready",))`
 	if !strings.Contains(string(typ), want) {
 		t.Errorf("report.typ lacks latency vs. d with ready as series:\n%s", typ)
 	}
@@ -1079,7 +1079,7 @@ func TestGenerateReportCustomDimensionsComparisonCompiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const dims = `dims: ("nodes", "workers", "payload", "rate", "send_buffer", "recv_buffer", "d",)`
+	const dims = `dims: ("nodes", "workers", "payload", "rate", "send_queue", "recv_queue", "d",)`
 	for _, want := range []string{
 		`tl-curve(tl, group: 1, load: "workers", `,
 		`ratio-vs(cmp, "throughput_ratio", xcol: "workers", `,
@@ -1127,7 +1127,7 @@ func TestGenerateReportMixedCustomDimensionsCompiles(t *testing.T) {
 	}
 	for _, want := range []string{
 		`tl-curve(tl, group: 1, load: "workers")`,
-		`dims: ("nodes", "workers", "payload", "rate", "send_buffer", "recv_buffer", "t",))`,
+		`dims: ("nodes", "workers", "payload", "rate", "send_queue", "recv_queue", "t",))`,
 	} {
 		if !strings.Contains(string(typ), want) {
 			t.Errorf("report.typ lacks %s:\n%s", want, typ)

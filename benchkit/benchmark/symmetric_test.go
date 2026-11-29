@@ -96,7 +96,7 @@ func registerReplyDroppingPeer(srv *gorums.Server, drop int64) {
 // in-process servers, not just the first. setupLocal previously called
 // setupSymmetricServers with a single gorums.ServerOption argument (only
 // opts.StreamDedupOption()), so any other option opts.ServerOptions() would
-// have supplied — e.g. buffer sizes — was silently dropped for local-mode
+// have supplied — e.g. queue sizes — was silently dropped for local-mode
 // runs; a local buffer-size sweep ran every arm with the default capacities
 // while the recorded results claimed otherwise.
 //

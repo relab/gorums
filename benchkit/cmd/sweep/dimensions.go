@@ -17,8 +17,8 @@ func compareDimensions(a, b benchkit.Dimensions) int {
 		cmp.Compare(a.Workers, b.Workers),
 		cmp.Compare(a.Payload, b.Payload),
 		cmp.Compare(a.Rate, b.Rate),
-		cmp.Compare(a.SendBuffer, b.SendBuffer),
-		cmp.Compare(a.RecvBuffer, b.RecvBuffer),
+		cmp.Compare(a.SendQueue, b.SendQueue),
+		cmp.Compare(a.RecvQueue, b.RecvQueue),
 		cmp.Compare(a.StreamMode, b.StreamMode),
 		compareCustom(a.Custom, b.Custom),
 	)
@@ -78,14 +78,14 @@ func comparisonDimensions(d benchkit.Dimensions) benchkit.Dimensions {
 }
 
 // loadScaleDimensions extracts the dimensions that drive a throughput-latency
-// curve's scale (see tlIdent): payload and rate, plus the buffer capacities,
+// curve's scale (see tlIdent): payload and rate, plus the queue sizes,
 // which can shift peak latency by an order of magnitude (bufferbloat) without
 // otherwise identifying the load. The dimensions in loads are cleared: a curve
 // traces along them, so points differing only there belong to one curve.
 func loadScaleDimensions(d benchkit.Dimensions, loads []string) benchkit.Dimensions {
 	scale := benchkit.Dimensions{
 		Payload: d.Payload, Rate: d.Rate,
-		SendBuffer: d.SendBuffer, RecvBuffer: d.RecvBuffer,
+		SendQueue: d.SendQueue, RecvQueue: d.RecvQueue,
 	}
 	if slices.Contains(loads, "rate") {
 		scale.Rate = 0
@@ -142,8 +142,8 @@ var builtinDimensions = []dimensionSpec{
 	{"workers", "Workers", "W", func(d benchkit.Dimensions) string { return strconv.Itoa(d.Workers) }, false},
 	{"payload", "Payload (bytes)", "P", func(d benchkit.Dimensions) string { return strconv.Itoa(d.Payload) }, false},
 	{"rate", "Offered rate (ops/s per node)", "R", func(d benchkit.Dimensions) string { return strconv.Itoa(d.Rate) }, false},
-	{"send_buffer", "Send queue capacity (requests)", "SB", func(d benchkit.Dimensions) string { return strconv.Itoa(d.SendBuffer) }, false},
-	{"recv_buffer", "Receive queue capacity (messages)", "RB", func(d benchkit.Dimensions) string { return strconv.Itoa(d.RecvBuffer) }, false},
+	{"send_queue", "Send queue size (requests)", "SQ", func(d benchkit.Dimensions) string { return strconv.Itoa(d.SendQueue) }, false},
+	{"recv_queue", "Receive queue size (requests)", "RQ", func(d benchkit.Dimensions) string { return strconv.Itoa(d.RecvQueue) }, false},
 	{"stream_mode", "Stream mode", "", func(d benchkit.Dimensions) string { return d.StreamMode }, false},
 }
 

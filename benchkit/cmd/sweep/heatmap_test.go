@@ -185,7 +185,7 @@ func TestWriteDegradedShareCSVAxisLabels(t *testing.T) {
 			for _, mode := range []string{"dedup", "dual"} {
 				runs = append(runs, plotRunRecord{
 					Benchmark: "Q", Nodes: nodes, Workers: 32, Payload: 16384,
-					Rate: rate, SendBuffer: 4096, StreamMode: mode,
+					Rate: rate, SendQueue: 4096, StreamMode: mode,
 					status: runStatusSucceeded,
 				})
 			}
@@ -216,7 +216,7 @@ func TestWriteDegradedShareCSVAxisLabels(t *testing.T) {
 		}
 	}
 	for label := range labels {
-		for _, fixed := range []string{"W32", "P16384", "SB4096", "Q"} {
+		for _, fixed := range []string{"W32", "P16384", "SQ4096", "Q"} {
 			if strings.Contains(label, fixed) {
 				t.Errorf("label %q repeats %q, which every configuration shares", label, fixed)
 			}

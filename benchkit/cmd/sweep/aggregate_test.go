@@ -23,28 +23,28 @@ func qRun(workers int, mode, status string, thr, lat float64) plotRunRecord {
 	}
 }
 
-// TestAggregateRepsSeparatesBufferSizes verifies that runs differing only by a
-// buffer capacity aggregate into separate rows, and that the capacities reach
+// TestAggregateRepsSeparatesQueueSizes verifies that runs differing only by a
+// queue size aggregate into separate rows, and that the capacities reach
 // the CSV. Folding them together would report one blended row per
 // configuration and silently average across the setting under test.
-func TestAggregateRepsSeparatesBufferSizes(t *testing.T) {
-	bufRun := func(sendBuffer, recvBuffer int, thr float64) plotRunRecord {
+func TestAggregateRepsSeparatesQueueSizes(t *testing.T) {
+	queueRun := func(sendQueue, recvQueue int, thr float64) plotRunRecord {
 		r := qRun(1, "dual", runStatusSucceeded, thr, 10.0)
-		r.SendBuffer, r.RecvBuffer = sendBuffer, recvBuffer
+		r.SendQueue, r.RecvQueue = sendQueue, recvQueue
 		return r
 	}
 	runs := []plotRunRecord{
-		bufRun(64, 0, 100), bufRun(64, 0, 120),
-		bufRun(4096, 0, 300),
-		bufRun(64, 16, 200),
+		queueRun(64, 0, 100), queueRun(64, 0, 120),
+		queueRun(4096, 0, 300),
+		queueRun(64, 16, 200),
 	}
 	agg := aggregateReps(runs, false)
 	if len(agg) != 3 {
-		t.Fatalf("aggregated to %d rows, want 3 (one per distinct buffer pair)", len(agg))
+		t.Fatalf("aggregated to %d rows, want 3 (one per distinct queue pair)", len(agg))
 	}
 	got := map[[2]int]float64{}
 	for _, r := range agg {
-		got[[2]int{r.SendBuffer, r.RecvBuffer}] = r.throughput.mean
+		got[[2]int{r.SendQueue, r.RecvQueue}] = r.throughput.mean
 	}
 	want := map[[2]int]float64{{64, 0}: 110, {4096, 0}: 300, {64, 16}: 200}
 	for k, w := range want {
@@ -63,17 +63,17 @@ func TestAggregateRepsSeparatesBufferSizes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read agg.csv: %v", err)
 	}
-	sendCol := slices.Index(recs[0], "send_buffer")
-	recvCol := slices.Index(recs[0], "recv_buffer")
+	sendCol := slices.Index(recs[0], "send_queue")
+	recvCol := slices.Index(recs[0], "recv_queue")
 	if sendCol < 0 || recvCol < 0 {
-		t.Fatalf("agg.csv header lacks buffer columns: %v", recs[0])
+		t.Fatalf("agg.csv header lacks queue columns: %v", recs[0])
 	}
 	seen := map[[2]string]bool{}
 	for _, rec := range recs[1:] {
 		seen[[2]string{rec[sendCol], rec[recvCol]}] = true
 	}
 	if len(seen) != 3 {
-		t.Errorf("agg.csv has %d distinct buffer pairs, want 3", len(seen))
+		t.Errorf("agg.csv has %d distinct queue pairs, want 3", len(seen))
 	}
 }
 
@@ -282,25 +282,25 @@ func TestPivotComparison(t *testing.T) {
 	})
 }
 
-func TestPivotComparisonRetainsBufferDimensions(t *testing.T) {
+func TestPivotComparisonRetainsQueueDimensions(t *testing.T) {
 	var runs []plotRunRecord
 	for _, send := range []int{64, 256} {
 		for _, mode := range []string{"dual", "dedup"} {
 			r := qRun(2, mode, runStatusSucceeded, float64(send), 10)
-			r.SendBuffer = send
+			r.SendQueue = send
 			runs = append(runs, r)
 		}
 	}
 	rows := pivotComparison(aggregateReps(runs, false), "dual")
 	if len(rows) != 2 {
-		t.Fatalf("comparison rows = %d, want 2 buffer configurations", len(rows))
+		t.Fatalf("comparison rows = %d, want 2 queue configurations", len(rows))
 	}
-	if rows[0].SendBuffer == rows[1].SendBuffer {
-		t.Fatalf("buffer configurations merged: %+v", rows)
+	if rows[0].SendQueue == rows[1].SendQueue {
+		t.Fatalf("queue configurations merged: %+v", rows)
 	}
 	for _, row := range rows {
 		if len(row.perMode) != 2 {
-			t.Errorf("send_buffer=%d has %d modes, want 2", row.SendBuffer, len(row.perMode))
+			t.Errorf("send_queue=%d has %d modes, want 2", row.SendQueue, len(row.perMode))
 		}
 	}
 }

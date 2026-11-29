@@ -148,7 +148,7 @@ func TestBuildNodeCmdQuotesResultPaths(t *testing.T) {
 	}
 }
 
-func TestBuildNodeCmdBufferFlags(t *testing.T) {
+func TestBuildNodeCmdQueueFlags(t *testing.T) {
 	node := nodeAssignment{host: "bb1", port: 9000}
 	cfg := &config{duration: time.Second, prog: newRemoteProgram("")}
 	base := runSpec{
@@ -156,9 +156,9 @@ func TestBuildNodeCmdBufferFlags(t *testing.T) {
 	}
 
 	if got := buildNodeCmd(node, "bb1:9000", base, "run", cfg); strings.Contains(got, "-send-queue") || strings.Contains(got, "-recv-queue") {
-		t.Fatalf("zero buffers emitted flags: %s", got)
+		t.Fatalf("zero queues emitted flags: %s", got)
 	}
-	base.SendBuffer, base.RecvBuffer = 256, 16
+	base.SendQueue, base.RecvQueue = 256, 16
 	got := buildNodeCmd(node, "bb1:9000", base, "run", cfg)
 	for _, want := range []string{"-send-queue=256", "-recv-queue=16"} {
 		if !strings.Contains(got, want) {

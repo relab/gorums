@@ -44,26 +44,26 @@ func TestRunBaseIncludesStreamMode(t *testing.T) {
 	}
 }
 
-// TestRunBaseBufferSizes verifies that swept buffer capacities reach the run
-// name, so runs differing only by an effective buffer size land in distinct
+// TestRunBaseQueueSizes verifies that swept queue sizes reach the run
+// name, so runs differing only by an effective queue size land in distinct
 // files. Zero selects the default and therefore adds no suffix.
-func TestRunBaseBufferSizes(t *testing.T) {
+func TestRunBaseQueueSizes(t *testing.T) {
 	tests := []struct {
-		name       string
-		sendBuffer int
-		recvBuffer int
-		want       string
+		name      string
+		sendQueue int
+		recvQueue int
+		want      string
 	}{
 		{"Defaults", 0, 0, "e1_Q_N3_W1_P0_Sdual_r1"},
-		{"SendOnly", 256, 0, "e1_Q_N3_W1_P0_SB256_Sdual_r1"},
-		{"RecvOnly", 0, 16, "e1_Q_N3_W1_P0_RB16_Sdual_r1"},
-		{"Both", 4096, 16, "e1_Q_N3_W1_P0_SB4096_RB16_Sdual_r1"},
+		{"SendOnly", 256, 0, "e1_Q_N3_W1_P0_SQ256_Sdual_r1"},
+		{"RecvOnly", 0, 16, "e1_Q_N3_W1_P0_RQ16_Sdual_r1"},
+		{"Both", 4096, 16, "e1_Q_N3_W1_P0_SQ4096_RQ16_Sdual_r1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := runSpec{
 				Benchmark: "Q", Nodes: 3, Workers: 1, StreamMode: "dual",
-				SendBuffer: tt.sendBuffer, RecvBuffer: tt.recvBuffer,
+				SendQueue: tt.sendQueue, RecvQueue: tt.recvQueue,
 				Rep: 1,
 			}
 			if got := runBase("e1", p); got != tt.want {
@@ -73,7 +73,7 @@ func TestRunBaseBufferSizes(t *testing.T) {
 	}
 }
 
-func TestEmptyAndExplicitZeroBuffersHaveSameIdentity(t *testing.T) {
+func TestEmptyAndExplicitZeroQueuesHaveSameIdentity(t *testing.T) {
 	base := sweepConfig{
 		numNodes: []int{3}, workers: []int{1}, payloads: []int{0}, rates: []int{0},
 		benchmarks: []string{"Q"}, streamModes: []string{"dual"}, reps: 1,
@@ -94,17 +94,17 @@ func TestEmptyAndExplicitZeroBuffersHaveSameIdentity(t *testing.T) {
 	}
 	unset, zero := only(base), only(explicit)
 	if unset != zero {
-		t.Fatalf("unset buffers = %+v, explicit zeros = %+v", unset, zero)
+		t.Fatalf("unset queues = %+v, explicit zeros = %+v", unset, zero)
 	}
 	if runBase("e1", unset) != runBase("e1", zero) {
 		t.Fatalf("run bases differ: %q vs %q", runBase("e1", unset), runBase("e1", zero))
 	}
 }
 
-// TestSweepRunSpecsBufferAxes verifies that the buffer lists multiply into the
+// TestSweepRunSpecsQueueAxes verifies that the queue lists multiply into the
 // parameter product, that countRuns agrees with what runSpecs yields, and that
 // an unset axis contributes exactly one unset combination.
-func TestSweepRunSpecsBufferAxes(t *testing.T) {
+func TestSweepRunSpecsQueueAxes(t *testing.T) {
 	tests := []struct {
 		name       string
 		sendQueues []int
@@ -142,8 +142,8 @@ func TestSweepRunSpecsBufferAxes(t *testing.T) {
 				}
 				names[base] = true
 			}
-			if len(tt.sendQueues) == 0 && got[0].SendBuffer != 0 {
-				t.Error("unswept send buffer did not select the default")
+			if len(tt.sendQueues) == 0 && got[0].SendQueue != 0 {
+				t.Error("unswept send queue did not select the default")
 			}
 		})
 	}
@@ -215,14 +215,14 @@ func TestSweepRunSpecsCountCustomDimensions(t *testing.T) {
 }
 
 // TestRunBaseCustomDimensions verifies that custom dimension values reach the
-// run name after the built-in buffer sizes and before the stream mode, sorted by
+// run name after the built-in queue sizes and before the stream mode, sorted by
 // name, so runs that differ only in a custom value land in distinct files.
 func TestRunBaseCustomDimensions(t *testing.T) {
 	spec := runSpec{
-		Benchmark: "Idea0", Nodes: 9, Workers: 4, Payload: 64, RecvBuffer: 16, StreamMode: "dual",
+		Benchmark: "Idea0", Nodes: 9, Workers: 4, Payload: 64, RecvQueue: 16, StreamMode: "dual",
 		Custom: benchkit.NewCustomDimensions(map[string]string{"t": "2", "d": "20"}), Rep: 1,
 	}
-	if got, want := runBase("e1", spec), "e1_Idea0_N9_W4_P64_RB16_d=20_t=2_Sdual_r1"; got != want {
+	if got, want := runBase("e1", spec), "e1_Idea0_N9_W4_P64_RQ16_d=20_t=2_Sdual_r1"; got != want {
 		t.Errorf("runBase = %q, want %q", got, want)
 	}
 }

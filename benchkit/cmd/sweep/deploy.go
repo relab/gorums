@@ -750,11 +750,11 @@ func buildNodeCmd(node nodeAssignment, peers string, spec runSpec, base string, 
 	if spec.Rate > 0 {
 		parts = append(parts, fmt.Sprintf("-rate=%d", spec.Rate))
 	}
-	if spec.SendBuffer != 0 {
-		parts = append(parts, fmt.Sprintf("-send-queue=%d", spec.SendBuffer))
+	if spec.SendQueue != 0 {
+		parts = append(parts, fmt.Sprintf("-send-queue=%d", spec.SendQueue))
 	}
-	if spec.RecvBuffer != 0 {
-		parts = append(parts, fmt.Sprintf("-recv-queue=%d", spec.RecvBuffer))
+	if spec.RecvQueue != 0 {
+		parts = append(parts, fmt.Sprintf("-recv-queue=%d", spec.RecvQueue))
 	}
 	if cfg.interval != "" {
 		parts = append(parts, fmt.Sprintf("-interval=%s", cfg.interval))

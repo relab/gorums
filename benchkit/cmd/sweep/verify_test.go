@@ -249,14 +249,14 @@ func TestVerifyRun(t *testing.T) {
 			criterion: "runs", detail: "unreadable manifest",
 		},
 		{
-			// A spec buffer size of 0 selects the binary's default, which the
+			// A spec queue size of 0 selects the binary's default, which the
 			// agg row records as the size the binary used (seen in the Docker
-			// smoke run: send_buffer 4096).
-			name: "AggRecordsBinaryBufferDefaults",
+			// smoke run: send_queue 4096).
+			name: "AggRecordsBinaryQueueDefaults",
 			mutate: func(f *verifyFixture) {
 				for i := range f.agg {
-					f.agg[i].SendBuffer = 4096
-					f.agg[i].RecvBuffer = 1024
+					f.agg[i].SendQueue = 4096
+					f.agg[i].RecvQueue = 1024
 				}
 			},
 		},

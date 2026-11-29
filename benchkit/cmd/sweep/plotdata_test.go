@@ -862,15 +862,15 @@ func assertFloatPtr(t *testing.T, name string, got *float64, want float64) {
 	}
 }
 
-// TestPlotDataRoundTripPreservesBufferSizes verifies that the buffer capacities
+// TestPlotDataRoundTripPreservesQueueSizes verifies that the queue sizes
 // survive the reduction into plot data and the read back out. They are what
-// separates the arms of a buffer sweep, so losing them here collapses every arm
+// separates the arms of a queue sweep, so losing them here collapses every arm
 // into one aggregate row without any error.
-func TestPlotDataRoundTripPreservesBufferSizes(t *testing.T) {
+func TestPlotDataRoundTripPreservesQueueSizes(t *testing.T) {
 	runs := []plotRunRecord{
-		{base: "s_Q_N3_W1_P0_RB0_Sdual_r1", Benchmark: "Q", Nodes: 3, Workers: 1, StreamMode: "dual", throughput: 100},
-		{base: "s_Q_N3_W1_P0_RB16_Sdual_r1", Benchmark: "Q", Nodes: 3, Workers: 1, StreamMode: "dual", RecvBuffer: 16, throughput: 200},
-		{base: "s_Q_N3_W1_P0_SB64_Sdual_r1", Benchmark: "Q", Nodes: 3, Workers: 1, StreamMode: "dual", SendBuffer: 64, throughput: 300},
+		{base: "s_Q_N3_W1_P0_RQ0_Sdual_r1", Benchmark: "Q", Nodes: 3, Workers: 1, StreamMode: "dual", throughput: 100},
+		{base: "s_Q_N3_W1_P0_RQ16_Sdual_r1", Benchmark: "Q", Nodes: 3, Workers: 1, StreamMode: "dual", RecvQueue: 16, throughput: 200},
+		{base: "s_Q_N3_W1_P0_SQ64_Sdual_r1", Benchmark: "Q", Nodes: 3, Workers: 1, StreamMode: "dual", SendQueue: 64, throughput: 300},
 	}
 	pd := buildPlotData(runs, nil)
 	got := map[[2]int]bool{}
@@ -882,38 +882,38 @@ func TestPlotDataRoundTripPreservesBufferSizes(t *testing.T) {
 	}
 	for _, want := range [][2]int{{0, 0}, {0, 16}, {64, 0}} {
 		if !got[want] {
-			t.Errorf("plot data lost buffer capacities send=%d recv=%d; got %v", want[0], want[1], got)
+			t.Errorf("plot data lost queue sizes send=%d recv=%d; got %v", want[0], want[1], got)
 		}
 	}
 
 	// The arms must stay distinct all the way into the aggregate rows.
 	back, _ := plotRecordsFromMessage(pd)
 	if n := len(aggregateReps(back, false)); n != len(runs) {
-		t.Errorf("aggregated to %d rows, want %d: buffer arms were folded together", n, len(runs))
+		t.Errorf("aggregated to %d rows, want %d: queue arms were folded together", n, len(runs))
 	}
 }
 
-// TestCollectPlotDataPreservesBufferSizes verifies that the buffer capacities
+// TestCollectPlotDataPreservesQueueSizes verifies that the queue sizes
 // survive the reduction from raw result files, the hop where the report pipeline
 // actually starts. A round trip that begins at a plotRunRecord cannot see a loss
-// here, which is how a collapsed buffer sweep reached a report unnoticed.
-func TestCollectPlotDataPreservesBufferSizes(t *testing.T) {
+// here, which is how a collapsed queue sweep reached a report unnoticed.
+func TestCollectPlotDataPreservesQueueSizes(t *testing.T) {
 	dir := t.TempDir()
 	arms := []struct {
 		base       string
-		recvBuffer int32
+		recvQueue  int32
 		throughput float64
 	}{
-		{"s_QuorumCall_N3_W1_P0_RB0_Sdual_r1", 0, 100},
-		{"s_QuorumCall_N3_W1_P0_RB16_Sdual_r1", 16, 200},
-		{"s_QuorumCall_N3_W1_P0_RB256_Sdual_r1", 256, 300},
+		{"s_QuorumCall_N3_W1_P0_RQ0_Sdual_r1", 0, 100},
+		{"s_QuorumCall_N3_W1_P0_RQ16_Sdual_r1", 16, 200},
+		{"s_QuorumCall_N3_W1_P0_RQ256_Sdual_r1", 256, 300},
 	}
 	for _, a := range arms {
 		results := []*benchkit.Result{
 			benchkit.Result_builder{
 				Config: benchkit.RunConfig_builder{
 					Name: "QuorumCall", NumNodes: 3, Workers: 1,
-					RecvQueue: a.recvBuffer, StreamMode: "dual",
+					RecvQueue: a.recvQueue, StreamMode: "dual",
 				}.Build(),
 				Throughput: a.throughput,
 				TotalOps:   1000,
@@ -944,11 +944,11 @@ func TestCollectPlotDataPreservesBufferSizes(t *testing.T) {
 	}
 	got := map[int]bool{}
 	for _, r := range runs {
-		got[r.RecvBuffer] = true
+		got[r.RecvQueue] = true
 	}
 	for _, want := range []int{0, 16, 256} {
 		if !got[want] {
-			t.Errorf("reduction lost recv buffer %d; got %v", want, got)
+			t.Errorf("reduction lost recv queue %d; got %v", want, got)
 		}
 	}
 	if n := len(aggregateReps(runs, false)); n != len(arms) {

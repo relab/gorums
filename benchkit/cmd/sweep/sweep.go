@@ -88,8 +88,8 @@ func (sc sweepConfig) runSpecs() iter.Seq[runSpec] {
 				for _, workers := range sc.workers {
 					for _, payload := range sc.payloads {
 						for _, rate := range sc.rates {
-							for _, sendBuffer := range queueValues(sc.sendQueues) {
-								for _, recvBuffer := range queueValues(sc.recvQueues) {
+							for _, sendQueue := range queueValues(sc.sendQueues) {
+								for _, recvQueue := range queueValues(sc.recvQueues) {
 									for customDims := range sc.customCombinations() {
 										for _, benchmark := range sc.benchmarks {
 											for _, streamMode := range streamModes {
@@ -99,8 +99,8 @@ func (sc sweepConfig) runSpecs() iter.Seq[runSpec] {
 													Workers:    workers,
 													Payload:    payload,
 													Rate:       rate,
-													SendBuffer: sendBuffer,
-													RecvBuffer: recvBuffer,
+													SendQueue:  sendQueue,
+													RecvQueue:  recvQueue,
 													StreamMode: streamMode,
 													Custom:     customDims,
 													Rep:        rep,
@@ -122,7 +122,7 @@ func (sc sweepConfig) runSpecs() iter.Seq[runSpec] {
 
 // runBase returns the base filename prefix for a run's output files,
 // matching the naming convention the report generator expects.
-// Format: <label>_<Benchmark>_N<n>_W<workers>_P<payload>[_R<rate>][_SB<send>][_RB<recv>][_<name>=<value>...]_S<stream>_r<rep>
+// Format: <label>_<Benchmark>_N<n>_W<workers>_P<payload>[_R<rate>][_SQ<send>][_RQ<recv>][_<name>=<value>...]_S<stream>_r<rep>
 // The custom dimensions appear sorted by name.
 func runBase(label string, spec runSpec) string {
 	var base strings.Builder
@@ -130,11 +130,11 @@ func runBase(label string, spec runSpec) string {
 	if spec.Rate > 0 {
 		fmt.Fprintf(&base, "_R%d", spec.Rate)
 	}
-	if spec.SendBuffer != 0 {
-		fmt.Fprintf(&base, "_SB%d", spec.SendBuffer)
+	if spec.SendQueue != 0 {
+		fmt.Fprintf(&base, "_SQ%d", spec.SendQueue)
 	}
-	if spec.RecvBuffer != 0 {
-		fmt.Fprintf(&base, "_RB%d", spec.RecvBuffer)
+	if spec.RecvQueue != 0 {
+		fmt.Fprintf(&base, "_RQ%d", spec.RecvQueue)
 	}
 	for name, value := range spec.Custom.All() {
 		fmt.Fprintf(&base, "_%s=%s", name, value)
