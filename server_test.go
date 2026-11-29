@@ -157,24 +157,26 @@ func TestServerInterceptorsStream(t *testing.T) {
 	}
 }
 
-// TestServerBufferSizesProcessRequests verifies that the server processes
-// concurrent requests for each combination of receive and send buffer sizes,
-// including size 0, which selects the default size.
-func TestServerBufferSizesProcessRequests(t *testing.T) {
+// TestServerQueueSizesProcessRequests verifies that the server processes
+// concurrent requests for each combination of receive and send queue sizes,
+// including the default sizes.
+func TestServerQueueSizesProcessRequests(t *testing.T) {
 	const concurrency = 16
 	tests := []struct {
-		name     string
-		recvSize uint
-		sendSize uint
+		name string
+		opts []gorumstest.Option
 	}{
-		{name: "Defaults", recvSize: 0, sendSize: 0},
-		{name: "RecvSize1", recvSize: 1, sendSize: 0},
-		{name: "SendSize1", recvSize: 0, sendSize: 1},
-		{name: "BothSizesConcurrency", recvSize: concurrency, sendSize: concurrency},
+		{name: "Defaults"},
+		{name: "RecvSize1", opts: []gorumstest.Option{gorums.WithServerRecvQueue(1)}},
+		{name: "SendSize1", opts: []gorumstest.Option{gorums.WithServerSendQueue(1)}},
+		{name: "BothSizesConcurrency", opts: []gorumstest.Option{
+			gorums.WithServerRecvQueue(concurrency),
+			gorums.WithServerSendQueue(concurrency),
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			node := gorumstest.Node(t, nil, gorums.WithBufferSizes(tt.recvSize, tt.sendSize))
+			node := gorumstest.Node(t, nil, tt.opts...)
 			ctx := gorumstest.Context(t, 5*time.Second)
 
 			var wg sync.WaitGroup

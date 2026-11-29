@@ -53,32 +53,25 @@ func TestQuorumSizeExceedsLocalReply(t *testing.T) {
 	}
 }
 
-// TestBufferSizes verifies that an unset -send-buffer resolves to
-// gorums.DefaultSendBufferSize, so recorded results show the capacity that
-// actually ran instead of a zero that does not reflect it, while an explicit
-// value and -recv-buffer (whose zero is already the real default) pass
-// through unchanged.
-func TestBufferSizes(t *testing.T) {
+// TestCheckQueueSizes verifies that the queue-size flags must be positive, so
+// a zero size is a usage error instead of a panic in the Gorums options.
+func TestCheckQueueSizes(t *testing.T) {
 	tests := []struct {
-		name           string
-		sendBuffer     uint
-		recvBuffer     uint
-		wantSendBuffer uint
-		wantRecvBuffer uint
+		name       string
+		sendBuffer uint
+		recvBuffer uint
+		wantErr    bool
 	}{
-		{"UnsetSendBufferResolvesToDefault", 0, 0, gorums.DefaultSendBufferSize, 0},
-		{"ExplicitSendBufferPassesThrough", 4096, 0, 4096, 0},
-		{"ExplicitRecvBufferPassesThrough", 0, 2048, gorums.DefaultSendBufferSize, 2048},
+		{"Defaults", gorums.DefaultSendQueueSize, gorums.DefaultRecvQueueSize, false},
+		{"Explicit", 64, 16, false},
+		{"ZeroSend", 0, gorums.DefaultRecvQueueSize, true},
+		{"ZeroRecv", gorums.DefaultSendQueueSize, 0, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := &flags{sendBuffer: tt.sendBuffer, recvBuffer: tt.recvBuffer}
-			gotSend, gotRecv := f.bufferSizes()
-			if gotSend != tt.wantSendBuffer {
-				t.Errorf("sendBuffer = %d, want %d", gotSend, tt.wantSendBuffer)
-			}
-			if gotRecv != tt.wantRecvBuffer {
-				t.Errorf("recvBuffer = %d, want %d", gotRecv, tt.wantRecvBuffer)
+			if err := f.checkQueueSizes(); (err != nil) != tt.wantErr {
+				t.Errorf("checkQueueSizes() = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}

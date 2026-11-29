@@ -23,11 +23,11 @@ const (
 
 // OutboundOptions configures an [OutboundChannel].
 type OutboundOptions struct {
-	// SendBufferSize is the send queue capacity.
-	SendBufferSize uint
-	// RecvBufferSize is the number of requests received from the server that
+	// SendQueueSize is the send queue capacity.
+	SendQueueSize uint
+	// RecvQueueSize is the number of requests received from the server that
 	// can wait for the running handler; it must be positive.
-	RecvBufferSize uint
+	RecvQueueSize uint
 	// Handler serves requests the server sends on the stream; may be nil.
 	Handler RequestHandler
 	// Latency receives round-trip samples; may be nil.
@@ -101,7 +101,7 @@ type OutboundChannel struct {
 // also closes conn.
 func NewOutboundChannel(ctx context.Context, id ID, conn *grpc.ClientConn, opts OutboundOptions) *OutboundChannel {
 	c := &OutboundChannel{
-		endpoint:       newEndpoint(ctx, id, opts.SendBufferSize, opts.RecvBufferSize, opts.Handler, opts.Latency),
+		endpoint:       newEndpoint(ctx, id, opts.SendQueueSize, opts.RecvQueueSize, opts.Handler, opts.Latency),
 		conn:           conn,
 		eagerReconnect: opts.EagerReconnect,
 		onStreamChange: opts.OnStreamChange,

@@ -11,38 +11,92 @@ import (
 // ServerOptions rather than panicking, so callers that thread an optional
 // option (for example [NewLocalServers]) can pass nil.
 func TestNewServerToleratesNilOptions(t *testing.T) {
-	srv := NewServer(nil, WithBufferSizes(8, 8), nil) //nolint:gocritic // nil in several positions is the case under test
+	srv := NewServer(nil, WithServerRecvQueue(8), nil) //nolint:gocritic // nil in several positions is the case under test
 	if srv == nil {
 		t.Fatal("NewServer returned nil")
 	}
 	srv.Stop()
 }
 
-// TestWithDialBufferSizes verifies that WithDialBufferSizes sets both buffer
-// sizes of outbound channels, and that 0 selects the default for each.
-func TestWithDialBufferSizes(t *testing.T) {
+// TestWithDialQueueOptions verifies that WithDialSendQueue and
+// WithDialRecvQueue each set one queue size of outbound channels, and that an
+// unset size keeps its default.
+func TestWithDialQueueOptions(t *testing.T) {
 	tests := []struct {
 		name     string
-		opt      DialOption
+		opts     []DialOption
 		wantRecv uint
 		wantSend uint
 	}{
-		{name: "Unset", opt: nil, wantRecv: conn.DefaultRecvBufferSize, wantSend: conn.DefaultSendBufferSize},
-		{name: "Zero", opt: WithDialBufferSizes(0, 0), wantRecv: conn.DefaultRecvBufferSize, wantSend: conn.DefaultSendBufferSize},
-		{name: "Explicit", opt: WithDialBufferSizes(128, 64), wantRecv: 128, wantSend: 64},
+		{name: "Unset", wantRecv: DefaultRecvQueueSize, wantSend: DefaultSendQueueSize},
+		{name: "SendOnly", opts: []DialOption{WithDialSendQueue(64)}, wantRecv: DefaultRecvQueueSize, wantSend: 64},
+		{name: "RecvOnly", opts: []DialOption{WithDialRecvQueue(128)}, wantRecv: 128, wantSend: DefaultSendQueueSize},
+		{name: "Both", opts: []DialOption{WithDialRecvQueue(128), WithDialSendQueue(64)}, wantRecv: 128, wantSend: 64},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			opts := conn.NewDialOptions()
-			if tt.opt != nil {
-				tt.opt(&opts)
+			for _, opt := range tt.opts {
+				opt(&opts)
 			}
-			if opts.RecvBufferSize != tt.wantRecv {
-				t.Errorf("RecvBufferSize = %d, want %d", opts.RecvBufferSize, tt.wantRecv)
+			if opts.RecvQueueSize != tt.wantRecv {
+				t.Errorf("RecvQueueSize = %d, want %d", opts.RecvQueueSize, tt.wantRecv)
 			}
-			if opts.SendBufferSize != tt.wantSend {
-				t.Errorf("SendBufferSize = %d, want %d", opts.SendBufferSize, tt.wantSend)
+			if opts.SendQueueSize != tt.wantSend {
+				t.Errorf("SendQueueSize = %d, want %d", opts.SendQueueSize, tt.wantSend)
 			}
+		})
+	}
+}
+
+// TestWithServerQueueOptions verifies that WithServerSendQueue and
+// WithServerRecvQueue each set one queue size of the server, and that an
+// unset size keeps its default.
+func TestWithServerQueueOptions(t *testing.T) {
+	tests := []struct {
+		name     string
+		opts     []ServerOption
+		wantRecv uint
+		wantSend uint
+	}{
+		{name: "Unset", wantRecv: DefaultRecvQueueSize, wantSend: DefaultSendQueueSize},
+		{name: "SendOnly", opts: []ServerOption{WithServerSendQueue(64)}, wantRecv: DefaultRecvQueueSize, wantSend: 64},
+		{name: "RecvOnly", opts: []ServerOption{WithServerRecvQueue(128)}, wantRecv: 128, wantSend: DefaultSendQueueSize},
+		{name: "Both", opts: []ServerOption{WithServerRecvQueue(128), WithServerSendQueue(64)}, wantRecv: 128, wantSend: 64},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := newServerOptions(tt.opts...)
+			if opts.recvQueueSize != tt.wantRecv {
+				t.Errorf("recvQueueSize = %d, want %d", opts.recvQueueSize, tt.wantRecv)
+			}
+			if opts.sendQueueSize != tt.wantSend {
+				t.Errorf("sendQueueSize = %d, want %d", opts.sendQueueSize, tt.wantSend)
+			}
+		})
+	}
+}
+
+// TestQueueOptionsPanicOnZero verifies that each queue-size option panics when
+// given a size of 0.
+func TestQueueOptionsPanicOnZero(t *testing.T) {
+	tests := []struct {
+		name string
+		call func()
+	}{
+		{name: "WithDialSendQueue", call: func() { WithDialSendQueue(0) }},
+		{name: "WithDialRecvQueue", call: func() { WithDialRecvQueue(0) }},
+		{name: "WithServerSendQueue", call: func() { WithServerSendQueue(0) }},
+		{name: "WithServerRecvQueue", call: func() { WithServerRecvQueue(0) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s(0) did not panic", tt.name)
+				}
+			}()
+			tt.call()
 		})
 	}
 }

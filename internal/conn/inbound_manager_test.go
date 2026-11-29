@@ -28,7 +28,7 @@ func (f requestHandlerFunc) HandleRequest(ctx context.Context, _ ID, msg *stream
 // [NewInboundManager] rejects peerNodes.
 func newInboundManager(t *testing.T, myID uint32, peerNodes NodeSource, onConfigChange func(Config), handler stream.RequestHandler) *InboundManager {
 	t.Helper()
-	im, err := NewInboundManager(myID, peerNodes, 0, DefaultRecvBufferSize, onConfigChange, handler, nil)
+	im, err := NewInboundManager(myID, peerNodes, 0, DefaultRecvQueueSize, onConfigChange, handler, nil)
 	if err != nil {
 		t.Fatalf("NewInboundManager: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestNewInboundManager(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			im, err := NewInboundManager(1, tc.opt, 0, DefaultRecvBufferSize, nil, nil, nil)
+			im, err := NewInboundManager(1, tc.opt, 0, DefaultRecvQueueSize, nil, nil, nil)
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("NewInboundManager() error = %v; want it to contain %q", err, tc.wantErr)
@@ -417,7 +417,7 @@ func newVerifyingInboundManager(t *testing.T, verify PeerVerifier) *InboundManag
 		1: "127.0.0.1:9081",
 		2: "127.0.0.1:9082",
 		3: "127.0.0.1:9083",
-	}), 0, DefaultRecvBufferSize, nil, nil, verify)
+	}), 0, DefaultRecvQueueSize, nil, nil, verify)
 	if err != nil {
 		t.Fatalf("NewInboundManager: %v", err)
 	}
@@ -690,7 +690,7 @@ func TestInboundManagerAcceptPeerReplyRidesReceivingStream(t *testing.T) {
 	im, err := NewInboundManager(1, NodeMap(map[uint32]mock.NodeAddr{
 		1: "127.0.0.1:9081",
 		2: "127.0.0.1:9082",
-	}), 4, DefaultRecvBufferSize, nil, echo, nil)
+	}), 4, DefaultRecvQueueSize, nil, echo, nil)
 	if err != nil {
 		t.Fatalf("NewInboundManager: %v", err)
 	}
@@ -779,7 +779,7 @@ func TestInboundManagerSetPeerConfigReportsPeerUp(t *testing.T) {
 
 	self := newNode(1, "127.0.0.1:9081", nil, nil)
 	transport := stream.NewTransport(2, func() uint64 { return 0 })
-	transport.StoreChannel(stream.NewLocalChannel(2, nil, DefaultRecvBufferSize, nil, nil))
+	transport.StoreChannel(stream.NewLocalChannel(2, nil, DefaultRecvQueueSize, nil, nil))
 	peer := newNode(2, "127.0.0.1:9082", nil, transport)
 	im.SetPeerConfig(Config{self, peer})
 
@@ -930,7 +930,7 @@ func (*stuckSendStream) SendHeader(metadata.MD) error { return nil }
 // that send loop is stuck on the peer.
 func TestInboundManagerAcceptPeerCleanupDoesNotHoldManagerLock(t *testing.T) {
 	im := newTestInboundManager(t, 1)
-	im.sendBufferSize = 1
+	im.sendQueueSize = 1
 	st := &stuckSendStream{entered: make(chan struct{}, 1), closed: make(chan struct{})}
 	ch, cleanup, err := im.AcceptPeer(inboundCtx(t.Context(), 2), st)
 	if err != nil {

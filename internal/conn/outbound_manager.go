@@ -167,7 +167,7 @@ func (m *outboundManager) newNode(id ID, addr string, verify PeerVerifier) (*Nod
 	}
 	if m.opts.inProcess(id) {
 		// This server calls itself without a network round-trip.
-		n := newLocalNode(id, addr, m.nextMsgID, m.opts.Handler, m.opts.RecvBufferSize, m.logger, m)
+		n := newLocalNode(id, addr, m.nextMsgID, m.opts.Handler, m.opts.RecvQueueSize, m.logger, m)
 		if err := m.addNode(n); err != nil {
 			return nil, err
 		}
@@ -196,8 +196,8 @@ func (m *outboundManager) newNode(id ID, addr string, verify PeerVerifier) (*Nod
 	}
 	opts := nodeOptions{
 		ID:              id,
-		SendBufferSize:  m.opts.SendBufferSize,
-		RecvBufferSize:  m.opts.RecvBufferSize,
+		SendQueueSize:   m.opts.SendQueueSize,
+		RecvQueueSize:   m.opts.RecvQueueSize,
 		MsgIDGen:        m.nextMsgID,
 		Metadata:        m.opts.Metadata,
 		GRPCDialOptions: m.opts.GRPCDialOptions,

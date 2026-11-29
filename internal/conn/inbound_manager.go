@@ -83,8 +83,8 @@ type InboundManager struct {
 	inboundPeers     Config                // auto-updated slice of known peers with an inbound stream, sorted by ID
 	connectedClients Config                // auto-updated slice of client peers, sorted by ID
 	msgIDs           atomic.Uint64         // counter for server-initiated message IDs
-	sendBufferSize   uint                  // send buffer size for inbound channels
-	recvBufferSize   uint                  // request dispatch queue size for inbound channels
+	sendQueueSize    uint                  // send queue size for inbound channels
+	recvQueueSize    uint                  // request dispatch queue size for inbound channels
 	handler          stream.RequestHandler // handler for dispatching incoming requests on all inbound nodes
 	verify           PeerVerifier          // optional; checks peer claims in AcceptPeer and the peers this server dials
 	onConfigChange   func(Config)          // optional; called after each connected-peer config change
@@ -110,8 +110,8 @@ const ClientIDStart = 1 << 20
 // When provided, onConfigChange reports changes to the connected-peer [Config]
 // as each inbound stream comes up or goes down.
 //
-// Inbound channels use sendBufferSize for their send queues and recvBufferSize
-// for their request dispatch queues. recvBufferSize must be positive.
+// Inbound channels use sendQueueSize for their send queues and recvQueueSize
+// for their request dispatch queues. recvQueueSize must be positive.
 //
 // It returns an error for invalid peerNodes, such as an invalid address or a
 // duplicate node.
@@ -121,22 +121,22 @@ const ClientIDStart = 1 << 20
 // server.
 func NewInboundManager(
 	myID ID, peerNodes NodeSource,
-	sendBufferSize, recvBufferSize uint,
+	sendQueueSize, recvQueueSize uint,
 	onConfigChange func(Config),
 	handler stream.RequestHandler,
 	verify PeerVerifier,
 ) (*InboundManager, error) {
 	im := &InboundManager{
-		myID:           myID,
-		knownNodes:     make(map[ID]*Node),
-		clientNodes:    make(map[ID]*Node),
-		sendBufferSize: sendBufferSize,
-		recvBufferSize: recvBufferSize,
-		handler:        handler,
-		verify:         verify,
-		nextClientID:   ClientIDStart,
-		configCh:       make(chan struct{}),
-		stopCh:         make(chan struct{}),
+		myID:          myID,
+		knownNodes:    make(map[ID]*Node),
+		clientNodes:   make(map[ID]*Node),
+		sendQueueSize: sendQueueSize,
+		recvQueueSize: recvQueueSize,
+		handler:       handler,
+		verify:        verify,
+		nextClientID:  ClientIDStart,
+		configCh:      make(chan struct{}),
+		stopCh:        make(chan struct{}),
 	}
 	if peerNodes != nil {
 		if _, err := peerNodes.newConfig(im); err != nil {
@@ -242,7 +242,7 @@ func (im *InboundManager) nextMsgID() uint64 {
 func (im *InboundManager) newNode(id ID, addr string, _ PeerVerifier) (*Node, error) {
 	var node *Node
 	if id == im.myID && im.handler != nil {
-		node = newLocalNode(id, addr, im.nextMsgID, im.handler, im.recvBufferSize, nil, nil)
+		node = newLocalNode(id, addr, im.nextMsgID, im.handler, im.recvQueueSize, nil, nil)
 	} else {
 		node = newInboundNode(id, addr, im.nextMsgID)
 	}
@@ -291,7 +291,7 @@ func (im *InboundManager) isKnown(id ID) bool {
 func (im *InboundManager) AcceptPeer(streamCtx context.Context, inboundStream stream.InboundStream) (*stream.InboundChannel, func(), error) {
 	noop := func() {}
 	if im == nil {
-		return untrackedChannel(streamCtx, inboundStream, stream.InboundOptions{SendBufferSize: DefaultSendBufferSize, RecvBufferSize: DefaultRecvBufferSize})
+		return untrackedChannel(streamCtx, inboundStream, stream.InboundOptions{SendQueueSize: DefaultSendQueueSize, RecvQueueSize: DefaultRecvQueueSize})
 	}
 	id := nodeID(streamCtx)
 	if im.myID != 0 && id == im.myID {
@@ -515,9 +515,9 @@ func (im *InboundManager) Close() {
 // inboundOptions returns the options for the manager's inbound channels.
 func (im *InboundManager) inboundOptions() stream.InboundOptions {
 	return stream.InboundOptions{
-		SendBufferSize: im.sendBufferSize,
-		RecvBufferSize: im.recvBufferSize,
-		Handler:        im.handler,
+		SendQueueSize: im.sendQueueSize,
+		RecvQueueSize: im.recvQueueSize,
+		Handler:       im.handler,
 	}
 }
 

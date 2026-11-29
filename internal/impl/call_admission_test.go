@@ -28,7 +28,7 @@ func TestCallAdmission(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				gated := mock.NewGatedBidiStream[*stream.Message]()
-				ch := stream.NewInboundChannel(t.Context(), 1, gated, stream.InboundOptions{SendBufferSize: 1, RecvBufferSize: 1})
+				ch := stream.NewInboundChannel(t.Context(), 1, gated, stream.InboundOptions{SendQueueSize: 1, RecvQueueSize: 1})
 				t.Cleanup(func() { gated.Close(); _ = ch.Close() })
 				tr := stream.NewTransport(1, func() uint64 { return 1 })
 				tr.StoreChannel(ch)
@@ -108,12 +108,12 @@ type stalledNode struct {
 	channel *stream.InboundChannel
 }
 
-// newStalledNode returns a stalled node whose send queue holds sendBufferSize
+// newStalledNode returns a stalled node whose send queue holds sendQueueSize
 // requests. Its requests get the message IDs 1, 2, 3, and so on.
-func newStalledNode(t *testing.T, id ID, sendBufferSize uint) stalledNode {
+func newStalledNode(t *testing.T, id ID, sendQueueSize uint) stalledNode {
 	t.Helper()
 	gated := mock.NewGatedBidiStream[*stream.Message]()
-	ch := stream.NewInboundChannel(t.Context(), id, gated, stream.InboundOptions{SendBufferSize: sendBufferSize, RecvBufferSize: 1})
+	ch := stream.NewInboundChannel(t.Context(), id, gated, stream.InboundOptions{SendQueueSize: sendQueueSize, RecvQueueSize: 1})
 	t.Cleanup(func() { gated.Close(); _ = ch.Close() })
 	var msgID atomic.Uint64
 	transport := stream.NewTransport(id, func() uint64 { return msgID.Add(1) })
@@ -147,7 +147,7 @@ func (n stalledNode) sent() (msgIDs []uint64) {
 func newLocalNode(t *testing.T, id ID) (*Node, *seqNoRecorder) {
 	t.Helper()
 	recorder := &seqNoRecorder{}
-	local := stream.NewLocalChannel(id, recorder, conn.DefaultRecvBufferSize, nil, nil)
+	local := stream.NewLocalChannel(id, recorder, conn.DefaultRecvQueueSize, nil, nil)
 	t.Cleanup(local.Wait)
 	transport := stream.NewTransport(id, func() uint64 { return uint64(id) })
 	transport.StoreChannel(local)

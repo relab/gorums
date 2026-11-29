@@ -20,12 +20,12 @@ type LocalChannel struct {
 }
 
 // NewLocalChannel returns a channel that serves requests with handler. Up to
-// recvBufferSize requests can wait for the running handler; it must be positive.
+// recvQueueSize requests can wait for the running handler; it must be positive.
 // Each successful reply updates latency, which may be nil.
 // If logger is non-nil, it logs each error reply to a one-way request, or to
 // a two-way request whose context has ended; see [Channel.UnmatchedErrors].
-func NewLocalChannel(id ID, handler RequestHandler, recvBufferSize uint, latency *Latency, logger *log.Logger) *LocalChannel {
-	c := &LocalChannel{id: id, handler: handler, requests: newDispatcher(nil, recvBufferSize), latency: latency}
+func NewLocalChannel(id ID, handler RequestHandler, recvQueueSize uint, latency *Latency, logger *log.Logger) *LocalChannel {
+	c := &LocalChannel{id: id, handler: handler, requests: newDispatcher(nil, recvQueueSize), latency: latency}
 	c.unmatchedErrors.logger = logger
 	return c
 }

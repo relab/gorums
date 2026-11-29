@@ -55,9 +55,10 @@ var ErrEmptyConfig = impl.ErrEmptyConfig
 var ErrScatterCount = impl.ErrScatterCount
 
 // ErrSendQueueFull is the error of a request that a node cannot admit because
-// its send queue is full; see [WithDialBufferSizes]. It is a gRPC status error
-// with the Unavailable code; test for it with [errors.Is]. The Unavailable
-// code alone does not tell it apart from other node errors.
+// its send queue is full; see [WithDialSendQueue] and [WithServerSendQueue].
+// It is a gRPC status error with the Unavailable code; test for it with
+// [errors.Is]. The Unavailable code alone does not tell it apart from other
+// node errors.
 var ErrSendQueueFull = stream.ErrSendQueueFull
 
 // ErrSendStalled is reported by [Node.LastErr] while a send to the node has

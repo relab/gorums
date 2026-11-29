@@ -12,11 +12,11 @@ import (
 
 // InboundOptions configures an [InboundChannel].
 type InboundOptions struct {
-	// SendBufferSize is the send queue capacity.
-	SendBufferSize uint
-	// RecvBufferSize is the number of received requests that can wait for the
+	// SendQueueSize is the send queue capacity.
+	SendQueueSize uint
+	// RecvQueueSize is the number of received requests that can wait for the
 	// running handler before receiving waits; it must be positive.
-	RecvBufferSize uint
+	RecvQueueSize uint
 	// Handler serves requests the client sends on the stream; may be nil.
 	Handler RequestHandler
 	// Latency receives round-trip samples; may be nil.
@@ -62,7 +62,7 @@ type InboundChannel struct {
 // stream.
 func NewInboundChannel(ctx context.Context, id ID, stream InboundStream, opts InboundOptions) *InboundChannel {
 	c := &InboundChannel{
-		endpoint: newEndpoint(ctx, id, opts.SendBufferSize, opts.RecvBufferSize, opts.Handler, opts.Latency),
+		endpoint: newEndpoint(ctx, id, opts.SendQueueSize, opts.RecvQueueSize, opts.Handler, opts.Latency),
 		sent:     make(chan struct{}),
 	}
 	c.waitingReplies = opts.WaitingReplies

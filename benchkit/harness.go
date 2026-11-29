@@ -70,11 +70,9 @@ type Options struct {
 	// manifest — instead of silently zeroing the node's throughput until the
 	// run-scoped context expires.
 	CallTimeout time.Duration
-	// SendBuffer and RecvBuffer record the buffer capacities the run is
-	// configured with, so results differing only by buffer size stay
-	// distinguishable. Zero selects Gorums' own default for that buffer, the
-	// same substitution [gorums.WithDialBufferSizes] and [gorums.WithBufferSizes]
-	// apply internally.
+	// SendBuffer and RecvBuffer record the queue sizes the run is configured
+	// with, so results differing only by queue size stay distinguishable.
+	// Zero keeps the Gorums default for that queue.
 	SendBuffer uint
 	RecvBuffer uint
 }
@@ -117,22 +115,27 @@ func (o Options) StreamDedupOption() gorums.ServerOption {
 	return nil
 }
 
-// BufferSizesOption returns the [gorums.WithBufferSizes] server option carrying
-// the run's configured buffer capacities.
-func (o Options) BufferSizesOption() gorums.ServerOption {
-	return gorums.WithBufferSizes(o.RecvBuffer, o.SendBuffer)
+// QueueOptions returns the server options that set the run's queue sizes,
+// omitting the option for a queue whose size is zero.
+func (o Options) QueueOptions() []gorums.ServerOption {
+	var opts []gorums.ServerOption
+	if o.RecvBuffer > 0 {
+		opts = append(opts, gorums.WithServerRecvQueue(o.RecvBuffer))
+	}
+	if o.SendBuffer > 0 {
+		opts = append(opts, gorums.WithServerSendQueue(o.SendBuffer))
+	}
+	return opts
 }
 
 // ServerOptions returns the server options this run's configuration implies,
 // with any that do not apply omitted.
 func (o Options) ServerOptions() []gorums.ServerOption {
 	var opts []gorums.ServerOption
-	for _, opt := range []gorums.ServerOption{o.StreamDedupOption(), o.BufferSizesOption()} {
-		if opt != nil {
-			opts = append(opts, opt)
-		}
+	if opt := o.StreamDedupOption(); opt != nil {
+		opts = append(opts, opt)
 	}
-	return opts
+	return append(opts, o.QueueOptions()...)
 }
 
 // Validate checks the generic constraints every benchkit binary shares,

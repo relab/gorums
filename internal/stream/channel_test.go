@@ -192,11 +192,11 @@ func setupChannel(t testing.TB, serverFn func(Gorums_NodeStreamServer) error, op
 // stream reconnection (see [NewOutboundChannel]).
 func setupChannelEager(t testing.TB, eagerReconnect bool, serverFn func(Gorums_NodeStreamServer) error, opts ...grpc.ServerOption) *testChannel {
 	t.Helper()
-	return setupChannelOptions(t, OutboundOptions{RecvBufferSize: testRecvBufferSize, EagerReconnect: eagerReconnect}, serverFn, opts...)
+	return setupChannelOptions(t, OutboundOptions{RecvQueueSize: testRecvQueueSize, EagerReconnect: eagerReconnect}, serverFn, opts...)
 }
 
 // setupChannelOptions is [setupChannel] with the given channel options. A
-// zero SendBufferSize becomes 10, and a nil Latency becomes a new estimate.
+// zero SendQueueSize becomes 10, and a nil Latency becomes a new estimate.
 func setupChannelOptions(t testing.TB, chOpts OutboundOptions, serverFn func(Gorums_NodeStreamServer) error, opts ...grpc.ServerOption) *testChannel {
 	t.Helper()
 
@@ -224,8 +224,8 @@ func setupChannelOptions(t testing.TB, chOpts OutboundOptions, serverFn func(Gor
 		t.Fatalf("failed to dial: %v", err)
 	}
 
-	if chOpts.SendBufferSize == 0 {
-		chOpts.SendBufferSize = 10
+	if chOpts.SendQueueSize == 0 {
+		chOpts.SendQueueSize = 10
 	}
 	if chOpts.Latency == nil {
 		chOpts.Latency = newLatency()
@@ -278,7 +278,7 @@ func setupChannelWithoutServer(t testing.TB) *testChannel {
 	t.Helper()
 	conn := newUnavailableClientConn(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	c := NewOutboundChannel(ctx, 1, conn, OutboundOptions{RecvBufferSize: testRecvBufferSize, SendBufferSize: 10})
+	c := NewOutboundChannel(ctx, 1, conn, OutboundOptions{RecvQueueSize: testRecvQueueSize, SendQueueSize: 10})
 	t.Cleanup(func() {
 		cancel()
 		if err := c.Close(); err != nil {
@@ -551,7 +551,7 @@ func TestChannelLastErrClearsOnRecovery(t *testing.T) {
 func TestChannelEagerReconnectRecordsStreamFailure(t *testing.T) {
 	conn := newUnavailableClientConn(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	c := NewOutboundChannel(ctx, 1, conn, OutboundOptions{RecvBufferSize: testRecvBufferSize, SendBufferSize: 10, EagerReconnect: true})
+	c := NewOutboundChannel(ctx, 1, conn, OutboundOptions{RecvQueueSize: testRecvQueueSize, SendQueueSize: 10, EagerReconnect: true})
 	t.Cleanup(func() {
 		cancel()
 		if err := c.Close(); err != nil {
@@ -570,8 +570,8 @@ func TestChannelCloseCancelsOnlyOwnedPendingRequests(t *testing.T) {
 	newStream := mock.NewBidiStream[*Message]()
 	t.Cleanup(oldStream.Close)
 	t.Cleanup(newStream.Close)
-	oldChannel := NewInboundChannel(t.Context(), 1, oldStream, InboundOptions{RecvBufferSize: testRecvBufferSize, SendBufferSize: 1})
-	newChannel := NewInboundChannel(t.Context(), 1, newStream, InboundOptions{RecvBufferSize: testRecvBufferSize, SendBufferSize: 1})
+	oldChannel := NewInboundChannel(t.Context(), 1, oldStream, InboundOptions{RecvQueueSize: testRecvQueueSize, SendQueueSize: 1})
+	newChannel := NewInboundChannel(t.Context(), 1, newStream, InboundOptions{RecvQueueSize: testRecvQueueSize, SendQueueSize: 1})
 	t.Cleanup(func() { _ = oldChannel.Close() })
 	t.Cleanup(func() { _ = newChannel.Close() })
 
@@ -756,7 +756,7 @@ func waitID(t *testing.T, ch <-chan *Message, want uint64, what string) {
 // when the queue has space.
 func TestChannelEnqueueRespectsRequestContext(t *testing.T) {
 	st := mock.NewBidiStream[*Message]()
-	c := NewInboundChannel(t.Context(), 1, st, InboundOptions{RecvBufferSize: testRecvBufferSize, SendBufferSize: 1})
+	c := NewInboundChannel(t.Context(), 1, st, InboundOptions{RecvQueueSize: testRecvQueueSize, SendQueueSize: 1})
 	t.Cleanup(func() { st.Close(); _ = c.Close() })
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -780,7 +780,7 @@ func TestChannelEnqueueRespectsRequestContext(t *testing.T) {
 func TestChannelEnqueueTwoWayFailsFastWhenFull(t *testing.T) {
 	stream := mock.NewGatedBidiStream[*Message]()
 	// Capacity 1: one request occupies the sender, one fills the queue.
-	c := NewInboundChannel(t.Context(), 1, stream, InboundOptions{RecvBufferSize: testRecvBufferSize, SendBufferSize: 1})
+	c := NewInboundChannel(t.Context(), 1, stream, InboundOptions{RecvQueueSize: testRecvQueueSize, SendQueueSize: 1})
 	t.Cleanup(func() {
 		stream.Close()
 		_ = c.Close()
@@ -831,7 +831,7 @@ func TestChannelEnqueueTwoWayFailsFastWhenFull(t *testing.T) {
 // rejects overflow and retains the FIFO order of accepted messages.
 func TestChannelEnqueueOnewayFailsFastWhenFull(t *testing.T) {
 	st := mock.NewGatedBidiStream[*Message]()
-	c := NewInboundChannel(t.Context(), 1, st, InboundOptions{RecvBufferSize: testRecvBufferSize, SendBufferSize: 1})
+	c := NewInboundChannel(t.Context(), 1, st, InboundOptions{RecvQueueSize: testRecvQueueSize, SendQueueSize: 1})
 	t.Cleanup(func() { st.Close(); _ = c.Close() })
 	request := func(id uint64) NodeRequest {
 		return NodeRequest{Ctx: t.Context(), Oneway: true, Msg: Message_builder{MessageSeqNo: id, Method: mock.TestMethod}.Build()}
@@ -1406,7 +1406,7 @@ func TestChannelRefusedStreamStaysDown(t *testing.T) {
 				srv := refuseStreamServer(codes.Unauthenticated)
 				srv.read, srv.hold, srv.headers = true, 5*time.Millisecond, headers
 				var changes atomic.Int32
-				opts := OutboundOptions{RecvBufferSize: testRecvBufferSize, EagerReconnect: mode.eager, OnStreamChange: func() { changes.Add(1) }}
+				opts := OutboundOptions{RecvQueueSize: testRecvQueueSize, EagerReconnect: mode.eager, OnStreamChange: func() { changes.Add(1) }}
 				tc := setupChannelOptions(t, opts, srv.serve)
 
 				for deadline, msgID := time.Now().Add(400*time.Millisecond), uint64(1); time.Now().Before(deadline); msgID++ {
@@ -1443,7 +1443,7 @@ func TestChannelStreamUpOnAcceptance(t *testing.T) {
 		return holdServer(stream)
 	}
 	var changes atomic.Int32
-	opts := OutboundOptions{RecvBufferSize: testRecvBufferSize, EagerReconnect: true, OnStreamChange: func() { changes.Add(1) }}
+	opts := OutboundOptions{RecvQueueSize: testRecvQueueSize, EagerReconnect: true, OnStreamChange: func() { changes.Add(1) }}
 	tc := setupChannelOptions(t, opts, serverFn)
 
 	select {
@@ -1528,7 +1528,7 @@ func TestChannelRefusalRacesSends(t *testing.T) {
 		t.Run(mode.name, func(t *testing.T) {
 			srv := refuseStreamServer(codes.Unauthenticated)
 			srv.read = true
-			tc := setupChannelOptions(t, OutboundOptions{RecvBufferSize: testRecvBufferSize, SendBufferSize: 64, EagerReconnect: mode.eager}, srv.serve)
+			tc := setupChannelOptions(t, OutboundOptions{RecvQueueSize: testRecvQueueSize, SendQueueSize: 64, EagerReconnect: mode.eager}, srv.serve)
 
 			const window = 500 * time.Millisecond
 			ctx, stop := context.WithTimeout(t.Context(), window)
@@ -1685,7 +1685,7 @@ func TestChannelSessionDispatchesOnlyServerInitiatedUnknownMessages(t *testing.T
 		t.Run(tt.name, func(t *testing.T) {
 			stream := mock.NewBidiStream[*Message]()
 			handler := &signalingRequestHandler{called: make(chan *Message, 1)}
-			e := newEndpoint(t.Context(), 1, 1, testRecvBufferSize, handler, nil)
+			e := newEndpoint(t.Context(), 1, 1, testRecvQueueSize, handler, nil)
 			ctx, cancel := context.WithCancel(e.ctx)
 			s := newSession(ctx, cancel, &e, stream, true, true)
 			t.Cleanup(e.cancel)
@@ -1779,7 +1779,7 @@ func TestChannelPendingLifecycle(t *testing.T) {
 // receive their own response, even when the server answers in a different
 // order than it received the requests.
 func TestChannelResponseRouting(t *testing.T) {
-	const numCalls = 10 // fits in the channel's send buffer
+	const numCalls = 10 // fits in the channel's send queue
 	tc := setupChannel(t, reverseEchoServer(numCalls))
 	if !waitForConnection(tc.OutboundChannel, streamConnectTimeout) {
 		t.Fatal("channel should be connected")
@@ -1909,7 +1909,7 @@ func TestChannelSessionEndWithFullQueue(t *testing.T) {
 	const sendBufSize = 2
 	stream := mock.NewGatedBidiStream[*Message]()
 	t.Cleanup(stream.Close)
-	e := newEndpoint(t.Context(), 1, sendBufSize, testRecvBufferSize, nil, nil)
+	e := newEndpoint(t.Context(), 1, sendBufSize, testRecvQueueSize, nil, nil)
 	t.Cleanup(e.cancel)
 	ctx, cancel := context.WithCancel(e.ctx)
 	s := newSession(ctx, cancel, &e, stream, true, true)
@@ -2114,7 +2114,7 @@ func TestChannelReplyOnFullQueue(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				stream := mock.NewGatedBidiStream[*Message]()
-				c := NewInboundChannel(context.Background(), 1, stream, InboundOptions{RecvBufferSize: testRecvBufferSize, WaitingReplies: tt.waitingReplies})
+				c := NewInboundChannel(context.Background(), 1, stream, InboundOptions{RecvQueueSize: testRecvQueueSize, WaitingReplies: tt.waitingReplies})
 				defer func() {
 					stream.Close()
 					_ = c.Close()
@@ -2174,7 +2174,7 @@ func TestChannelReplyOnFullQueue(t *testing.T) {
 func TestChannelDroppedRepliesCountsOnlyUnreportableDrops(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stream := mock.NewGatedBidiStream[*Message]()
-		c := NewInboundChannel(context.Background(), 1, stream, InboundOptions{RecvBufferSize: testRecvBufferSize})
+		c := NewInboundChannel(context.Background(), 1, stream, InboundOptions{RecvQueueSize: testRecvQueueSize})
 		defer func() {
 			stream.Close()
 			_ = c.Close()
@@ -2223,7 +2223,7 @@ func TestChannelDroppedRepliesCountsOnlyUnreportableDrops(t *testing.T) {
 func TestChannelCancelledSendKeepsStream(t *testing.T) {
 	t.Run("Inbound", func(t *testing.T) {
 		st := mock.NewGatedBidiStream[*Message]()
-		c := NewInboundChannel(t.Context(), 1, st, InboundOptions{RecvBufferSize: testRecvBufferSize, SendBufferSize: 4})
+		c := NewInboundChannel(t.Context(), 1, st, InboundOptions{RecvQueueSize: testRecvQueueSize, SendQueueSize: 4})
 		t.Cleanup(func() {
 			st.Close()
 			_ = c.Close()
@@ -2607,7 +2607,7 @@ func TestChannelDrain(t *testing.T) {
 // a GOAWAY handover, the old stream may end only after its replacement does.
 func TestChannelDrainSignalsEverySession(t *testing.T) {
 	c := &OutboundChannel{
-		endpoint: newEndpoint(t.Context(), 1, 1, testRecvBufferSize, nil, nil),
+		endpoint: newEndpoint(t.Context(), 1, 1, testRecvQueueSize, nil, nil),
 		sessions: make(map[*session]struct{}),
 	}
 	t.Cleanup(c.cancel)
@@ -2648,7 +2648,7 @@ func TestChannelDrainKeepsHandlerContext(t *testing.T) {
 		<-gate
 		ctxErr <- ctx.Err()
 	})
-	tc := setupChannelOptions(t, OutboundOptions{RecvBufferSize: testRecvBufferSize, Handler: handler}, func(stream Gorums_NodeStreamServer) error {
+	tc := setupChannelOptions(t, OutboundOptions{RecvQueueSize: testRecvQueueSize, Handler: handler}, func(stream Gorums_NodeStreamServer) error {
 		acceptStream(stream)
 		req := NewRequestFromPayload(context.Background(), ServerSequenceNumber(1), mock.TestMethod, nil)
 		if err := stream.Send(req); err != nil {

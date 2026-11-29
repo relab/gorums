@@ -57,38 +57,42 @@ func WithBackoff(backoff backoff.Config) DialOption {
 	}
 }
 
-// DefaultSendBufferSize is the per-node send queue capacity Gorums uses when
-// [WithDialBufferSizes] or [WithBufferSizes] is applied with a send size of 0.
+// DefaultSendQueueSize is the capacity of each per-node send queue when
+// [WithDialSendQueue] or [WithServerSendQueue] is not given.
 // Each node allocates the full capacity up front.
-const DefaultSendBufferSize = conn.DefaultSendBufferSize
+const DefaultSendQueueSize = conn.DefaultSendQueueSize
 
-// DefaultRecvBufferSize is the number of received requests per channel that
-// can wait for the running handler when [WithDialBufferSizes] or
-// [WithBufferSizes] is applied with a receive size of 0.
-const DefaultRecvBufferSize = conn.DefaultRecvBufferSize
+// DefaultRecvQueueSize is the number of received requests per channel that
+// can wait for the running handler when [WithDialRecvQueue] or
+// [WithServerRecvQueue] is not given.
+const DefaultRecvQueueSize = conn.DefaultRecvQueueSize
 
-// WithDialBufferSizes sets the receive and send buffer sizes of each outbound
-// channel, as [WithBufferSizes] does for a server.
-//
-// The recvSize is the number of requests received on the stream that can wait
-// for the running handler. An outbound channel runs handlers for requests that
-// the peer sends back on the stream, such as back-channel calls. Receiving from
-// the stream waits while that many are queued. A recvSize of 0 selects
-// [DefaultRecvBufferSize].
-//
-// The sendSize is the capacity of the per-node send queue. When the queue is
-// full, application requests fail with [ErrSendQueueFull]. A sendSize of 0
-// selects [DefaultSendBufferSize].
-func WithDialBufferSizes(recvSize, sendSize uint) DialOption {
+// WithDialSendQueue sets the capacity of the per-node send queue of each
+// outbound channel. When the queue is full, application requests fail with
+// [ErrSendQueueFull]. The size must be positive; the option panics on 0.
+func WithDialSendQueue(size uint) DialOption {
+	checkQueueSize("WithDialSendQueue", size)
 	return func(o *conn.DialOptions) {
-		if sendSize == 0 {
-			sendSize = conn.DefaultSendBufferSize
-		}
-		if recvSize == 0 {
-			recvSize = conn.DefaultRecvBufferSize
-		}
-		o.RecvBufferSize = recvSize
-		o.SendBufferSize = sendSize
+		o.SendQueueSize = size
+	}
+}
+
+// WithDialRecvQueue sets the number of requests received on each outbound
+// channel that can wait for the running handler. An outbound channel runs
+// handlers for requests that the peer sends back on the stream, such as
+// back-channel calls. Receiving from the stream waits while that many are
+// queued. The size must be positive; the option panics on 0.
+func WithDialRecvQueue(size uint) DialOption {
+	checkQueueSize("WithDialRecvQueue", size)
+	return func(o *conn.DialOptions) {
+		o.RecvQueueSize = size
+	}
+}
+
+// checkQueueSize panics if size is 0, naming the option that received it.
+func checkQueueSize(option string, size uint) {
+	if size == 0 {
+		panic("gorums: " + option + ": size must be positive")
 	}
 }
 
