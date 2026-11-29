@@ -15,6 +15,10 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 )
 
+// Integration is true under the integration build tag, where [Start] uses
+// real TCP, and false in the default build, where it uses bufconn.
+const Integration = false
+
 const bufSize = 1024 * 1024
 
 // bufconnRegistry manages bufconn listeners and dialers for tests.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/relab/gorums"
 	"github.com/relab/gorums/gorumstest"
+	"github.com/relab/gorums/internal/testutils/servers"
 )
 
 // fatalRecorder is a [testing.TB] that records Fatalf instead of stopping
@@ -41,6 +42,19 @@ func TestGorumstestPeerNode(t *testing.T) {
 	}
 	if rec.msg == "" {
 		t.Error("PeerNode(cfg, 4) did not fail the test")
+	}
+}
+
+// TestGorumstestSkipIntegration verifies that SkipIntegration skips the test
+// under the integration build tag and returns in the default build.
+func TestGorumstestSkipIntegration(t *testing.T) {
+	ran := false
+	t.Run("Sub", func(t *testing.T) {
+		gorumstest.SkipIntegration(t)
+		ran = true
+	})
+	if want := !servers.Integration; ran != want {
+		t.Errorf("test ran = %v, want %v", ran, want)
 	}
 }
 

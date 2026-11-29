@@ -10,6 +10,10 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
+// Integration is true under the integration build tag, where [Start] uses
+// real TCP, and false in the default build, where it uses bufconn.
+const Integration = true
+
 // Start starts numServers servers using real TCP listeners and returns their
 // addresses and a variadic stop function.
 func Start(t testing.TB, numServers int, srvFn func(i int) ServerIface) ([]string, func(...int)) {

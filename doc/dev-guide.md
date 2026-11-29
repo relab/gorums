@@ -189,6 +189,10 @@ Or directly:
 go test -tags=integration ./...
 ```
 
+A test inside a `testing/synctest` bubble that waits on fake time calls `gorumstest.SkipIntegration(t)`.
+The bubble's fake clock advances only when every goroutine in it is durably blocked, and a goroutine that waits on real network I/O never is.
+The default build runs such a test over bufconn.
+
 ### Property Tests and Fuzzing
 
 Runtime property tests use `pgregory.net/rapid` with standard test assertions.

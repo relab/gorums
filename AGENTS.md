@@ -58,6 +58,7 @@ Use `pgregory.net/rapid` for property-based tests and `testing.F` for fuzzing.
 Keep generated cases bounded, use independent models, and clean up each case before the next one.
 Use `testing/synctest` for controlled concurrency and fake time where appropriate.
 The default mode uses in-memory bufconn; `-tags=integration` uses real TCP.
+A `synctest` test that waits on fake time calls `gorumstest.SkipIntegration(t)`, because real TCP stops the bubble's clock.
 
 - Use table-driven tests for repeated logic and subtests for related cases.
 - Name tests `TestFileNameFeature`, e.g., `TestQuorumCallFeature` in `quorumcall_test.go`.

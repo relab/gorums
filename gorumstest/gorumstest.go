@@ -127,6 +127,19 @@ func DialOptions(t testing.TB) gorums.DialOption {
 	return gorums.WithGRPCDialOptions(servers.DialOptions(t)...)
 }
 
+// SkipIntegration skips t under the integration build tag, where [Config],
+// [Node], and [Servers] connect over real TCP. A test inside a
+// [testing/synctest] bubble that waits on fake time calls it: the fake clock
+// advances only when every goroutine in the bubble is durably blocked, and a
+// goroutine that waits on real network I/O is never durably blocked. The
+// default build runs such a test over bufconn.
+func SkipIntegration(t testing.TB) {
+	t.Helper()
+	if servers.Integration {
+		t.Skip("gorumstest: synctest fake time needs bufconn")
+	}
+}
+
 // Config creates servers and a configuration for testing.
 // Both server and configuration cleanup are handled via t.Cleanup in the correct
 // order: the configuration is closed first, then servers are stopped.
