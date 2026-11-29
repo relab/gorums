@@ -949,12 +949,12 @@ When sending while holding a protocol lock, large messages and slow `MapRequest`
 The server still replies with an error if it cannot run the handler: it has no handler for the method, or it cannot decode the request.
 For a one-way call, this reply arrives after `Send` or `Wait` returned, so it does not change their result.
 Instead, `Node.UnmatchedErrors` counts these replies for each node.
-To see them while debugging, set a logger with `gorums.WithLogger`.
+To see them while debugging, set a logger with `gorums.WithDialLogger`.
 The configuration then logs each reply with the node ID, the method, the message ID, and the error:
 
 ```go
 cfg, closeFn, err := gorums.NewConfig(nodes,
-	gorums.WithLogger(log.New(os.Stderr, "gorums: ", log.LstdFlags)),
+	gorums.WithDialLogger(log.New(os.Stderr, "gorums: ", log.LstdFlags)),
 )
 ```
 

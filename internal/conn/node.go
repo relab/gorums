@@ -195,7 +195,7 @@ func (n *Node) DroppedReplies() int64 {
 // pending call, and replies to calls whose contexts had ended. A server
 // replies with an error even to a one-way call, when the request names a
 // method it does not handle or cannot be decoded. These replies do not change
-// the result of a call. The logger set with gorums.WithLogger, if any, logs
+// the result of a call. The logger set with gorums.WithDialLogger, if any, logs
 // each one. Returns 0 if the node has no active channel.
 func (n *Node) UnmatchedErrors() int64 {
 	ch := n.activeChannel()

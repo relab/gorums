@@ -56,7 +56,7 @@ func TestLocalServersOptions(t *testing.T) {
 			defer mu.Unlock()
 			peerChanges++
 		}),
-		gorums.WithLogger(log.New(&dialLog, "", 0)),
+		gorums.WithDialLogger(log.New(&dialLog, "", 0)),
 		gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
 			mu.Lock()
 			defer mu.Unlock()

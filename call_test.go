@@ -70,11 +70,11 @@ func (w logLines) Write(p []byte) (int, error) {
 // TestOnewayFrameworkErrorIsCounted verifies that a one-way call to a method
 // the server does not handle still returns nil from Send, and that the
 // server's error reply is counted by [gorums.Node.UnmatchedErrors] and logged
-// by the [gorums.WithLogger] logger with the node and method.
+// by the [gorums.WithDialLogger] logger with the node and method.
 func TestOnewayFrameworkErrorIsCounted(t *testing.T) {
 	lines := make(logLines, 16)
 	noHandlers := func(int) gorumstest.ServerIface { return gorums.NewServer() }
-	cfg := gorumstest.Config(t, 2, noHandlers, gorums.WithLogger(log.New(lines, "", 0)))
+	cfg := gorumstest.Config(t, 2, noHandlers, gorums.WithDialLogger(log.New(lines, "", 0)))
 	ctx := gorumstest.Context(t, 5*time.Second)
 	if err := mockcall.Multicast(ctx, cfg, "unhandled").Send(); err != nil {
 		t.Fatalf("Multicast: %v", err)
