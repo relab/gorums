@@ -12,21 +12,36 @@ import (
 // to x, in node ID order, and adds the servers' named metrics, merged by name,
 // to the metrics of x. Client-measured benchmarks, such as QuorumCall and
 // AsyncQuorumCall, use it: x already holds the client's latency samples, and
-// each server reports its allocations in its own reply. It returns an error
-// when the servers' metrics do not merge, when a server reports a
-// server-measured series, which a client-measured run has no clock offsets to
-// correct, or when the client and a server record a metric of the same name.
-func (x *Result) addServerStats(replies map[uint32]*Result) error {
+// each server reports its allocations in its own reply.
+//
+// The offsets map each node ID to that server's clock offset to the client
+// (server clock minus client clock, in nanoseconds). With non-nil offsets,
+// addServerStats first corrects the server-measured series of each reply in
+// place by the offset of its node, so the caller sees the corrected replies.
+// With nil offsets, a server-measured series is an error, since no clock
+// offset corrects it. It also returns an error when a reply's node has no
+// offset, when the servers' metrics do not merge, or when the client and a
+// server record a metric of the same name.
+func (x *Result) addServerStats(replies map[uint32]*Result, offsets map[uint32]int64) error {
 	var servers metricMerger
 	for _, id := range slices.Sorted(maps.Keys(replies)) {
 		x.SetServerStats(append(x.GetServerStats(), serverMemoryStat(replies[id])))
+		if offsets != nil {
+			offset, ok := offsets[id]
+			if !ok {
+				return fmt.Errorf("node %d: no clock offset", id)
+			}
+			correctMetrics(replies[id].GetMetrics(), offset)
+		}
 		if err := servers.merge(replies[id].GetMetrics()); err != nil {
 			return fmt.Errorf("node %d: %w", id, err)
 		}
 	}
 	merged := servers.sorted()
-	if err := serverMeasuredMetric(merged, "a client-measured run"); err != nil {
-		return err
+	if offsets == nil {
+		if err := serverMeasuredMetric(merged, "a client-measured run"); err != nil {
+			return err
+		}
 	}
 	set := newMetricSet(x.GetMetrics())
 	if err := set.union(merged); err != nil {

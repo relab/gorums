@@ -310,3 +310,55 @@ func TestAggregateServerResultsManyMetrics(t *testing.T) {
 		t.Errorf("reply 0 deliver samples = %v, want them unchanged", got)
 	}
 }
+
+// TestAddServerStatsCorrectsServerMeasured verifies that addServerStats
+// corrects each reply's server-measured series by the offset of its node
+// before it merges the replies, and that without offsets a server-measured
+// series is an error.
+func TestAddServerStatsCorrectsServerMeasured(t *testing.T) {
+	const ms = int64(time.Millisecond)
+	deliver := func(sample int64) *Result {
+		return Result_builder{Metrics: []*Metric{seriesMetric("deliver", MeasurementMode_SERVER_MEASURED, sample)}}.Build()
+	}
+	relayed := func() *Result {
+		return Result_builder{Metrics: []*Metric{serverCounterMetric("relayed", "blocks", 1)}}.Build()
+	}
+	tests := []struct {
+		name        string
+		replies     map[uint32]*Result
+		offsets     map[uint32]int64
+		wantErr     string
+		wantSamples []int64
+	}{
+		// Samples merge in node order, so each node's sample shows which offset corrected it.
+		{name: "Corrected", replies: map[uint32]*Result{1: deliver(10 * ms), 2: deliver(20 * ms)}, offsets: map[uint32]int64{1: 4 * ms, 2: 3 * ms}, wantSamples: []int64{6 * ms, 17 * ms}},
+		{name: "MissingOffset", replies: map[uint32]*Result{1: deliver(10 * ms), 2: deliver(20 * ms)}, offsets: map[uint32]int64{1: 4 * ms}, wantErr: "node 2"},
+		{name: "NoOffsets", replies: map[uint32]*Result{1: deliver(10 * ms), 2: deliver(20 * ms)}, wantErr: `"deliver"`},
+		{name: "NoOffsetsCounter", replies: map[uint32]*Result{1: relayed(), 2: relayed()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := &Result{}
+			err := result.addServerStats(tt.replies, tt.offsets)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("addServerStats = %v, want an error containing %s", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("addServerStats: %v", err)
+			}
+			if tt.wantSamples == nil {
+				return
+			}
+			m := metricByName(result, "deliver")
+			if m.GetMeasurementMode() != MeasurementMode_SERVER_MEASURED {
+				t.Errorf("deliver mode = %v, want SERVER_MEASURED", m.GetMeasurementMode())
+			}
+			if got := m.GetDistribution().GetSamples(); !slices.Equal(got, tt.wantSamples) {
+				t.Errorf("deliver samples = %v, want %v", got, tt.wantSamples)
+			}
+		})
+	}
+}
