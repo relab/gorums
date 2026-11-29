@@ -78,6 +78,7 @@ The default mode uses in-memory bufconn; `-tags=integration` uses real TCP.
   Export the original and update its call sites.
   Exceptions: wrappers that add behavior, and re-exports of internal generics that a type alias cannot express (`runtime/gorumsimpl` constructors, `MapRequest`, `MapResponse`, `NewConfig`, `WithNodeList`).
 - Before finishing a session that changes Go code: run `just modernize` and review its changes, then run `just goplscheck` and fix every diagnostic in non-generated code (including hints), and rerun until clean.
+  Then run `just integrationtest -timeout=2m` and fix every error, because pull request CI tests over bufconn only.
 
 ## Documentation
 
