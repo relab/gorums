@@ -775,7 +775,7 @@
                 valid for every run.</li>
             <li><code>AddBySender</code> marks the series <code>SERVER_MEASURED</code>.
                 Clock-offset correction then shifts it like the primary series: <code>GetResultCorrected</code> by
-                sender, and <code>CorrectLatencies</code> by server.
+                sender, and <code>Result.CorrectLatencies</code> by server.
                 A series uses either <code>Add</code> or <code>AddBySender</code> between resets; mixing them
                 panics.</li>
             <li>Each series and each counter has its own mutex, so recording does not take the

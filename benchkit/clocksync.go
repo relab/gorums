@@ -63,24 +63,24 @@ func EstimateOffsets(ctx context.Context, cfg Config) (map[uint32]int64, error) 
 }
 
 // CorrectLatencies subtracts the given clock offset (peer clock minus this
-// node's clock, in nanoseconds) from every latency sample in r, removing the
+// node's clock, in nanoseconds) from every latency sample in x, removing the
 // cross-machine clock skew baked into a server-measured one-way latency. Used
 // coordinator-side where a server's samples all come from a single sender.
 //
-// In StatsMode_HDR, where r carries a histogram instead of raw samples, the
+// In StatsMode_HDR, where x carries a histogram instead of raw samples, the
 // subtraction is applied to the histogram bucket values and the result is
 // re-quantized onto the canonical HDR layout: the offset is a per-server
 // additive constant, so it shifts the distribution without changing its shape.
-// The same correction applies to each server-measured named series of r.
-func CorrectLatencies(r *Result, offset int64) {
+// The same correction applies to each server-measured named series of x.
+func (x *Result) CorrectLatencies(offset int64) {
 	if offset == 0 {
 		return
 	}
-	correctMetrics(r.GetMetrics(), offset)
-	lat := r.GetLatencies()
-	r.SetHistogram(offsetDist(lat, r.GetHistogram(), -offset))
+	correctMetrics(x.GetMetrics(), offset)
+	lat := x.GetLatencies()
+	x.SetHistogram(offsetDist(lat, x.GetHistogram(), -offset))
 	if len(lat) > 0 {
-		r.SetLatencies(lat)
+		x.SetLatencies(lat)
 	}
 }
 

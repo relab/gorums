@@ -565,7 +565,7 @@ type metricCatalog map[string]benchkit.SummaryMetric
 func (c metricCatalog) check(m benchkit.SummaryMetric) error {
 	first, ok := c[m.Name]
 	if !ok {
-		c[m.Name] = emptyMetric(m)
+		c[m.Name] = m.WithoutValues()
 		return nil
 	}
 	// The column holds one summary per run, and the summaries of an exact and
@@ -573,18 +573,6 @@ func (c metricCatalog) check(m benchkit.SummaryMetric) error {
 	// stats modes. Take the stats mode of m to leave it out of the check.
 	first.HDR = m.HDR
 	return first.CheckMerge(m)
-}
-
-// emptyMetric returns a metric with the name, unit, kind, measurement mode,
-// and stats mode of m and no values, ready to merge into.
-func emptyMetric(m benchkit.SummaryMetric) benchkit.SummaryMetric {
-	empty := benchkit.SummaryMetric{Name: m.Name, Unit: m.Unit, MeasurementMode: m.MeasurementMode, HDR: m.HDR}
-	if m.Dist != nil {
-		empty.Dist = &benchkit.LatencyDist{}
-	} else {
-		empty.Counter = benchkit.CounterValue_builder{}.Build()
-	}
-	return empty
 }
 
 // plotRunMetrics returns the named metrics of one benchmark of a run, merged
@@ -603,10 +591,10 @@ func plotRunMetrics(entries []plotNodeEntry, catalog metricCatalog) ([]*benchkit
 		}
 		nm := plotNodeMetrics{node: entry.node, throughput: entry.throughput}
 		for _, sm := range entry.metrics {
-			nm.metrics = append(nm.metrics, metricSummary(sm))
+			nm.metrics = append(nm.metrics, sm.Reduce())
 			acc, ok := merged[sm.Name]
 			if !ok {
-				empty := emptyMetric(sm)
+				empty := sm.WithoutValues()
 				acc = &empty
 				merged[sm.Name] = acc
 			} else if err := acc.CheckMerge(sm); err != nil {
@@ -625,29 +613,9 @@ func plotRunMetrics(entries []plotNodeEntry, catalog metricCatalog) ([]*benchkit
 		if err := catalog.check(*merged[name]); err != nil {
 			return nil, nil, err
 		}
-		metrics = append(metrics, metricSummary(*merged[name]))
+		metrics = append(metrics, merged[name].Reduce())
 	}
 	return metrics, nodeMetrics, nil
-}
-
-// metricSummary reduces a named metric to the form the plot data stores: a
-// series to its mean and p50, p95, and p99 in microseconds and its sample
-// count, and a counter to its value. A series without samples gets an empty
-// summary, so that its kind survives.
-func metricSummary(sm benchkit.SummaryMetric) *benchkit.MetricSummary {
-	b := benchkit.MetricSummary_builder{Name: sm.Name, Unit: sm.Unit}
-	switch {
-	case sm.Dist == nil:
-		b.Counter = proto.CloneOf(sm.Counter)
-	case sm.Dist.Empty():
-		b.Distribution = benchkit.LatencySummary_builder{}.Build()
-	default:
-		meanUS, p50US, p95US, p99US := latencyStatsUS(sm.Dist)
-		b.Distribution = benchkit.LatencySummary_builder{
-			MeanUs: meanUS, P50Us: p50US, P95Us: p95US, P99Us: p99US, Samples: sm.Dist.Count(),
-		}.Build()
-	}
-	return b.Build()
 }
 
 // runEvents assembles one run's event streams, in first-seen benchmark order,
@@ -707,7 +675,7 @@ func aggregatePlotRun(base string, m runManifest, bench string, entries []plotNo
 	row.allocsPerOp = allocs / float64(len(entries))
 	row.memPerOp = mem / float64(len(entries))
 	if !latency.Empty() {
-		meanUS, p50US, p95US, p99US := latencyStatsUS(&latency)
+		meanUS, p50US, p95US, p99US := (&latency).StatsUS()
 		row.meanUS, row.p50US, row.p95US, row.p99US = &meanUS, &p50US, &p95US, &p99US
 		samples := latency.Count()
 		row.samples = &samples
@@ -719,7 +687,7 @@ func nodeCDFRows(base string, m runManifest, bench string, entry plotNodeEntry) 
 	if entry.latency.Empty() {
 		return nil
 	}
-	meanUS, p50US, p95US, p99US := latencyStatsUS(entry.latency)
+	meanUS, p50US, p95US, p99US := entry.latency.StatsUS()
 	samples := entry.latency.Count()
 	cdf := latencyCDFUS(entry.latency)
 	rows := make([]plotNodeCDFRecord, len(cdf))
@@ -754,15 +722,6 @@ func manifestRep(m runManifest) int {
 		return 1
 	}
 	return m.Rep
-}
-
-// latencyStatsUS returns the distribution's mean and p50, p95, and p99
-// latencies in microseconds, the unit the plot data and report figures use.
-// The caller must have checked that the distribution is not empty.
-func latencyStatsUS(latency *benchkit.LatencyDist) (meanUS, p50US, p95US, p99US float64) {
-	mean, _ := latency.MeanAndStdDev()
-	qs := latency.Quantiles(0.50, 0.95, 0.99)
-	return mean / 1e3, qs[0] / 1e3, qs[1] / 1e3, qs[2] / 1e3
 }
 
 // medianUS returns the distribution's median latency in microseconds, or 0

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"golang.org/x/exp/stats"
+	"google.golang.org/protobuf/proto"
 )
 
 // Summary is one Result reduced over a trimmed read-time window. The benchmark
@@ -76,6 +77,53 @@ type SummaryMetric struct {
 // two counters with [CounterValue.Merge] only when it returns nil.
 func (m SummaryMetric) CheckMerge(other SummaryMetric) error {
 	return checkMetricMerge(m.Name, m.description(), other.description())
+}
+
+// WithoutValues returns a metric with the name, unit, kind, measurement mode,
+// and stats mode of m and no values, ready to merge into.
+func (m SummaryMetric) WithoutValues() SummaryMetric {
+	empty := SummaryMetric{Name: m.Name, Unit: m.Unit, MeasurementMode: m.MeasurementMode, HDR: m.HDR}
+	if m.Dist != nil {
+		empty.Dist = &LatencyDist{}
+	} else {
+		empty.Counter = CounterValue_builder{}.Build()
+	}
+	return empty
+}
+
+// Reduce returns m in the form the plot data stores: a series as its mean and
+// p50, p95, and p99 in microseconds and its sample count, and a counter as its
+// value. A series without samples gets an empty summary, so that its kind
+// survives.
+func (m SummaryMetric) Reduce() *MetricSummary {
+	b := MetricSummary_builder{Name: m.Name, Unit: m.Unit}
+	switch {
+	case m.Dist == nil:
+		b.Counter = proto.CloneOf(m.Counter)
+	case m.Dist.Empty():
+		b.Distribution = LatencySummary_builder{}.Build()
+	default:
+		meanUS, p50US, p95US, p99US := m.Dist.StatsUS()
+		b.Distribution = LatencySummary_builder{
+			MeanUs: meanUS, P50Us: p50US, P95Us: p95US, P99Us: p99US, Samples: m.Dist.Count(),
+		}.Build()
+	}
+	return b.Build()
+}
+
+// Values returns the values of x in the order of the stat columns of its
+// kind: the mean and p50, p95, and p99 latencies of a series in microseconds,
+// or the sum and max of a counter. It returns nil for a series without
+// samples, whose statistics are not meaningful.
+func (x *MetricSummary) Values() []float64 {
+	if c := x.GetCounter(); c != nil {
+		return []float64{float64(c.GetSum()), float64(c.GetMax())}
+	}
+	d := x.GetDistribution()
+	if d.GetSamples() == 0 {
+		return nil
+	}
+	return []float64{d.GetMeanUs(), d.GetP50Us(), d.GetP95Us(), d.GetP99Us()}
 }
 
 // description returns the kind, measurement mode, and unit of m, and the stats
@@ -160,26 +208,33 @@ func Summarize(r *Result, trim time.Duration) Summary {
 func summarizeMetrics(metrics []*Metric, cutTicks int) []SummaryMetric {
 	var out []SummaryMetric
 	for _, m := range metrics {
-		sm := SummaryMetric{Name: m.GetName(), Unit: m.GetUnit(), MeasurementMode: m.GetMeasurementMode()}
-		if d := m.GetDistribution(); d != nil {
-			samples := d.GetSamples()
-			ticks := d.GetTickCounts()
-			if m.GetMeasurementMode() == MeasurementMode_CLIENT_MEASURED && cutTicks > 0 && cutTicks <= len(ticks) {
-				// Compare in uint64, as for the primary cut.
-				if cut := ticks[cutTicks-1]; cut <= uint64(len(samples)) {
-					samples = samples[cut:]
-				}
-			}
-			sm.Dist = &LatencyDist{}
-			sm.HDR = d.GetHistogram() != nil
-			sm.Dist.addSamples(samples)
-			sm.Dist.addHistogram(d.GetHistogram())
-		} else {
-			sm.Counter = m.GetCounter()
-		}
-		out = append(out, sm)
+		out = append(out, m.summary(cutTicks))
 	}
 	return out
+}
+
+// summary returns x as a SummaryMetric, with a client-measured series of raw
+// samples cut as [summarizeMetrics] describes.
+func (x *Metric) summary(cutTicks int) SummaryMetric {
+	sm := SummaryMetric{Name: x.GetName(), Unit: x.GetUnit(), MeasurementMode: x.GetMeasurementMode()}
+	d := x.GetDistribution()
+	if d == nil {
+		sm.Counter = x.GetCounter()
+		return sm
+	}
+	samples := d.GetSamples()
+	ticks := d.GetTickCounts()
+	if x.GetMeasurementMode() == MeasurementMode_CLIENT_MEASURED && cutTicks > 0 && cutTicks <= len(ticks) {
+		// Compare in uint64, as for the primary cut.
+		if cut := ticks[cutTicks-1]; cut <= uint64(len(samples)) {
+			samples = samples[cut:]
+		}
+	}
+	sm.Dist = &LatencyDist{}
+	sm.HDR = d.GetHistogram() != nil
+	sm.Dist.addSamples(samples)
+	sm.Dist.addHistogram(d.GetHistogram())
+	return sm
 }
 
 // coeffVar returns the coefficient of variation (sample stddev / mean) of xs,
