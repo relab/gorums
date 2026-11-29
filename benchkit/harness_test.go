@@ -925,17 +925,47 @@ func TestStopRemoteMetrics(t *testing.T) {
 	}
 }
 
-// TestRunRejectsServerMeasuredMetric verifies that Run fails a client-measured
-// benchmark whose result holds a server-measured series, which no clock offset
-// corrected.
-func TestRunRejectsServerMeasuredMetric(t *testing.T) {
-	bench := Bench{Name: "Echo", Run: func(context.Context, Options) (*Result, error) {
-		m := StartMeasurement(Options{})
-		m.Stats.Series("echo").AddBySender(1, time.Microsecond)
-		return m.Finish(), nil
-	}}
-	_, err := Run(t.Context(), regexp.MustCompile("Echo"), []Bench{bench}, Options{Workers: 1, Duration: time.Millisecond})
-	if err == nil || !strings.Contains(err.Error(), `"echo"`) {
-		t.Errorf("Run = %v, want an error naming \"echo\"", err)
+// TestRunRejectsUnstampedServerMeasuredMetric verifies that Run fails a
+// benchmark whose result holds a server-measured series when neither
+// Measurement.Finish nor Measurement.Attach built the result, since no
+// lifecycle corrected the series, and that Run accepts the same series in a
+// result that Attach built.
+func TestRunRejectsUnstampedServerMeasuredMetric(t *testing.T) {
+	serverStats := func() *Stats {
+		s := NewStats(StatsMode_EXACT)
+		s.Series("deliver").AddBySender(1, time.Microsecond)
+		return s
+	}
+	tests := []struct {
+		name    string
+		run     func(context.Context, Options) (*Result, error)
+		wantErr bool
+	}{
+		{name: "Unstamped", run: func(context.Context, Options) (*Result, error) {
+			return serverStats().GetResult(), nil
+		}, wantErr: true},
+		{name: "Attached", run: func(context.Context, Options) (*Result, error) {
+			m := StartMeasurement(Options{})
+			r := serverStats().GetResult()
+			if err := m.Attach(r); err != nil {
+				return nil, err
+			}
+			return r, nil
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bench := Bench{Name: "Deliver", Run: tt.run}
+			_, err := Run(t.Context(), regexp.MustCompile("Deliver"), []Bench{bench}, Options{Workers: 1, Duration: time.Millisecond})
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), `"deliver"`) {
+					t.Errorf("Run = %v, want an error naming \"deliver\"", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Errorf("Run = %v, want nil", err)
+			}
+		})
 	}
 }

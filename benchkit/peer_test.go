@@ -548,7 +548,7 @@ func namedMetricsWorkload(sends int) Workload {
 					encode.Add(time.Duration(i+1) * time.Microsecond)
 					blocks.Add(1)
 				}
-				return m.Finish(), nil
+				return m.Finish()
 			}
 			server := func(ctx context.Context, opts Options) (*Result, error) {
 				if p.Server().NodeID() != 1 {

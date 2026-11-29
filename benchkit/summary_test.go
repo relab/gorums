@@ -244,7 +244,10 @@ func TestSummarizeMetricsLateSeries(t *testing.T) {
 			}
 			time.Sleep(time.Second)
 		}
-		r := m.Finish()
+		r, err := m.Finish()
+		if err != nil {
+			t.Fatalf("Finish: %v", err)
+		}
 
 		for _, tt := range []struct {
 			trim        time.Duration

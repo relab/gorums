@@ -203,7 +203,10 @@ func TestAsyncQCComplete(t *testing.T) {
 			if refire != tt.wantRefire {
 				t.Errorf("refire = %v, want %v", refire, tt.wantRefire)
 			}
-			result := m.Finish()
+			result, err := m.Finish()
+			if err != nil {
+				t.Fatalf("Finish: %v", err)
+			}
 			if got := result.GetTotalOps(); got != tt.wantTotalOps {
 				t.Errorf("TotalOps = %d, want %d", got, tt.wantTotalOps)
 			}

@@ -795,7 +795,8 @@
                 <tr><th style="width:34%">Path</th><th>Metrics</th></tr>
             </thead>
             <tbody>
-                <tr><td><code>Measurement.Finish</code></td><td>The metrics of <code>m.Stats</code>.</td></tr>
+                <tr><td><code>Measurement.Finish</code></td><td>The metrics of <code>m.Stats</code>.
+                    <code>Finish</code> returns an error for a server-measured series on <code>m.Stats</code>.</td></tr>
                 <tr><td><code>StopRemote</code> (client-measured, remote)</td><td>The servers' metrics, merged by name,
                     join the client's metrics.
                     A server-measured series is an error, because this lifecycle has no clock offsets.</td></tr>
@@ -805,8 +806,9 @@
                 <tr><td><code>Measurement.Attach</code> (server-measured)</td><td>The metrics of <code>m.Stats</code>
                     join the metrics of the attached result.
                     <code>Attach</code> returns an error for a server-measured series on <code>m.Stats</code>.</td></tr>
-                <tr><td><code>Run</code></td><td>A server-measured series in a client-measured result is an
-                    error.</td></tr>
+                <tr><td><code>Run</code></td><td>A server-measured series in a result that neither
+                    <code>Finish</code> nor <code>Attach</code> built, such as a raw <code>Stats.GetResult</code>,
+                    is an error, because no lifecycle corrected it.</td></tr>
             </tbody>
         </table>
         <p>A merge returns an error when the two metrics of one name differ in unit, kind, or measurement mode.
@@ -975,8 +977,9 @@
 <span class="k">func</span> StartMeasurement(opts Options) *Measurement
 
 <span class="c">// Finish ends the run and returns the client-measured Result (built from
-// Stats) with the event stream attached.</span>
-<span class="k">func</span> (m *Measurement) Finish() *Result
+// Stats) with the event stream attached. It returns an error when the
+// client Stats hold a server-measured series.</span>
+<span class="k">func</span> (m *Measurement) Finish() (*Result, error)
 
 <span class="c">// Attach ends the run and attaches the event stream to a Result built
 // elsewhere (server-measured paths). The client Stats then carries the

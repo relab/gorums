@@ -105,13 +105,18 @@ func (m *Measurement) stop() {
 // Finish ends the measurement and returns the client-measured Result built from
 // the accumulated latency samples, with the time-series events attached. Use it
 // for benchmarks where the client times each operation via Stats.AddLatency.
-func (m *Measurement) Finish() *Result {
+// Finish returns an error when the client Stats hold a server-measured series,
+// which no clock offset corrects.
+func (m *Measurement) Finish() (*Result, error) {
 	m.stop()
 	r := m.Stats.GetResult()
+	if err := serverMeasuredMetric(r.GetMetrics(), "the client Stats"); err != nil {
+		return nil, err
+	}
 	r.SetEvents(m.ticker.Events())
 	r.SetFailedOps(m.failed.Load())
 	setMeasurementMode(r, MeasurementMode_CLIENT_MEASURED)
-	return r
+	return r, nil
 }
 
 // Attach ends the measurement and attaches the time-series events to result, a
