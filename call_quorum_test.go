@@ -368,6 +368,7 @@ func BenchmarkQuorumCall(b *testing.B) {
 // round-trip time of its node: the handler's sleep for a success or an error
 // status, and zero when the call fails on the calling side.
 func TestQuorumCallResponseLatency(t *testing.T) {
+	gorumstest.SkipIntegration(t)
 	sleeps := []time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 30 * time.Millisecond}
 	sleepServer := func(failWith error) func(int) gorumstest.ServerIface {
 		return func(i int) gorumstest.ServerIface {
@@ -434,6 +435,7 @@ func TestQuorumCallResponseLatencyCallerSide(t *testing.T) {
 // TestQuorumCallResponseLatencyAggregate verifies that the add function of
 // Aggregate sees the latency of each response.
 func TestQuorumCallResponseLatencyAggregate(t *testing.T) {
+	gorumstest.SkipIntegration(t)
 	synctest.Test(t, func(t *testing.T) {
 		config := gorumstest.Config(t, 3, func(i int) gorumstest.ServerIface {
 			srv := gorums.NewServer()
