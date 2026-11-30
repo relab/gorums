@@ -273,15 +273,16 @@ func (b0 ClockSyncResponse_builder) Build() *ClockSyncResponse {
 	return m0
 }
 
-// DoneRequest is multicast to advise peers that the sender has finished its
-// own benchmark work and will issue no further calls. The receiver takes the
-// sender's Gorums node ID from the request context. It uses that ID to
-// de-duplicate signals, and to name the peers that have not yet signaled when
-// it diagnoses a timeout.
+// DoneRequest is one round of a barrier. The receiver takes the sender's
+// Gorums node ID from the request context.
 type DoneRequest struct {
-	state         protoimpl.MessageState `protogen:"opaque.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Barrier uint32                 `protobuf:"varint,1,opt,name=barrier"`
+	xxx_hidden_Round   uint32                 `protobuf:"varint,2,opt,name=round"`
+	xxx_hidden_Rounds  uint32                 `protobuf:"varint,3,opt,name=rounds"`
+	xxx_hidden_Next    string                 `protobuf:"bytes,4,opt,name=next"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *DoneRequest) Reset() {
@@ -309,15 +310,67 @@ func (x *DoneRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
+func (x *DoneRequest) GetBarrier() uint32 {
+	if x != nil {
+		return x.xxx_hidden_Barrier
+	}
+	return 0
+}
+
+func (x *DoneRequest) GetRound() uint32 {
+	if x != nil {
+		return x.xxx_hidden_Round
+	}
+	return 0
+}
+
+func (x *DoneRequest) GetRounds() uint32 {
+	if x != nil {
+		return x.xxx_hidden_Rounds
+	}
+	return 0
+}
+
+func (x *DoneRequest) GetNext() string {
+	if x != nil {
+		return x.xxx_hidden_Next
+	}
+	return ""
+}
+
+func (x *DoneRequest) SetBarrier(v uint32) {
+	x.xxx_hidden_Barrier = v
+}
+
+func (x *DoneRequest) SetRound(v uint32) {
+	x.xxx_hidden_Round = v
+}
+
+func (x *DoneRequest) SetRounds(v uint32) {
+	x.xxx_hidden_Rounds = v
+}
+
+func (x *DoneRequest) SetNext(v string) {
+	x.xxx_hidden_Next = v
+}
+
 type DoneRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
+	Barrier uint32
+	Round   uint32
+	Rounds  uint32
+	Next    string
 }
 
 func (b0 DoneRequest_builder) Build() *DoneRequest {
 	m0 := &DoneRequest{}
 	b, x := &b0, m0
 	_, _ = b, x
+	x.xxx_hidden_Barrier = b.Barrier
+	x.xxx_hidden_Round = b.Round
+	x.xxx_hidden_Rounds = b.Rounds
+	x.xxx_hidden_Next = b.Next
 	return m0
 }
 
@@ -439,8 +492,12 @@ const file_benchkit_control_proto_rawDesc = "" +
 	"\x10ClockSyncRequest\"4\n" +
 	"\x11ClockSyncResponse\x12\x1f\n" +
 	"\vserver_time\x18\x01 \x01(\x03R\n" +
-	"serverTime\"\r\n" +
-	"\vDoneRequest\"\x11\n" +
+	"serverTime\"i\n" +
+	"\vDoneRequest\x12\x18\n" +
+	"\abarrier\x18\x01 \x01(\rR\abarrier\x12\x14\n" +
+	"\x05round\x18\x02 \x01(\rR\x05round\x12\x16\n" +
+	"\x06rounds\x18\x03 \x01(\rR\x06rounds\x12\x12\n" +
+	"\x04next\x18\x04 \x01(\tR\x04next\"\x11\n" +
 	"\x0fPeerViewRequest\",\n" +
 	"\x10PeerViewResponse\x12\x18\n" +
 	"\amissing\x18\x01 \x03(\rR\amissing2\xd2\x02\n" +
@@ -448,7 +505,7 @@ const file_benchkit_control_proto_rawDesc = "" +
 	"\x05Start\x12\x16.benchkit.StartRequest\x1a\x17.benchkit.StartResponse\"\x04\xa0\xb5\x18\x01\x125\n" +
 	"\x04Stop\x12\x15.benchkit.StopRequest\x1a\x10.benchkit.Result\"\x04\xa0\xb5\x18\x01\x12J\n" +
 	"\tClockSync\x12\x1a.benchkit.ClockSyncRequest\x1a\x1b.benchkit.ClockSyncResponse\"\x04\xa0\xb5\x18\x01\x12;\n" +
-	"\x04Done\x12\x15.benchkit.DoneRequest\x1a\x16.google.protobuf.Empty\"\x04\x98\xb5\x18\x01\x12G\n" +
+	"\x04Done\x12\x15.benchkit.DoneRequest\x1a\x16.google.protobuf.Empty\"\x04\xa0\xb5\x18\x01\x12G\n" +
 	"\bPeerView\x12\x19.benchkit.PeerViewRequest\x1a\x1a.benchkit.PeerViewResponse\"\x04\xa0\xb5\x18\x01B'Z github.com/relab/gorums/benchkit\x92\x03\x02\b\x02b\beditionsp\xe9\a"
 
 var file_benchkit_control_proto_msgTypes = make([]protoimpl.MessageInfo, 8)

@@ -1,8 +1,8 @@
 package benchkit
 
 import (
-	"fmt"
-	"slices"
+	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,131 +50,15 @@ func TestControlStartHonorsStatsMode(t *testing.T) {
 	}
 }
 
-func TestControlDoneCount(t *testing.T) {
+// TestControlDoneWithoutPeers verifies that Done returns an error at once on a
+// server without configured peers, and that DoneCount stays 0.
+func TestControlDoneWithoutPeers(t *testing.T) {
 	ctrl := NewControl()
+	if _, err := ctrl.Done(gorumstest.ServerContext(t, 1), DoneRequest_builder{Barrier: 0, Round: 0}.Build()); err == nil {
+		t.Error("Done without peers = nil error, want error")
+	}
 	if got := ctrl.DoneCount(); got != 0 {
-		t.Errorf("DoneCount before ArmDone = %d, want 0", got)
-	}
-	ctrl.ArmDone(3)
-	if got := ctrl.DoneCount(); got != 0 {
-		t.Errorf("DoneCount after ArmDone = %d, want 0", got)
-	}
-	ctrl.Done(gorumstest.ServerContext(t, 2), &DoneRequest{})
-	ctrl.Done(gorumstest.ServerContext(t, 2), &DoneRequest{}) // duplicate: counted once
-	ctrl.Done(gorumstest.ServerContext(t, 3), &DoneRequest{})
-	ctrl.Done(gorumstest.ServerContext(t, 9), &DoneRequest{}) // out of range: ignored
-	if got := ctrl.DoneCount(); got != 2 {
-		t.Errorf("DoneCount = %d, want 2", got)
-	}
-}
-
-func TestControlDoneClosesChannelWhenAllSendersSignal(t *testing.T) {
-	ctrl := NewControl()
-	doneCh := ctrl.ArmDone(3)
-
-	ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-	select {
-	case <-doneCh:
-		t.Fatal("DoneCh closed after 1/3 signals, want open")
-	default:
-	}
-
-	ctrl.Done(gorumstest.ServerContext(t, 2), &DoneRequest{})
-	select {
-	case <-doneCh:
-		t.Fatal("DoneCh closed after 2/3 signals, want open")
-	default:
-	}
-
-	ctrl.Done(gorumstest.ServerContext(t, 3), &DoneRequest{})
-	select {
-	case <-doneCh:
-	default:
-		t.Fatal("DoneCh open after 3/3 signals, want closed")
-	}
-}
-
-// TestControlArmDoneWithoutPeers verifies that arming for no peers yields an
-// already-closed channel. No sender ID is in range, so Done can never drive
-// doneLeft to zero, and a caller waiting on the channel would block forever.
-func TestControlArmDoneWithoutPeers(t *testing.T) {
-	for _, total := range []int{0, -1} {
-		t.Run(fmt.Sprintf("total=%d", total), func(t *testing.T) {
-			ctrl := NewControl()
-			doneCh := ctrl.ArmDone(total)
-
-			select {
-			case <-doneCh:
-			default:
-				t.Fatalf("DoneCh open after ArmDone(%d), want closed", total)
-			}
-
-			// A stray signal must not close the channel a second time.
-			ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-		})
-	}
-}
-
-func TestControlDoneIgnoresDuplicateSender(t *testing.T) {
-	ctrl := NewControl()
-	doneCh := ctrl.ArmDone(2)
-
-	ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-	ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-	ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-
-	select {
-	case <-doneCh:
-		t.Fatal("DoneCh closed after repeated signals from one sender, want open")
-	default:
-	}
-
-	if got := ctrl.MissingDone(); !slices.Equal(got, []uint32{2}) {
-		t.Errorf("MissingDone() = %v, want [2]", got)
-	}
-}
-
-func TestControlDoneTracksMissingSenders(t *testing.T) {
-	ctrl := NewControl()
-	ctrl.ArmDone(3)
-
-	ctrl.Done(gorumstest.ServerContext(t, 2), &DoneRequest{})
-
-	if got := ctrl.MissingDone(); !slices.Equal(got, []uint32{1, 3}) {
-		t.Errorf("MissingDone() = %v, want [1 3]", got)
-	}
-}
-
-func TestControlDoneNoopWhenUnarmed(t *testing.T) {
-	ctrl := NewControl()
-
-	if ctrl.DoneCh() != nil {
-		t.Fatal("DoneCh() != nil before ArmDone, want nil")
-	}
-
-	// Must not panic.
-	ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-
-	if ctrl.DoneCh() != nil {
-		t.Fatal("DoneCh() != nil after Done() without ArmDone, want nil")
-	}
-}
-
-func TestControlDoneIgnoresSenderIDOutOfRange(t *testing.T) {
-	ctrl := NewControl()
-	doneCh := ctrl.ArmDone(2)
-
-	// Sender ID 0 and out-of-range IDs must not panic or count toward the total.
-	ctrl.Done(gorumstest.ServerContext(t, 0), &DoneRequest{})
-	ctrl.Done(gorumstest.ServerContext(t, 99), &DoneRequest{})
-
-	select {
-	case <-doneCh:
-		t.Fatal("DoneCh closed after out-of-range senders, want open")
-	default:
-	}
-	if got := ctrl.MissingDone(); !slices.Equal(got, []uint32{1, 2}) {
-		t.Errorf("MissingDone() = %v, want [1 2]", got)
+		t.Errorf("DoneCount = %d, want 0", got)
 	}
 }
 
@@ -183,5 +67,40 @@ func TestControlDoneIgnoresSenderIDOutOfRange(t *testing.T) {
 func TestControlPeerViewWithoutPeers(t *testing.T) {
 	if _, err := NewControl().PeerView(gorumstest.ServerContext(t, 1), &PeerViewRequest{}); err == nil {
 		t.Error("PeerView without peers = nil error, want error")
+	}
+}
+
+// TestControlDoneCountFinalBarrierOnly verifies that DoneCount counts only the
+// peers that wait in the final barrier, the barrier with an empty next name:
+// a peer that waits in a barrier before a benchmark still serves its peers.
+func TestControlDoneCountFinalBarrierOnly(t *testing.T) {
+	peers := meshPeers(meshServers(t, 3, nil, nil))
+	ctx := gorumstest.Context(t, 10*time.Second)
+	if err := peers[0].AwaitReady(ctx); err != nil {
+		t.Fatalf("AwaitReady: %v", err)
+	}
+	for _, tc := range []struct {
+		barrier uint32
+		next    string
+		want    int
+	}{
+		{barrier: 0, next: "A", want: 0},
+		{barrier: 1, next: "", want: 2},
+	} {
+		barrierCtx, cancel := context.WithCancel(ctx)
+		var wg sync.WaitGroup
+		for _, p := range peers[1:] {
+			wg.Go(func() { _ = p.Barrier(barrierCtx, tc.barrier, tc.next, 0) })
+		}
+		cfg := peers[0].Server().PeerConfig()
+		arrived := func() bool { return len(peers[0].ctrl.missingDone(tc.barrier, 0, cfg)) == 1 }
+		if !gorumstest.WaitUntil(t, 5*time.Second, arrived) {
+			t.Errorf("barrier %d: the Done calls of nodes 2 and 3 did not reach node 1", tc.barrier)
+		}
+		if got := peers[0].Control().DoneCount(); got != tc.want {
+			t.Errorf("barrier %d (next %q): DoneCount = %d, want %d", tc.barrier, tc.next, got, tc.want)
+		}
+		cancel()
+		wg.Wait()
 	}
 }

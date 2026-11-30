@@ -53,16 +53,15 @@ func awaitReady(ctx context.Context, peers peerConfig) error {
 
 // runComplete reports whether so many of outSize outbound peers have finished
 // (done) that a phase needing `need` still-live peers can no longer succeed. It
-// is the pure decision behind quorumRunOver: false until at least one peer has
-// signaled Done, so a failure before any peer finishes (a genuine startup or
-// mid-run fault) is never mistaken for the expected end of the run.
+// is the pure decision behind quorumRunOver. It is false until at least one
+// peer waits in the final barrier, so a failure before that counts as a fault.
 func runComplete(outSize, done, need int) bool {
 	return done > 0 && outSize-done < need
 }
 
-// quorumRunOver reports whether enough outbound peers have signaled Done that a
-// quorum call needing quorumSize replies can no longer form a quorum from the
-// live peers. When true, an incomplete/connection-refused quorum call is the
+// quorumRunOver reports whether enough outbound peers wait in the final
+// barrier that a quorum call needing quorumSize replies can no longer form a
+// quorum from the live peers. When true, an incomplete/connection-refused quorum call is the
 // expected end of the run (peers finished and closed their listeners), not a
 // fault, so a straggler treats it as a clean stop rather than a failure.
 func quorumRunOver(peers peerConfig, quorumSize int) bool {
@@ -74,11 +73,12 @@ func quorumRunOver(peers peerConfig, quorumSize int) bool {
 	return false
 }
 
-// anyPeerFinished reports whether any outbound peer has signaled Done. The
-// all-peers phases (offset estimation and the trailing flush) require every
-// peer, a requirement no live-peer set can meet once a peer exits, so a single
-// Done marks their failure as the expected end of the run. It is false until a
-// peer finishes, so startup failures before anyone is Done are not masked.
+// anyPeerFinished reports whether any outbound peer waits in the final
+// barrier. The all-peers phases (offset estimation and the trailing flush)
+// need every peer, and no live-peer set meets that once a peer exits. So one
+// peer in the final barrier marks their failure as the expected end of the
+// run. It is false until a peer enters the final barrier, so a startup
+// failure counts as a fault.
 func anyPeerFinished(peers peerConfig) bool {
 	for _, p := range peers {
 		if p.Control().DoneCount() > 0 {
