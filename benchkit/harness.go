@@ -510,8 +510,11 @@ func stopRemoteCorrected(ctx context.Context, cfg Config, result *Result, before
 
 // SetupFunc builds, once per run and configuration, the operation that the
 // harness measures. Work such as creating the client and request belongs in
-// the SetupFunc, so it is not measured.
-type SetupFunc func(context.Context, Config, Options) func() error
+// the SetupFunc, so it is not measured. The operation can record named metrics
+// into stats, the client Stats of the measurement window, with [Stats.Series]
+// and [Stats.Counter]; they join the metrics of the Result. Every
+// configuration of a run gets the same stats.
+type SetupFunc func(ctx context.Context, cfg Config, opts Options, stats *Stats) func() error
 
 // MeasureLatency runs one client-measured window and returns its Result.
 // It calls setup once for each configuration in configs and runs all the
@@ -525,7 +528,7 @@ func MeasureLatency(ctx context.Context, opts Options, configs iter.Seq[Config],
 	m := StartMeasurement(opts)
 	var doOps []func() error
 	for cfg := range configs {
-		op := setup(ctx, cfg, opts)
+		op := setup(ctx, cfg, opts, m.Stats)
 		doOps = append(doOps, func() error {
 			start := time.Now()
 			err := op()
@@ -571,6 +574,14 @@ func MeasureLatency(ctx context.Context, opts Options, configs iter.Seq[Config],
 // memory snapshots, outbound flushes) stays with the caller.
 func MeasureOneWay(ctx context.Context, opts Options, sends ...func() error) (*Measurement, func() error) {
 	m := newMeasurement(opts)
+	window := m.oneWayWindow(ctx, opts, sends...)
+	return m, window
+}
+
+// oneWayWindow returns the send window of m for [MeasureOneWay]: it wraps each
+// send into a doOp that records a client op on success, and the window starts
+// m, runs the paced phase via runMeasure, and stops m.
+func (m *Measurement) oneWayWindow(ctx context.Context, opts Options, sends ...func() error) func() error {
 	doOps := make([]func() error, len(sends))
 	for i, send := range sends {
 		doOps[i] = func() error {
@@ -581,12 +592,11 @@ func MeasureOneWay(ctx context.Context, opts Options, sends ...func() error) (*M
 			return nil
 		}
 	}
-	window := func() error {
+	return func() error {
 		m.start()
 		defer m.stop()
 		return runMeasure(ctx, m.ticker, opts, doOps...)
 	}
-	return m, window
 }
 
 // LifecycleOption customizes the reusable lifecycles built by ClientMeasured
@@ -714,11 +724,11 @@ func ServerMeasured(cfg Config, setup SetupFunc, lifecycleOpts ...LifecycleOptio
 		ctx, cancel := BenchContext(ctx, opts)
 		defer cancel()
 		control := NewControlClient(cfg)
-		send := setup(ctx, cfg, opts)
+		m := newMeasurement(opts)
+		window := m.oneWayWindow(ctx, opts, setup(ctx, cfg, opts, m.Stats))
 		var startMem, endMem memSnapshot
 		var replies map[uint32]*Result
 
-		m, window := MeasureOneWay(ctx, opts, send)
 		measure := func() error {
 			// Start, the memory snapshots, and Stop are issued here, inside the
 			// window estimate() brackets, so the two clock-sync phases (50

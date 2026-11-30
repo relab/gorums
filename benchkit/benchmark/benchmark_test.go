@@ -522,7 +522,7 @@ func TestServerMeasuredMulticastHDR(t *testing.T) {
 	t.Cleanup(closeFn)
 
 	run := benchkit.ServerMeasured(cfg,
-		func(ctx context.Context, cfg Config, _ benchkit.Options) func() error {
+		func(ctx context.Context, cfg Config, _ benchkit.Options, _ *benchkit.Stats) func() error {
 			client := NewBenchmarkClient(cfg)
 			return func() error {
 				msg := TimedMsg_builder{SendTime: time.Now().UnixNano()}.Build()
@@ -559,7 +559,7 @@ func TestServerMeasuredQuiesce(t *testing.T) {
 
 	quiesceCalls := 0
 	run := benchkit.ServerMeasured(target[0].Server().PeerConfig(),
-		func(ctx context.Context, cfg Config, _ benchkit.Options) func() error {
+		func(ctx context.Context, cfg Config, _ benchkit.Options, _ *benchkit.Stats) func() error {
 			client := NewBenchmarkClient(cfg)
 			return func() error {
 				msg := TimedMsg_builder{SendTime: time.Now().UnixNano()}.Build()
@@ -595,7 +595,7 @@ func TestServerMeasuredVerify(t *testing.T) {
 		t.Fatalf("awaitReady: %v", err)
 	}
 
-	setup := func(ctx context.Context, cfg Config, _ benchkit.Options) func() error {
+	setup := func(ctx context.Context, cfg Config, _ benchkit.Options, _ *benchkit.Stats) func() error {
 		client := NewBenchmarkClient(cfg)
 		return func() error {
 			msg := TimedMsg_builder{SendTime: time.Now().UnixNano()}.Build()
@@ -621,6 +621,52 @@ func TestServerMeasuredVerify(t *testing.T) {
 		benchkit.WithVerify(func(map[uint32]*benchkit.Result) error { return errVerify }))
 	if _, err := failing(t.Context(), benchkit.Options{Workers: 1, Duration: 20 * time.Millisecond}); !errors.Is(err, errVerify) {
 		t.Errorf("run with failing verify = %v, want %v", err, errVerify)
+	}
+}
+
+// TestServerMeasuredNamedMetrics verifies that the send operation of a
+// server-measured run records a counter into the client Stats of the window,
+// and that the counter joins the servers' metrics in the Result.
+func TestServerMeasuredNamedMetrics(t *testing.T) {
+	target := symmetricServers(t, 3)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := awaitReady(ctx, target); err != nil {
+		t.Fatalf("awaitReady: %v", err)
+	}
+
+	var sent atomic.Uint64
+	setup := func(ctx context.Context, cfg Config, _ benchkit.Options, stats *benchkit.Stats) func() error {
+		client := NewBenchmarkClient(cfg)
+		sends := stats.Counter("sends", "op")
+		return func() error {
+			msg := TimedMsg_builder{SendTime: time.Now().UnixNano()}.Build()
+			if err := client.Multicast(ctx, msg).Async().Wait(); err != nil {
+				return err
+			}
+			sends.Add(1)
+			sent.Add(1)
+			return nil
+		}
+	}
+
+	run := benchkit.ServerMeasured(target[0].Server().PeerConfig(), setup)
+	result, err := run(t.Context(), benchkit.Options{Workers: 1, Duration: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	var got *benchkit.Metric
+	for _, m := range result.GetMetrics() {
+		if m.GetName() == "sends" {
+			got = m
+		}
+	}
+	if got == nil {
+		t.Fatalf("Result metrics = %v, want sends", result.GetMetrics())
+	}
+	if sum := got.GetCounter().GetSum(); sum != sent.Load() || sum == 0 {
+		t.Errorf("sends = %d, want %d > 0", sum, sent.Load())
 	}
 }
 
@@ -650,7 +696,7 @@ func TestServerMeasuredWindowExcludesClockSync(t *testing.T) {
 		t.Fatalf("awaitReady: %v", err)
 	}
 
-	setup := func(ctx context.Context, cfg Config, _ benchkit.Options) func() error {
+	setup := func(ctx context.Context, cfg Config, _ benchkit.Options, _ *benchkit.Stats) func() error {
 		client := NewBenchmarkClient(cfg)
 		return func() error {
 			msg := TimedMsg_builder{SendTime: time.Now().UnixNano()}.Build()

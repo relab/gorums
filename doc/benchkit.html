@@ -752,9 +752,9 @@
             replica, the encode time at the leader, or the bytes that each replica uploaded.
             These quantities come from the same run as the primary latency series, so they live on the same
             <code>Stats</code>.
-            A custom runner reaches it as <code>m.Stats</code>; a server handler reaches it as
-            <code>Control.Stats()</code>.
-            A <code>SetupFunc</code> runner has no way to record named metrics.</p>
+            A custom runner reaches it as <code>m.Stats</code>; an operation that a <code>SetupFunc</code> builds
+            reaches it through the <code>stats</code> parameter; a server handler reaches it as
+            <code>Control.Stats()</code>.</p>
         <pre>
 <span class="c">// Series returns the duration series with this name, registering it on
 // first use. Its samples follow -stats-mode: raw samples in exact mode,
@@ -1127,8 +1127,10 @@ results, err := p.Run(ctx, sel, w, opts)
             <dd>Server-measured core. Wraps each one-way send into a doOp that records a client op via
                 <code>Stats.AddOp</code> (the op count feeds only the throughput series; latency is measured server
                 side) and returns the <code>Measurement</code> plus a window closure for the caller to feed into
-                <code>RunOffsetCorrected</code> and then <code>Attach</code>. Backs <code>ServerMeasured</code> (one
-                send) and <code>runSymmetricMulticast</code> (one send per system).</dd>
+                <code>RunOffsetCorrected</code> and then <code>Attach</code>. Backs <code>runSymmetricMulticast</code>
+                (one send per system). <code>ServerMeasured</code> runs the same window for one send, and creates its
+                <code>Measurement</code> before it calls <code>setup</code>, so that <code>setup</code> gets its
+                <code>Stats</code>.</dd>
         </dl>
 
         <h3>Shared primitives</h3>

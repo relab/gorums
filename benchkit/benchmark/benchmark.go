@@ -239,7 +239,7 @@ var configBenchDescs = []benchDesc[Config]{
 		Name:        "QuorumCall",
 		Description: "NodeStream based quorum call implementation with FIFO ordering",
 		build: func(cfg Config) runFunc {
-			return benchkit.ClientMeasured(cfg, func(ctx context.Context, cfg Config, opts benchkit.Options) func() error {
+			return benchkit.ClientMeasured(cfg, func(ctx context.Context, cfg Config, opts benchkit.Options, _ *benchkit.Stats) func() error {
 				client := NewBenchmarkClient(cfg)
 				msg := Echo_builder{Payload: make([]byte, opts.Payload)}.Build()
 				if opts.CallTimeout <= 0 {
@@ -273,7 +273,7 @@ var configBenchDescs = []benchDesc[Config]{
 		Name:        "SlowServer",
 		Description: "Quorum Call with a 10ms processing time on the server",
 		build: func(cfg Config) runFunc {
-			return benchkit.ClientMeasured(cfg, func(ctx context.Context, cfg Config, opts benchkit.Options) func() error {
+			return benchkit.ClientMeasured(cfg, func(ctx context.Context, cfg Config, opts benchkit.Options, _ *benchkit.Stats) func() error {
 				client := NewBenchmarkClient(cfg)
 				msg := Echo_builder{Payload: make([]byte, opts.Payload)}.Build()
 				return func() error {
@@ -287,7 +287,7 @@ var configBenchDescs = []benchDesc[Config]{
 		Name:        "Multicast",
 		Description: "NodeStream based multicast implementation (servers measure latency and throughput)",
 		build: func(cfg Config) runFunc {
-			return benchkit.ServerMeasured(cfg, func(ctx context.Context, cfg Config, opts benchkit.Options) func() error {
+			return benchkit.ServerMeasured(cfg, func(ctx context.Context, cfg Config, opts benchkit.Options, _ *benchkit.Stats) func() error {
 				client := NewBenchmarkClient(cfg)
 				payload := make([]byte, opts.Payload)
 				return func() error {
@@ -306,7 +306,7 @@ var configBenchDescs = []benchDesc[Config]{
 			// goroutine, in that order.
 			var outstanding *asyncSends
 			return benchkit.ServerMeasured(cfg,
-				func(ctx context.Context, cfg Config, opts benchkit.Options) func() error {
+				func(ctx context.Context, cfg Config, opts benchkit.Options, _ *benchkit.Stats) func() error {
 					client := NewBenchmarkClient(cfg)
 					payload := make([]byte, opts.Payload)
 					outstanding = newAsyncSends(opts.MaxAsync)

@@ -128,7 +128,7 @@ func runSymmetricQuorumCall(ctx context.Context, peers peerConfig, opts benchkit
 			}
 		}
 	}
-	setup := func(ctx context.Context, cfg Config, opts benchkit.Options) func() error {
+	setup := func(ctx context.Context, cfg Config, opts benchkit.Options, _ *benchkit.Stats) func() error {
 		client := NewBenchmarkClient(cfg)
 		msg := Echo_builder{Payload: make([]byte, opts.Payload)}.Build()
 		// Honor the configured quorum size, matching the coordinator QuorumCall
