@@ -3,6 +3,7 @@ modules:
   - path: .
     excludes:
       - .claude
+      - .scratch
       - third_party
       - benchkit/proto
   - path: third_party
