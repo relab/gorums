@@ -114,6 +114,79 @@ func TestSummarizeSteadyThroughputCV(t *testing.T) {
 	}
 }
 
+// TestSummarizeFinalStubCV verifies that the CV leaves out a final interval
+// shorter than half the configured interval, and that the throughput still
+// counts its ops and duration. The steady intervals hold 300±6 ops per 500 ms;
+// the stub holds one op in 217 µs, a rate about eight times the steady rate.
+func TestSummarizeFinalStubCV(t *testing.T) {
+	const interval = 500 * time.Millisecond
+	steady := []uint64{300, 306, 294, 300}
+	// Rates 600, 612, 588, 600 ops/s: mean 600, sample variance 96.
+	steadyCV := math.Sqrt(96) / 600
+
+	event := func(i int, ops uint64, dur time.Duration) *Event {
+		return Event_builder{
+			Offset:     int64(i) * interval.Nanoseconds(),
+			Throughput: ThroughputInterval_builder{Ops: ops, Duration: dur.Nanoseconds()}.Build(),
+		}.Build()
+	}
+	tests := []struct {
+		name    string
+		tailOps uint64
+		tailDur time.Duration
+		wantCV  float64
+	}{
+		{name: "ShortStubDropped", tailOps: 1, tailDur: 217 * time.Microsecond, wantCV: steadyCV},
+		{name: "HalfIntervalKept", tailOps: 150, tailDur: interval / 2,
+			// Rates 600, 612, 588, 600, 600: mean 600, sample variance 72.
+			wantCV: math.Sqrt(72) / 600},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var events []*Event
+			var ops uint64
+			for i, n := range steady {
+				events = append(events, event(i, n, interval))
+				ops += n
+			}
+			events = append(events, event(len(steady), tt.tailOps, tt.tailDur))
+			ops += tt.tailOps
+			r := Result_builder{
+				Config: RunConfig_builder{Name: "Q", Interval: interval.Nanoseconds()}.Build(),
+				Events: events,
+			}.Build()
+
+			s := Summarize(r, 0)
+			dur := time.Duration(len(steady))*interval + tt.tailDur
+			if want := float64(ops) / dur.Seconds(); math.Abs(s.Throughput-want) > 1e-9 {
+				t.Errorf("Throughput = %v, want %v", s.Throughput, want)
+			}
+			if !s.CVValid || math.Abs(s.CV-tt.wantCV) > 1e-9 {
+				t.Errorf("CV = %v (valid %v), want %v (valid)", s.CV, s.CVValid, tt.wantCV)
+			}
+		})
+	}
+}
+
+// TestSummarizeOddIntervalCutoff verifies that the half-interval cutoff of the
+// CV rounds up for an odd configured interval: a tail of 250,000,000 ns is
+// shorter than half of 500,000,001 ns, so the one full interval leaves the CV
+// invalid.
+func TestSummarizeOddIntervalCutoff(t *testing.T) {
+	const interval = 500_000_001
+	r := Result_builder{
+		Config: RunConfig_builder{Name: "Q", Interval: interval}.Build(),
+		Events: []*Event{
+			Event_builder{Offset: 0, Throughput: ThroughputInterval_builder{Ops: 10, Duration: interval}.Build()}.Build(),
+			Event_builder{Offset: interval, Throughput: ThroughputInterval_builder{Ops: 5, Duration: 250_000_000}.Build()}.Build(),
+		},
+	}.Build()
+
+	if s := Summarize(r, 0); s.CVValid {
+		t.Errorf("CVValid = true (CV %v), want false with one interval of at least half the configured interval", s.CV)
+	}
+}
+
 // TestSummarizeHDRHistogram verifies that an HDR Result's whole-run histogram
 // passes through Summarize untrimmed (the histogram has no time dimension),
 // and that an exact Result carries no histogram.

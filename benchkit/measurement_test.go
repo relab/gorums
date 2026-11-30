@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -82,5 +83,56 @@ func TestMeasurementFinishRejectsServerMeasuredMetric(t *testing.T) {
 	}
 	if got, want := metricNames(r), []string{"echo"}; !slices.Equal(got, want) {
 		t.Errorf("metric names = %v, want %v", got, want)
+	}
+}
+
+// TestMeasurementInterval verifies that Finish and Attach record the ticker
+// interval in the result, so that Summarize leaves the final stub interval out
+// of the CV of a result that has not passed through the harness. Each run has
+// two full intervals with one op each and a final op 1 ms later.
+func TestMeasurementInterval(t *testing.T) {
+	tests := []struct {
+		name   string
+		record func(m *Measurement)
+		result func(m *Measurement) (*Result, error)
+	}{
+		{
+			name:   "Finish",
+			record: func(m *Measurement) { m.Stats.AddLatency(time.Millisecond) },
+			result: func(m *Measurement) (*Result, error) { return m.Finish() },
+		},
+		{
+			name:   "Attach",
+			record: func(m *Measurement) { m.Stats.AddOp() },
+			result: func(m *Measurement) (*Result, error) {
+				r := Result_builder{}.Build()
+				return r, m.Attach(r)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := StartMeasurement(Options{Interval: time.Second})
+				// Record in the middle of each interval, away from the ticks.
+				time.Sleep(time.Second / 2)
+				tt.record(m)
+				time.Sleep(time.Second)
+				tt.record(m)
+				time.Sleep(time.Second/2 + time.Millisecond)
+				tt.record(m)
+				r, err := tt.result(m)
+				if err != nil {
+					t.Fatalf("result: %v", err)
+				}
+				if got, want := r.GetConfig().GetInterval(), time.Second.Nanoseconds(); got != want {
+					t.Errorf("Interval = %d, want %d", got, want)
+				}
+				s := Summarize(r, 0)
+				if !s.CVValid || s.CV != 0 {
+					t.Errorf("CV = %v (valid %v), want 0 (valid)", s.CV, s.CVValid)
+				}
+			})
+		})
 	}
 }
