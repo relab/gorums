@@ -1186,3 +1186,54 @@ func TestPeerRunLocalCancelsRunningBenchmarks(t *testing.T) {
 		t.Errorf("RunLocal error = %v, want the other peers to return %v", err, context.Canceled)
 	}
 }
+
+// TestPeerRequestTimingAcrossBarriers counts replies at every node even when
+// one of the serving peers leaves each opening barrier late.
+func TestPeerRequestTimingAcrossBarriers(t *testing.T) {
+	const n = 3
+	w := Workload{Setup: func(p *Peer) ([]Bench, error) {
+		p.Server().RegisterHandler(mock.TestMethod, gorumstest.EchoHandler("timing"))
+		var benches []Bench
+		for i, name := range []string{"A", "B"} {
+			benches = append(benches, Bench{Name: name, Run: func(ctx context.Context, _ Options) (*Result, error) {
+				if p.Server().NodeID() == 1 {
+					for range i + 1 {
+						if _, err := mockcall.QuorumCall(ctx, p.Server().PeerConfig(), "timing").All(); err != nil {
+							return nil, err
+						}
+					}
+				}
+				return &Result{}, nil
+			}})
+		}
+		return benches, nil
+	}}
+	local := append(localOpts(t, nil), gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
+		if id == 2 {
+			return delayDoneReplies(n, 20*time.Millisecond)
+		}
+		return nil
+	}))
+	for _, mode := range []StatsMode{StatsMode_EXACT, StatsMode_HDR} {
+		opts := pingOpts
+		opts.RequestTiming, opts.StatsMode = true, mode
+		results, err := RunLocal(gorumstest.Context(t, 10*time.Second), n, regexp.MustCompile("."), w, opts, local...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for node, rs := range results {
+			for i, r := range rs {
+				if len(r.GetMetrics()) != 3 {
+					t.Fatalf("node %d, %s: got %d series", node+1, r.GetConfig().GetName(), len(r.GetMetrics()))
+				}
+				for _, m := range r.GetMetrics() {
+					d := m.GetDistribution()
+					count := uint64(len(d.GetSamples())) + totalCount(d.GetHistogram())
+					if count != uint64(i+1) {
+						t.Errorf("node %d %s %s: %d samples, want %d", node+1, r.GetConfig().GetName(), m.GetName(), count, i+1)
+					}
+				}
+			}
+		}
+	}
+}

@@ -75,6 +75,9 @@ type Options struct {
 	// Zero keeps the Gorums default for that queue.
 	SendQueue uint
 	RecvQueue uint
+
+	// RequestTiming records server request timing on benchmark peers.
+	RequestTiming bool
 }
 
 // rampEnabled reports whether rate ramping is active: both ramp options

@@ -41,14 +41,11 @@ func (srv *workloadServer) Multicast(ctx gorums.ServerContext, msg *TimedMsg) {
 	}
 }
 
-// attachBenchServer registers benchkit's Control server and the gorums workload
-// server on srv, sharing one Control instance, and returns the Control handle.
-func attachBenchServer(srv *gorums.Server) *benchkit.Control {
-	ctrl := benchkit.NewControl()
-	w := &workloadServer{ctrl: ctrl}
+// RegisterServices installs the benchmark workload and its measurement control
+// plane on srv. Both services record into ctrl.
+func RegisterServices(srv *gorums.Server, ctrl *benchkit.Control) {
 	benchkit.RegisterControlServer(srv, ctrl)
-	RegisterBenchmarkServer(srv, w)
-	return ctrl
+	RegisterBenchmarkServer(srv, &workloadServer{ctrl: ctrl})
 }
 
 // Server is a unified server registering both benchkit's Control plane and the
@@ -60,6 +57,6 @@ type Server struct {
 // NewServer returns a new benchmark server.
 func NewServer(opts ...gorums.ServerOption) *Server {
 	srv := gorums.NewServer(opts...)
-	attachBenchServer(srv)
+	RegisterServices(srv, benchkit.NewControl())
 	return &Server{Server: srv}
 }

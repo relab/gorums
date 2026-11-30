@@ -23,16 +23,22 @@ import (
 // other peer, and the Control service of each peer answers the readiness and
 // barrier calls of the others.
 type Peer struct {
-	srv  *gorums.Server
-	ctrl *Control
+	srv    *gorums.Server
+	ctrl   *Control
+	timing *Stats // dedicated to reply timing, independent of control RPC resets
 }
 
 // NewPeer returns a Peer for srv, which must have peers ([gorums.WithPeers])
 // and must not serve yet. NewPeer registers a new [Control] on srv.
 func NewPeer(srv *gorums.Server) *Peer {
-	ctrl := NewControl()
-	RegisterControlServer(srv, ctrl)
-	return &Peer{srv: srv, ctrl: ctrl}
+	p := new(Peer)
+	p.register(srv)
+	return p
+}
+
+func (p *Peer) register(srv *gorums.Server) {
+	p.srv, p.ctrl = srv, NewControl()
+	RegisterControlServer(srv, p.ctrl)
 }
 
 // ListenPeer returns the Peer for node self of a distributed run over the
@@ -56,11 +62,14 @@ func ListenPeer(self string, remotes []string, opts Options, dialOpts ...gorums.
 	if err != nil {
 		return nil, fmt.Errorf("invalid self address %q: %w", self, err)
 	}
+	p := &Peer{}
 	srv := gorums.NewServer(append([]gorums.ServerOption{
+		p.timingOption(opts),
 		gorums.WithAddr(net.JoinHostPort("", port)),
 		gorums.WithPeers(uint32(idx+1), gorums.NodeList(sorted), dialOpts...),
 	}, opts.ServerOptions()...)...)
-	return NewPeer(srv), nil
+	p.register(srv)
+	return p, nil
 }
 
 // Server returns the gorums server of p.
@@ -263,8 +272,21 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 	if len(selected) == 0 {
 		return nil, fmt.Errorf("%s: no benchmarks match %q", p, sel)
 	}
-	if w.Quiesced != nil {
-		p.ctrl.quiesced = func(next string) { w.Quiesced(p, next) }
+	var snapshots [][]*Metric
+	var advance func(uint32)
+	if p.timing != nil {
+		snapshots = make([][]*Metric, len(selected))
+		advance = p.timing.barrierTiming(opts.StatsMode, snapshots)
+	}
+	if w.Quiesced != nil || advance != nil {
+		p.ctrl.quiesced = func(barrier uint32, next string) {
+			if advance != nil {
+				advance(barrier)
+			}
+			if w.Quiesced != nil {
+				w.Quiesced(p, next)
+			}
+		}
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- p.srv.ListenAndServe() }()
@@ -292,12 +314,20 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 		}
 		results = append(results, result...)
 	}
-	slices.SortStableFunc(results, func(a, b *Result) int {
-		return strings.Compare(a.GetConfig().GetName(), b.GetConfig().GetName())
-	})
 	if err := p.awaitPeers(ctx, uint32(len(selected)), "", hops); err != nil {
 		return nil, err
 	}
+	if advance != nil {
+		advance(uint32(len(selected)))
+		for i, r := range results {
+			if err := r.addTimingMetrics(snapshots[i]); err != nil {
+				return nil, err
+			}
+		}
+	}
+	slices.SortStableFunc(results, func(a, b *Result) int {
+		return strings.Compare(a.GetConfig().GetName(), b.GetConfig().GetName())
+	})
 
 	if w.Final != nil {
 		if err := w.Final(p, results); err != nil {
@@ -329,6 +359,40 @@ func (p *Peer) awaitPeers(ctx context.Context, barrier uint32, next string, rela
 	}
 }
 
+// NewLocalPeers creates n peers and registers a [Control] on each server.
+// The caller registers its workload before serving and calls stop for cleanup.
+func NewLocalPeers(n int, opts Options, localOpts ...gorums.LocalServerOption) ([]*Peer, func(), error) {
+	if n < 1 {
+		return nil, nil, fmt.Errorf("benchkit: need at least one peer, got %d", n)
+	}
+	peers := make([]*Peer, n)
+	for i := range peers {
+		peers[i] = new(Peer)
+	}
+	options := []gorums.LocalServerOption{gorums.WithLocalOptions(opts.ServerOptions()...)}
+	if opts.RequestTiming {
+		options = append(options, gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
+			return peers[id-1].timingOption(opts)
+		}))
+	}
+	servers, stop, err := gorums.NewLocalServers(n, append(options, localOpts...)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, srv := range servers {
+		peers[i].register(srv)
+	}
+	return peers, stop, nil
+}
+
+func (p *Peer) timingOption(opts Options) gorums.ServerOption {
+	if !opts.RequestTiming {
+		return nil
+	}
+	p.timing = new(Stats)
+	return gorums.WithRequestTiming(p.timing.RequestTiming())
+}
+
 // RunLocal runs n peers in this process, each with [Peer.Run], and returns
 // the results of each peer, indexed by node ID - 1. The servers come from
 // [gorums.NewLocalServers], with the server options of opts and then localOpts.
@@ -338,8 +402,7 @@ func RunLocal(ctx context.Context, n int, sel *regexp.Regexp, w Workload, opts O
 	if n < 2 {
 		return nil, fmt.Errorf("RunLocal needs at least 2 peers, got %d", n)
 	}
-	servers, stop, err := gorums.NewLocalServers(n,
-		append([]gorums.LocalServerOption{gorums.WithLocalOptions(opts.ServerOptions()...)}, localOpts...)...)
+	peers, stop, err := NewLocalPeers(n, opts, localOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -350,8 +413,7 @@ func RunLocal(ctx context.Context, n int, sel *regexp.Regexp, w Workload, opts O
 	results := make([][]*Result, n)
 	errs := make([]error, n)
 	var wg sync.WaitGroup
-	for i, srv := range servers {
-		p := NewPeer(srv)
+	for i, p := range peers {
 		wg.Go(func() {
 			results[i], errs[i] = p.Run(ctx, sel, w, opts)
 			if errs[i] != nil {

@@ -21,6 +21,7 @@ const ExitSkip = 77
 // it complies with the contract automatically; sweep launches it without knowing
 // what the workload does.
 type StandardFlags struct {
+	RequestTiming  bool           // -request-timing: record server request timing
 	Benchmarks     *regexp.Regexp // -benchmarks: regexp selecting benchmarks to run
 	Self           string         // -self: this node's listen address; non-empty triggers distributed mode
 	Remotes        []string       // -remotes: comma-separated peer addresses
@@ -62,6 +63,7 @@ func RegisterFlags(fs *flag.FlagSet) *StandardFlags {
 	fs.DurationVar(&f.Duration, "time", 1*time.Second, "The duration of each benchmark.")
 	fs.StringVar(&f.Output, "output", "", "Write results to this `file`.")
 	fs.StringVar(&f.Self, "self", "", "This node's listen `address`; triggers distributed mode.")
+	fs.BoolVar(&f.RequestTiming, "request-timing", false, "Record server receive-queue, work and send-queue durations for workload replies.")
 	fs.BoolVar(&f.Verbose, "verbose", false, "Log connection progress in distributed mode.")
 	fs.DurationVar(&f.Interval, "interval", 500*time.Millisecond, "Ticker interval for per-interval metrics; 0 = disabled.")
 	fs.IntVar(&f.RateStep, "rate-step", 0, "Rate increment per ramp step (ops/s); 0 = disabled (no ramp).")
@@ -91,15 +93,16 @@ func RegisterFlags(fs *flag.FlagSet) *StandardFlags {
 // to set from the run topology.
 func (f *StandardFlags) Options() Options {
 	return Options{
-		Workers:     f.Workers,
-		Payload:     f.Payload,
-		Rate:        f.Rate,
-		Duration:    f.Duration,
-		StatsMode:   f.StatsMode,
-		Interval:    f.Interval,
-		RateStep:    f.RateStep,
-		RateStepMax: f.RateStepMax,
-		StreamMode:  f.StreamMode,
-		CallTimeout: f.CallTimeout,
+		RequestTiming: f.RequestTiming,
+		Workers:       f.Workers,
+		Payload:       f.Payload,
+		Rate:          f.Rate,
+		Duration:      f.Duration,
+		StatsMode:     f.StatsMode,
+		Interval:      f.Interval,
+		RateStep:      f.RateStep,
+		RateStepMax:   f.RateStepMax,
+		StreamMode:    f.StreamMode,
+		CallTimeout:   f.CallTimeout,
 	}
 }
