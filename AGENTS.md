@@ -106,6 +106,8 @@ A `synctest` test that waits on fake time calls `gorumstest.SkipIntegration(t)`,
 - When a branch grows large and holds changes that stand on their own, such as new test infrastructure or helper options that the feature uses, split them into stacked PRs (`gh stack`), with the independent changes at the bottom.
   Keep such changes in their own commits from the start, so the split is a reorder, not a rewrite.
 - Check `git status` before staging; never `git add -A` blindly.
+- Before each commit that changes Go or `.proto` files, run `just lint` and fix every buf and golangci-lint error.
+  CI runs the same golangci-lint version and arguments, and the pre-push hook (installed by `just hooks`) runs `just lint` again.
 - Subject format: `package-name: descriptive subject`, at most 75 characters, no Markdown.
   Example: `gorums: add quorum call timeout option`.
 - Never add a `Co-Authored-By` trailer naming an AI agent.

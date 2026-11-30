@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs the linters that CI runs, so that a push with lint errors stops here.
+# Install with `just hooks`; skip once with `git push --no-verify`.
+if ! command -v just >/dev/null 2>&1; then
+	echo "pre-push: just is not installed; see doc/dev-guide.md" >&2
+	exit 1
+fi
+just lint
