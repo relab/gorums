@@ -219,6 +219,20 @@ type Workload struct {
 	// Setup registers the services of the workload on the server of the peer
 	// and returns its benchmarks. Setup runs before the server serves.
 	Setup func(*Peer) ([]Bench, error)
+	// RelayHops, if set, returns the relay hops of every barrier of the run
+	// (see [Peer.Barrier]). The value is the longest chain of relays that a
+	// call of the workload starts. Every peer returns the same value. Nil
+	// means 0, for a workload without relays.
+	RelayHops func(p *Peer) int
+	// Quiesced, if set, runs on the server of p when a barrier of [Peer.Run]
+	// completes there. next is the name of the benchmark after the barrier,
+	// or "" before Final. At that point p has handled the requests and relays
+	// of the earlier benchmarks that [Peer.Barrier] covers, and no peer has
+	// started benchmark next. A workload takes its per-benchmark snapshots of
+	// server state here. A snapshot includes the state that handlers change
+	// before they call [gorums.ServerContext.Release]. The barrier waits for
+	// Quiesced. Quiesced runs only for a barrier that completes.
+	Quiesced func(p *Peer, next string)
 	// Final, if set, runs after the final barrier of the run (see
 	// [Peer.Barrier]), or after the exit grace ends that barrier. It observes
 	// the state that the requests of the peers changed before Release.
@@ -227,18 +241,30 @@ type Workload struct {
 }
 
 // Run runs the lifecycle of p for one benchmark run. It returns the results
-// of the benchmarks of w that match sel. Run calls w.Setup, serves, waits
-// until the mesh of the run is complete (see [Peer.AwaitReady]), and runs the
-// benchmarks with [Run]. Then it runs a final barrier before w.Final (see
-// [Peer.Barrier]). The barrier ends at the latest after [ExitGrace] of the
-// peer count. When the exit grace ends the barrier, Run logs the error and
-// calls w.Final. Run returns at every other error, without w.Final. It stops
-// the server on every return (see [Peer.Stop]).
+// of the benchmarks of w that match sel, sorted by name. Run calls w.Setup,
+// serves, and waits until the mesh of the run is complete (see
+// [Peer.AwaitReady]). Then it runs a barrier before each benchmark, and a
+// final barrier before w.Final (see [Peer.Barrier]). Each barrier ends at the
+// latest after [ExitGrace] of the peer count. When the exit grace ends the
+// final barrier, Run logs the error and calls w.Final. Run returns at every
+// other error, without w.Final. It stops the server on every return (see
+// [Peer.Stop]).
 func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Options) ([]*Result, error) {
 	defer p.Stop()
 	benches, err := w.Setup(p)
 	if err != nil {
 		return nil, fmt.Errorf("%s: setup: %w", p, err)
+	}
+	hops := 0
+	if w.RelayHops != nil {
+		hops = w.RelayHops(p)
+	}
+	selected := slices.DeleteFunc(slices.Clone(benches), func(b Bench) bool { return !sel.MatchString(b.Name) })
+	if len(selected) == 0 {
+		return nil, fmt.Errorf("%s: no benchmarks match %q", p, sel)
+	}
+	if w.Quiesced != nil {
+		p.ctrl.quiesced = func(next string) { w.Quiesced(p, next) }
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- p.srv.ListenAndServe() }()
@@ -255,11 +281,21 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 		}
 	}
 
-	results, err := Run(ctx, sel, benches, opts)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", p, err)
+	var results []*Result
+	for i, b := range selected {
+		if err := p.awaitPeers(ctx, uint32(i), b.Name, hops); err != nil {
+			return nil, err
+		}
+		result, err := Run(ctx, sel, []Bench{b}, opts)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		results = append(results, result...)
 	}
-	if err := p.awaitPeers(ctx, 0, "", 0); err != nil {
+	slices.SortStableFunc(results, func(a, b *Result) int {
+		return strings.Compare(a.GetConfig().GetName(), b.GetConfig().GetName())
+	})
+	if err := p.awaitPeers(ctx, uint32(len(selected)), "", hops); err != nil {
 		return nil, err
 	}
 

@@ -690,6 +690,249 @@ func TestPeerRunLocal(t *testing.T) {
 	}
 }
 
+// relayWorkload returns a [Workload] of n peers with two benchmarks, A and B,
+// over a relay chain (see registerRelay). In each benchmark, node 1 sends
+// sends requests to node 2, and the other nodes return at once. Node n records
+// its counter in each Quiesced call, and its final hook sets the TotalOps of
+// each result to the requests that node n counted during that benchmark.
+// RelayHops returns n-2, the relays of the chain.
+func relayWorkload(n, sends int) Workload {
+	var received atomic.Int64
+	last := gorums.ID(n)
+	w := countingWorkload(last, &received, func(p *Peer, ctx context.Context) error {
+		node2 := p.Server().PeerConfig().Node(2)
+		for range sends {
+			if err := mockcall.Unicast(ctx, node2, "ping").Async().Wait(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	setup := w.Setup
+	w.Setup = func(p *Peer) ([]Bench, error) {
+		registerRelay(p.Server(), last, 200*time.Microsecond, &received)
+		return setup(p)
+	}
+	w.RelayHops = func(*Peer) int { return n - 2 }
+	return w
+}
+
+// countingWorkload returns a [Workload] with two benchmarks, A and B. In each
+// benchmark, node 1 runs send and the other nodes return at once. The handlers
+// that the caller registers count the requests of node last in received. Node
+// last records received in each Quiesced call, and its final hook sets the
+// TotalOps of each result to the requests that it counted between the
+// Quiesced call before that benchmark and the next one.
+func countingWorkload(last gorums.ID, received *atomic.Int64, send func(*Peer, context.Context) error) Workload {
+	var (
+		mu    sync.Mutex
+		marks []int64 // received at each Quiesced call of node last, in barrier order
+	)
+	return Workload{
+		Setup: func(p *Peer) ([]Bench, error) {
+			bench := func(name string) Bench {
+				run := func(ctx context.Context, _ Options) (*Result, error) {
+					if p.Server().NodeID() == 1 {
+						if err := send(p, ctx); err != nil {
+							return nil, err
+						}
+					}
+					return &Result{}, nil
+				}
+				return Bench{Name: name, Run: run}
+			}
+			return []Bench{bench("A"), bench("B")}, nil
+		},
+		Quiesced: func(p *Peer, _ string) {
+			if p.Server().NodeID() != last {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			marks = append(marks, received.Load())
+		},
+		Final: func(p *Peer, results []*Result) error {
+			if p.Server().NodeID() != last {
+				return nil
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(marks) != len(results)+1 {
+				return fmt.Errorf("node %d: %d Quiesced calls, want %d", last, len(marks), len(results)+1)
+			}
+			for i, r := range results {
+				r.SetTotalOps(uint64(marks[i+1] - marks[i]))
+			}
+			return nil
+		},
+	}
+}
+
+// TestPeerRunLocalRelayCounters verifies that [Peer.Run] runs a barrier before
+// each benchmark and before the final hook: the last node of a relay chain
+// counts every relay of each benchmark under that benchmark, and the results
+// stay sorted by name.
+func TestPeerRunLocalRelayCounters(t *testing.T) {
+	const n, sends = 4, 100
+	results, err := RunLocal(gorumstest.Context(t, 30*time.Second), n, regexp.MustCompile(".*"),
+		relayWorkload(n, sends), pingOpts, localOpts(t, nil)...)
+	if err != nil {
+		t.Fatalf("RunLocal: %v", err)
+	}
+	for i, want := range []string{"A", "B"} {
+		if got := results[0][i].GetConfig().GetName(); got != want {
+			t.Errorf("node 1: results[%d] name = %q, want %q", i, got, want)
+		}
+	}
+	for _, r := range results[n-1] {
+		if got := r.GetTotalOps(); got != sends {
+			t.Errorf("node %d, benchmark %s: counted %d relays, want %d", n, r.GetConfig().GetName(), got, sends)
+		}
+	}
+}
+
+// delayDoneReplies returns a server option that delays the replies of the
+// server's Done handler to the node with ID to by delay.
+func delayDoneReplies(to gorums.ID, delay time.Duration) gorums.ServerOption {
+	return gorums.WithServerInterceptors(func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+		if _, ok := in.Proto.(*DoneRequest); !ok || ctx.SenderID() != to {
+			return next(ctx, in, send)
+		}
+		return next(ctx, in, func(resp proto.Message) {
+			time.Sleep(delay)
+			send(resp)
+		})
+	})
+}
+
+// TestPeerRunLocalQuiescedSplitsBenchmarks verifies that the Quiesced hook of
+// [Peer.Run] splits the requests of a node between benchmarks exactly, even
+// when that node leaves each barrier last. Node 1 sends sends requests straight
+// to node 3 in each benchmark, and node 2 delays its barrier replies to node 3,
+// so node 1 starts each benchmark well before node 3's barrier returns. It
+// also verifies the names that each peer's Quiesced calls receive.
+func TestPeerRunLocalQuiescedSplitsBenchmarks(t *testing.T) {
+	const n, sends = 3, 100
+	var received atomic.Int64
+	w := countingWorkload(n, &received, func(p *Peer, ctx context.Context) error {
+		node3 := p.Server().PeerConfig().Node(n)
+		for range sends {
+			if err := mockcall.Unicast(ctx, node3, "ping").Async().Wait(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	setup, quiesced := w.Setup, w.Quiesced
+	w.Setup = func(p *Peer) ([]Bench, error) {
+		p.Server().RegisterHandler(mock.TestMethod, func(gorums.ServerContext, *gorums.Message, func(proto.Message)) error {
+			if p.Server().NodeID() == n {
+				received.Add(1)
+			}
+			return nil
+		})
+		return setup(p)
+	}
+	var mu sync.Mutex
+	names := make(map[gorums.ID][]string)
+	w.Quiesced = func(p *Peer, next string) {
+		mu.Lock()
+		names[p.Server().NodeID()] = append(names[p.Server().NodeID()], next)
+		mu.Unlock()
+		quiesced(p, next)
+	}
+	opts := append(localOpts(t, nil), gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
+		if id == 2 {
+			return delayDoneReplies(n, 50*time.Millisecond)
+		}
+		return nil
+	}))
+	results, err := RunLocal(gorumstest.Context(t, 30*time.Second), n, regexp.MustCompile(".*"), w, pingOpts, opts...)
+	if err != nil {
+		t.Fatalf("RunLocal: %v", err)
+	}
+	for _, r := range results[n-1] {
+		if got := r.GetTotalOps(); got != sends {
+			t.Errorf("node %d, benchmark %s: counted %d requests, want %d", n, r.GetConfig().GetName(), got, sends)
+		}
+	}
+	for id := gorums.ID(1); id <= n; id++ {
+		if got, want := names[id], []string{"A", "B", ""}; !slices.Equal(got, want) {
+			t.Errorf("node %d: Quiesced names = %q, want %q", id, got, want)
+		}
+	}
+}
+
+// TestPeerRunLocalRejectsBenchmarkOrder verifies that [Peer.Run] returns an
+// error when the peers select the same benchmarks in different orders.
+func TestPeerRunLocalRejectsBenchmarkOrder(t *testing.T) {
+	empty := func(context.Context, Options) (*Result, error) { return &Result{}, nil }
+	w := Workload{Setup: func(p *Peer) ([]Bench, error) {
+		benches := []Bench{{Name: "A", Run: empty}, {Name: "B", Run: empty}}
+		if p.Server().NodeID() == 2 {
+			slices.Reverse(benches)
+		}
+		return benches, nil
+	}}
+	_, err := RunLocal(gorumstest.Context(t, 30*time.Second), 2, regexp.MustCompile(".*"), w, pingOpts, localOpts(t, nil)...)
+	if err == nil || !strings.Contains(err.Error(), "starts") {
+		t.Errorf("RunLocal error = %v, want the next mismatch", err)
+	}
+}
+
+// TestPeerRunLocalFailsOnMissedBoundary verifies that [Peer.Run] returns an
+// error when the barrier before a benchmark ends at the exit grace: node 2
+// stays in benchmark A longer than the exit grace.
+func TestPeerRunLocalFailsOnMissedBoundary(t *testing.T) {
+	const n = 2
+	run := func(p *Peer) func(context.Context, Options) (*Result, error) {
+		return func(ctx context.Context, _ Options) (*Result, error) {
+			if p.Server().NodeID() == 2 {
+				select {
+				case <-time.After(ExitGrace(n) + time.Second):
+				case <-ctx.Done():
+				}
+			}
+			return &Result{}, nil
+		}
+	}
+	w := Workload{Setup: func(p *Peer) ([]Bench, error) {
+		return []Bench{{Name: "A", Run: run(p)}, {Name: "B", Run: run(p)}}, nil
+	}}
+	_, err := RunLocal(gorumstest.Context(t, 30*time.Second), n, regexp.MustCompile(".*"), w, pingOpts, localOpts(t, nil)...)
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		t.Fatalf("RunLocal error = %v, want the joined errors of the peers", err)
+	}
+	var node1 error
+	for _, peerErr := range joined.Unwrap() {
+		if strings.HasPrefix(peerErr.Error(), "node 1 ") {
+			node1 = peerErr
+		}
+	}
+	if want := "barrier 1 round 0"; node1 == nil || !strings.Contains(node1.Error(), want) {
+		t.Errorf("node 1 error = %v, want its barrier before benchmark B (%q)", node1, want)
+	}
+	if !errors.Is(node1, context.DeadlineExceeded) {
+		t.Errorf("node 1 error = %v, want it to wrap %v", node1, context.DeadlineExceeded)
+	}
+}
+
+// TestPeerRunLocalRejectsRelayHops verifies that [Peer.Run] returns an error
+// at once for a RelayHops value that [Peer.Barrier] rejects.
+func TestPeerRunLocalRejectsRelayHops(t *testing.T) {
+	w := pingWorkload(1)
+	w.RelayHops = func(*Peer) int { return -1 }
+	start := time.Now()
+	_, err := RunLocal(gorumstest.Context(t, 30*time.Second), 2, regexp.MustCompile("Ping"), w, pingOpts, localOpts(t, nil)...)
+	if want := "relayHops"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("RunLocal error = %v, want an error that contains %q", err, want)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("RunLocal took %v, want the error at once", elapsed)
+	}
+}
+
 // namedMetricsWorkload returns a [Workload] with two benchmarks that record
 // named metrics. On every node, Local records sends samples of a client-side
 // series and a counter. On node 1, Server runs [ServerMeasured] against every

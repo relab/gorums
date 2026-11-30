@@ -25,6 +25,10 @@ type Control struct {
 	mu       sync.Mutex               // guards barriers and ended
 	barriers map[uint32]*barrierState // the state of each barrier that has not ended
 	ended    uint32                   // every barrier below ended has ended
+
+	// quiesced, if set, runs when the last round of a barrier completes on
+	// this server. Peer.Run sets it before the server serves.
+	quiesced func(next string)
 }
 
 // NewControl creates a Control server backed by a fresh Stats instance.
@@ -103,10 +107,20 @@ func (c *Control) join(req *DoneRequest, sender gorums.ID, peers int) (*barrierS
 }
 
 // complete marks round of barrier as complete. The caller is the Done call
-// that completed the round. For the last round, complete also ends every
-// earlier barrier. It returns at once for a failed barrier.
+// that completed the round. For the last round, complete first runs the
+// quiesced hook, and then ends every earlier barrier. It returns at once for a
+// failed barrier.
 func (c *Control) complete(barrier uint32, s *barrierState, round uint32) {
 	last := int(round) == len(s.done)-1
+	c.mu.Lock()
+	failed := s.err != nil
+	c.mu.Unlock()
+	if failed {
+		return
+	}
+	if last && c.quiesced != nil {
+		c.quiesced(s.next)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if s.err != nil {
@@ -233,7 +247,9 @@ func (c *Control) Stop(_ gorums.ServerContext, _ *StopRequest) (*Result, error) 
 	return r, nil
 }
 
-// Done records the call of the sender before it releases the stream.
+// Done records the call of the sender before it releases the stream. When the
+// last round of a barrier completes, the quiesced hook runs before any reply
+// of that round.
 //
 // Done returns an error at once when the server has no peers, when the sender
 // is outside the peer configuration, when the round is at or above the round
