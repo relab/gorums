@@ -554,7 +554,7 @@ func namedMetricsWorkload(sends int) Workload {
 				if p.Server().NodeID() != 1 {
 					return &Result{}, nil
 				}
-				setup := func(ctx context.Context, cfg Config, _ Options) func() error {
+				setup := func(ctx context.Context, cfg Config, _ Options, _ *Stats) func() error {
 					return func() error { return mockcall.Multicast(ctx, cfg, "ping").Async().Wait() }
 				}
 				return ServerMeasured(p.Server().PeerConfig(), setup)(ctx, opts)

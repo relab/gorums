@@ -140,7 +140,69 @@ func TestRunPhaseRunOverStopsWorker(t *testing.T) {
 
 // setupOp returns a [SetupFunc] whose every worker runs op.
 func setupOp(op func() error) SetupFunc {
-	return func(context.Context, Config, Options) func() error { return op }
+	return func(context.Context, Config, Options, *Stats) func() error { return op }
+}
+
+// TestMeasureLatencyNamedSeries verifies that the operations of every
+// configuration record into the Stats of one window, so a named series that
+// they share holds the samples of all of them in the Result.
+func TestMeasureLatencyNamedSeries(t *testing.T) {
+	var recorded atomic.Int64
+	setup := func(_ context.Context, _ Config, _ Options, stats *Stats) func() error {
+		admit := stats.Series("admit_first")
+		return func() error {
+			admit.Add(time.Microsecond)
+			recorded.Add(1)
+			return nil
+		}
+	}
+	unreachable := gorumstest.UnreachableConfig(t)
+	configs := slices.Values([]Config{unreachable, unreachable})
+	opts := Options{Workers: 1, Duration: 20 * time.Millisecond}
+	result, err := MeasureLatency(t.Context(), opts, configs, setup)
+	if err != nil {
+		t.Fatalf("MeasureLatency: %v", err)
+	}
+	metric := metricByName(result, "admit_first")
+	if metric == nil {
+		t.Fatalf("Result metrics = %v, want admit_first", result.GetMetrics())
+	}
+	if got, want := len(metric.GetDistribution().GetSamples()), int(recorded.Load()); got != want || got == 0 {
+		t.Errorf("admit_first samples = %d, want %d > 0", got, want)
+	}
+	if got := metric.GetMeasurementMode(); got != MeasurementMode_CLIENT_MEASURED {
+		t.Errorf("admit_first mode = %v, want %v", got, MeasurementMode_CLIENT_MEASURED)
+	}
+}
+
+// TestClientMeasuredNamedMetrics verifies that the operation of a
+// client-measured run records a named series and a counter into the Stats of
+// the window, and that both appear in the Result next to the primary latency.
+func TestClientMeasuredNamedMetrics(t *testing.T) {
+	setup := func(_ context.Context, _ Config, _ Options, stats *Stats) func() error {
+		admit := stats.Series("admit_quorum")
+		bytes := stats.Counter("uploaded", "B")
+		return func() error {
+			admit.Add(time.Microsecond)
+			bytes.Add(10)
+			return nil
+		}
+	}
+	run := ClientMeasured(gorumstest.UnreachableConfig(t), setup)
+	result, err := run(t.Context(), Options{Workers: 1, Duration: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	ops := result.GetTotalOps()
+	if ops == 0 {
+		t.Fatal("TotalOps = 0, want > 0")
+	}
+	if got := len(metricByName(result, "admit_quorum").GetDistribution().GetSamples()); uint64(got) != ops {
+		t.Errorf("admit_quorum samples = %d, want TotalOps = %d", got, ops)
+	}
+	if got := metricByName(result, "uploaded").GetCounter().GetSum(); got != 10*ops {
+		t.Errorf("uploaded = %d, want %d", got, 10*ops)
+	}
 }
 
 // TestMeasureLatencyRunOverNotRecorded verifies that ErrRunOver stops its
