@@ -49,22 +49,21 @@ func (c *LocalChannel) Enqueue(req NodeRequest) error {
 	}
 	ctx := req.Msg.appendToIncomingContext(req.Ctx)
 	receivedAt := time.Now()
-	send := func(msg *Message) {
-		err := msg.errorStatus()
-		if err != nil && (!req.wantServerResponse() || req.Ctx.Err() != nil) {
-			// No caller observes the error: the request is one-way, or its
-			// caller is done.
-			c.unmatchedErrors.record(c.id, msg, err)
+	run := func(release func()) {
+		if h, ok := c.handler.(TimedHandler); ok {
+			start, method := time.Now(), req.Msg.GetMethod()
+			h.HandleRequest(ctx, c.id, req.Msg, receivedAt, release, func(reply *Message) {
+				timing := h.replyTiming(c.id, method, receivedAt, start)
+				if c.deliver(req, reply, receivedAt) {
+					timing.observe(timing.sample)
+				}
+			})
+			return
 		}
-		if req.wantServerResponse() {
-			resp := response{NodeID: c.id, Value: msg, Err: err, Latency: time.Since(receivedAt)}
-			if err == nil {
-				c.latency.observe(req.Msg.GetMethod(), resp.Latency)
-			}
-			req.deliver(resp)
-		}
+		c.handler.HandleRequest(ctx, c.id, req.Msg, receivedAt, release, func(reply *Message) {
+			c.deliver(req, reply, receivedAt)
+		})
 	}
-	run := func(release func()) { c.handler.HandleRequest(ctx, c.id, req.Msg, receivedAt, release, send) }
 	if !c.requests.tryPush(run) {
 		return ErrSendQueueFull
 	}
@@ -73,6 +72,24 @@ func (c *LocalChannel) Enqueue(req NodeRequest) error {
 		req.deliver(response{NodeID: c.id})
 	}
 	return nil
+}
+
+// deliver reports whether the caller received this local reply.
+func (c *LocalChannel) deliver(req NodeRequest, msg *Message, receivedAt time.Time) bool {
+	err := msg.errorStatus()
+	if err != nil && (!req.wantServerResponse() || req.Ctx.Err() != nil) {
+		// No caller observes the error: the request is one-way, or its
+		// caller is done.
+		c.unmatchedErrors.record(c.id, msg, err)
+	}
+	if req.wantServerResponse() {
+		resp := response{NodeID: c.id, Value: msg, Err: err, Latency: time.Since(receivedAt)}
+		if err == nil {
+			c.latency.observe(req.Msg.GetMethod(), resp.Latency)
+		}
+		return req.deliver(resp)
+	}
+	return false
 }
 
 // StreamUp reports true: a local channel can always carry requests.

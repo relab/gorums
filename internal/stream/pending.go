@@ -10,6 +10,12 @@ import (
 // minSweepSize is the table size at which add first removes expired calls.
 const minSweepSize = 64
 
+// pendingCall carries the send time used to compute response latency.
+type pendingCall struct {
+	NodeRequest
+	sendTime time.Time
+}
+
 // pendingCalls holds the two-way calls sent on one stream that await
 // responses. Calls whose contexts have ended are removed when [pendingCalls.add]
 // finds that the table has doubled in size since its last sweep and holds at
@@ -17,7 +23,7 @@ const minSweepSize = 64
 // stays in the table until the next sweep or until the stream ends.
 type pendingCalls struct {
 	mu      sync.Mutex
-	calls   map[uint64]NodeRequest
+	calls   map[uint64]pendingCall
 	closed  bool
 	sweepAt int
 }
@@ -31,19 +37,18 @@ func (p *pendingCalls) add(msgID uint64, req NodeRequest) bool {
 		return false
 	}
 	if p.calls == nil {
-		p.calls = make(map[uint64]NodeRequest)
+		p.calls = make(map[uint64]pendingCall)
 	}
 	if len(p.calls) >= max(p.sweepAt, minSweepSize) {
 		p.sweepLocked()
 	}
-	req.sendTime = time.Now()
-	p.calls[msgID] = req
+	p.calls[msgID] = pendingCall{NodeRequest: req, sendTime: time.Now()}
 	return true
 }
 
 // take returns the call for msgID and reports whether there was one. A
 // non-streaming call is removed; a streaming call stays for later responses.
-func (p *pendingCalls) take(msgID uint64) (NodeRequest, bool) {
+func (p *pendingCalls) take(msgID uint64) (pendingCall, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	req, ok := p.calls[msgID]
@@ -54,7 +59,7 @@ func (p *pendingCalls) take(msgID uint64) (NodeRequest, bool) {
 }
 
 // drain removes and returns all calls and makes later adds fail.
-func (p *pendingCalls) drain() []NodeRequest {
+func (p *pendingCalls) drain() []pendingCall {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.closed = true
@@ -73,7 +78,7 @@ func (p *pendingCalls) len() int {
 // sweepLocked removes the calls whose context has ended and sets the size at
 // which the next sweep runs.
 func (p *pendingCalls) sweepLocked() {
-	maps.DeleteFunc(p.calls, func(_ uint64, req NodeRequest) bool {
+	maps.DeleteFunc(p.calls, func(_ uint64, req pendingCall) bool {
 		return req.Ctx.Err() != nil
 	})
 	p.sweepAt = 2 * len(p.calls)

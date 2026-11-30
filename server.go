@@ -40,12 +40,13 @@ type (
 // Server serves Gorums calls on registered handlers, and can call its peers
 // and connected clients.
 type Server struct {
-	srv          *stream.Server
-	grpcServer   *grpc.Server
-	handlers     map[string]Handler
-	interceptors []ServerInterceptor
-	logger       *log.Logger // logs programming errors in handlers; never nil
-	im           *conn.InboundManager
+	srv            *stream.Server
+	grpcServer     *grpc.Server
+	requestHandler stream.RequestHandler
+	handlers       map[string]Handler
+	interceptors   []ServerInterceptor
+	logger         *log.Logger // logs programming errors in handlers; never nil
+	im             *conn.InboundManager
 
 	mu         sync.Mutex   // guards lis
 	lis        net.Listener // active listener; set by Serve, ListenAndServe, or NewLocalServers
@@ -134,13 +135,17 @@ func newServer(opts ...ServerOption) (*Server, error) {
 		logger:       serverOpts.logger,
 		listenAddr:   serverOpts.listenAddr,
 	}
+	s.requestHandler = s
+	if serverOpts.requestTiming != nil {
+		s.requestHandler = stream.TimedHandler{RequestHandler: s, Observe: serverOpts.requestTiming}
+	}
 	im, err := conn.NewInboundManager(
 		serverOpts.myID,
 		serverOpts.peerNodes,
 		serverOpts.sendQueueSize,
 		serverOpts.recvQueueSize,
 		serverOpts.onConfigChange,
-		s,
+		s.requestHandler,
 		verify,
 	)
 	if err != nil {

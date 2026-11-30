@@ -143,7 +143,7 @@ func WithBackChannel(srv *Server) DialOption {
 //     another.
 func withServer(srv *Server) DialOption {
 	return func(o *conn.DialOptions) {
-		o.Handler = srv
+		o.Handler = srv.requestHandler
 		o.LocalNodeID = srv.NodeID()
 		o.InboundManager = srv.im
 		o.Metadata = metadata.Join(o.Metadata, conn.MetadataWithNodeID(srv.NodeID()))

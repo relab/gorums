@@ -119,7 +119,11 @@ func (e *endpoint) Enqueue(req NodeRequest) error {
 // reply queues a handler's reply to the peer. Without waitingReplies, it does
 // not wait for queue space, so receiving never waits on a reply.
 func (e *endpoint) reply(msg *Message) {
-	req := NodeRequest{Ctx: e.ctx, Msg: msg}
+	e.queueReply(msg, nil)
+}
+
+func (e *endpoint) queueReply(msg *Message, timing *replyTiming) {
+	req := NodeRequest{Ctx: e.ctx, Msg: msg, timing: timing}
 	var err error
 	if e.waitingReplies {
 		err = e.queue.push(req)

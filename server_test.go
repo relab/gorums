@@ -1918,3 +1918,33 @@ func TestServerLocalNodeLatency(t *testing.T) {
 		t.Errorf("Latency() = %v, want at least 0", got)
 	}
 }
+
+// TestServerRequestTiming checks the public observer on self-calls, including
+// a framework error and a one-way handler that sends no reply.
+func TestServerRequestTiming(t *testing.T) {
+	seen := make(chan gorums.RequestTiming, 3)
+	servers := gorumstest.LocalServers(t, 1, gorums.WithRequestTiming(func(v gorums.RequestTiming) { seen <- v }))
+	srv := servers[0]
+	srv.RegisterHandler(mock.TestMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
+		msg := gorums.AsProto[*pb.StringValue](in)
+		if msg.GetValue() != "oneway" {
+			send(msg)
+		}
+		return nil
+	})
+	ctx := gorumstest.Context(t, 5*time.Second)
+	node := srv.PeerConfig().Nodes()[0]
+	if err := mockcall.Unicast(ctx, node, "oneway").Send(); err != nil {
+		t.Fatal(err)
+	}
+	mockcall.MustRemoteCall(t, ctx, node, "unary")
+	if _, err := mockcall.EchoRemoteCall(ctx, node, "missing"); status.Code(err) != codes.Unimplemented {
+		t.Fatalf("unregistered method: %v", err)
+	}
+	for _, method := range []string{mock.TestMethod, mock.EchoMethod} {
+		v := gorumstest.Collect(t, time.Second, 1, seen)[0]
+		if v.Method != method || v.SenderID != srv.NodeID() || v.SendQueue != 0 || v.RequestStart.IsZero() {
+			t.Errorf("timing for %s: %+v", method, v)
+		}
+	}
+}
