@@ -1635,8 +1635,8 @@ results, err := p.Run(ctx, sel, w, opts)
             recorded in the per-run manifest, where <code>sweep -plot</code> picks it up and applies the same cut
             (<a href="#plot">§14</a>), so the figures and the table describe the same steady-state window.
             <code>benchkit.Summarize</code>
-            recomputes per-node throughput over the kept intervals, computes the throughput CV (σ/μ) over those
-            intervals, and cuts the latency slice at the sample index implied by the dropped intervals' cumulative op
+            recomputes per-node throughput over the kept intervals, computes the throughput CV (σ/μ) over the kept
+            intervals that last at least half the configured interval, and cuts the latency slice at the sample index implied by the dropped intervals' cumulative op
             counts — for client-measured exact runs, the case where the cut is valid. It returns a
             <code>Summary</code> whose <code>CVValid</code> and <code>LatencyValid</code> flags tell
             <code>mergeResults</code> which fields are meaningful. Each summary's <code>Dist</code> merges into one
@@ -1645,7 +1645,10 @@ results, err := p.Run(ctx, sel, w, opts)
             and from the merged <code>LatencyHistogram</code> weighted pairs otherwise (hdr runs) — whole-run
             figures in that case, since the histogram has no time dimension (<a href="#trim">§10</a>). When a result
             carries no events, the stored whole-run throughput and latencies are used and the CV column shows
-            <code>-</code>.</p>
+            <code>-</code>. The CV leaves out the run's final partial interval, which is usually far shorter than the
+            configured interval and whose rate is mostly noise; its ops still count toward the throughput. The CV is
+            valid only with at least two intervals that last at least half the configured interval, and a node
+            without a valid CV does not count toward the CV column.</p>
 
         <h3>Diagnostics</h3>
         <p><code>sweep -check</code> exercises the same SSH path as a sweep and reports, per host: reachability, host

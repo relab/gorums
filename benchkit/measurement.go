@@ -115,7 +115,7 @@ func (m *Measurement) Finish() (*Result, error) {
 	}
 	r.SetEvents(m.ticker.Events())
 	r.SetFailedOps(m.failed.Load())
-	setMeasurementMode(r, MeasurementMode_CLIENT_MEASURED)
+	m.stampConfig(r, MeasurementMode_CLIENT_MEASURED)
 	return r, nil
 }
 
@@ -145,7 +145,7 @@ func (m *Measurement) Attach(result *Result) error {
 		return cmp.Compare(a.GetOffset(), b.GetOffset())
 	})
 	result.SetEvents(events)
-	setMeasurementMode(result, MeasurementMode_SERVER_MEASURED)
+	m.stampConfig(result, MeasurementMode_SERVER_MEASURED)
 
 	client := m.Stats.lockedMetrics()
 	if err := serverMeasuredMetric(client, "the client Stats"); err != nil {
@@ -168,16 +168,20 @@ func (m *Measurement) Abandon() {
 	m.stop()
 }
 
-// setMeasurementMode records how a Result's latency was produced. Finish and
-// Attach are the single source of truth for this: Finish builds the result from
-// client Stats (client-measured) while Attach takes a server-built result
-// (server-measured). The harness Run preserves the mode when it stamps the rest
-// of the RunConfig metadata, so consumers never have to infer it.
-func setMeasurementMode(r *Result, mode MeasurementMode) {
+// stampConfig records how a Result's latency was produced and the ticker
+// interval of its events. Finish and Attach are the single source of truth for
+// the mode: Finish builds the result from client Stats (client-measured) while
+// Attach takes a server-built result (server-measured). The harness Run
+// preserves the mode when it stamps the rest of the RunConfig metadata, so
+// consumers never have to infer it. The interval lets [Summarize] leave the
+// final partial interval out of the CV of a result that has not passed through
+// the harness.
+func (m *Measurement) stampConfig(r *Result, mode MeasurementMode) {
 	cfg := r.GetConfig()
 	if cfg == nil {
 		cfg = &RunConfig{}
 		r.SetConfig(cfg)
 	}
 	cfg.SetMeasurementMode(mode)
+	cfg.SetInterval(m.ticker.interval.Nanoseconds())
 }

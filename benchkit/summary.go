@@ -18,8 +18,10 @@ type Summary struct {
 	// carries no events. Always valid, and additive across nodes.
 	Throughput float64
 
-	// CV is the coefficient of variation (σ/μ) of the kept per-interval
-	// throughputs; meaningful iff CVValid (at least two kept intervals).
+	// CV is the coefficient of variation (σ/μ) of the throughputs of the kept
+	// intervals that last at least half the configured interval; meaningful
+	// iff CVValid (at least two such intervals). The run's final partial
+	// interval is usually far shorter, and its rate is mostly noise.
 	CV      float64
 	CVValid bool
 
@@ -136,7 +138,8 @@ func (m SummaryMetric) description() string {
 // variation, and latency samples over the window that excludes the first trim
 // of the run. When the Result carries an interval event stream, throughput is
 // recomputed over the intervals at or after trim and the CV is the σ/μ of
-// those per-interval throughputs. The latency slice is cut at the sample index
+// the per-interval throughputs of those that last at least half the
+// configured interval. The latency slice is cut at the sample index
 // implied by the dropped intervals' cumulative op counts only for
 // client-measured exact runs, where one op yields one in-order sample;
 // server-measured samples arrive out of band and clock-corrected, so they keep
@@ -157,6 +160,9 @@ func Summarize(r *Result, trim time.Duration) Summary {
 	}
 
 	trimNs := trim.Nanoseconds()
+	// Shorter intervals stay out of the CV. Round half up for an odd interval.
+	n := cfg.GetInterval()
+	minCVDurNs := max(n/2+n%2, 1)
 	var keptOps uint64
 	var keptDurNs int64
 	var cutOps uint64 // ops in dropped intervals -> latency sample-index cut
@@ -174,7 +180,7 @@ func Summarize(r *Result, trim time.Duration) Summary {
 		}
 		keptOps += tp.GetOps()
 		keptDurNs += tp.GetDuration()
-		if tp.GetDuration() > 0 {
+		if tp.GetDuration() >= minCVDurNs {
 			tputs = append(tputs, float64(tp.GetOps())/(float64(tp.GetDuration())/1e9))
 		}
 	}
