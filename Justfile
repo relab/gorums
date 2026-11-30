@@ -224,6 +224,11 @@ lint: deadcode
     {{ require("buf") }} lint
     {{ require("golangci-lint") }} run {{ packages }}
 
+# Make Git run the hooks in .githooks; the pre-push hook runs `just lint`. Run once per clone.
+[group('lint')]
+hooks:
+    git config core.hooksPath .githooks
+
 # Report functions that no main or test in any workspace module reaches.
 [group('lint')]
 deadcode:

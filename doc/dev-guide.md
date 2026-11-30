@@ -310,6 +310,10 @@ The programs that `go.mod` pins as tools, such as the generators, `deadcode`, an
 Recipes are grouped as `generate`, `build`, `examples`, `test`, and `lint`; a recipe without a group, `all`, comes first.
 `just genproto` regenerates all generated code, `just test` runs the tests, and `just lint` runs the linters.
 
+Run `just hooks` once per clone.
+It makes Git use the hooks in `.githooks`, whose pre-push hook runs `just lint` and stops a push that has lint errors.
+`git push --no-verify` skips the hook.
+
 ## Releasing
 
 Releases are made with the `gorums-release` program in `internal/cmd/gorums-release`.
