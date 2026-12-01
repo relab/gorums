@@ -66,7 +66,7 @@ func TestServersLocalNodesErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			listen := servers.ListenFunc(t)
 			var listeners []*closeRecorder
-			opts := localServerOptions(t, []Option{
+			testOpts := extractLocalTestOptions([]Option{
 				gorums.WithLocalNodes(tt.node),
 				gorums.WithLocalListeners(func() (net.Listener, error) {
 					lis, err := listen()
@@ -78,7 +78,7 @@ func TestServersLocalNodesErrors(t *testing.T) {
 					return recorder, nil
 				}),
 			})
-			srvs, stop, err := gorums.NewLocalServers(3, opts...)
+			srvs, stop, err := gorums.NewLocalServers(3, testOpts.localServerOptions(t)...)
 			if stop != nil {
 				t.Cleanup(stop)
 			}

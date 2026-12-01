@@ -10,7 +10,6 @@ import (
 	"github.com/relab/gorums"
 	"github.com/relab/gorums/internal/testutils/mock"
 	"github.com/relab/gorums/internal/testutils/servers"
-	"go.uber.org/goleak"
 	"google.golang.org/protobuf/proto"
 	pb "google.golang.org/protobuf/types/known/wrapperspb"
 )
@@ -31,6 +30,14 @@ type ServerIface = servers.ServerIface
 // The provided srvFn is used to create and register the server handlers.
 // If srvFn is nil, a default mock server implementation is used.
 //
+// Each Option is one of:
+//   - a [gorums.ServerOption], applied to every default server; srvFn must
+//     be nil;
+//   - [WithStopFunc], to stop servers during the test;
+//   - [SkipGoleak], to disable the goroutine leak detection.
+//
+// Servers panics on an Option of any other type.
+//
 // Example usage:
 //
 //	addrs := gorumstest.Servers(t, 3, serverFn)
@@ -41,20 +48,28 @@ type ServerIface = servers.ServerIface
 // This function can be used by other packages for testing purposes, as long as
 // the required service, method, and message types are registered in the global
 // protobuf registry before calling this function.
-func Servers(t testing.TB, numServers int, srvFn func(i int) ServerIface) []string {
+func Servers(t testing.TB, numServers int, srvFn func(i int) ServerIface, opts ...Option) []string {
 	t.Helper()
-	// Skip goleak check for benchmarks
-	if _, ok := t.(*testing.B); !ok {
-		// Register goleak check FIRST so it runs LAST (after all other cleanup)
-		t.Cleanup(func() { goleak.VerifyNone(t) })
-	}
-	if srvFn == nil {
-		srvFn = func(i int) ServerIface { return newDefaultServer(i, ServerLogger(t)) }
-	}
-	addrs, stopFn := servers.Start(t, numServers, srvFn)
-	// Register server cleanup SECOND so it runs BEFORE goleak check
-	t.Cleanup(func() { stopFn() }) // wrap to call without arguments to stop all servers
+	testOpts := extractServersOptions(opts)
+	addrs, _ := testOpts.startServers(t, numServers, srvFn)
 	return addrs
+}
+
+// startServers starts numServers servers for [Servers], [Config], and [Node],
+// and returns their addresses and a function that stops all of them. It
+// registers the goroutine-leak check first and the server cleanup second, so
+// the servers stop after every cleanup registered later and before the check.
+// It stores the variadic stop function for [WithStopFunc].
+func (to *testOptions) startServers(t testing.TB, numServers int, srvFn func(i int) ServerIface) ([]string, func()) {
+	t.Helper()
+	verifyNoLeaks(t, to.skipGoleak)
+	addrs, stopFn := servers.Start(t, numServers, to.serverFunc(t, srvFn))
+	stopAllFn := func() { stopFn() } // wrap to call without arguments to stop all servers
+	t.Cleanup(stopAllFn)
+	if to.stopFuncPtr != nil {
+		*to.stopFuncPtr = stopFn
+	}
+	return addrs, stopAllFn
 }
 
 // LocalServers returns n started Gorums servers forming a symmetric peer
@@ -64,25 +79,27 @@ func Servers(t testing.TB, numServers int, srvFn func(i int) ServerIface) []stri
 // via [gorums.Server.PeerConfig]. The servers are automatically stopped
 // when the test finishes via t.Cleanup.
 //
+// Goroutine leak detection via goleak is automatically enabled and runs after
+// all other cleanup functions complete.
+//
 // Each Option is one of:
 //   - a [gorums.ServerOption], applied to every server (for example
 //     [gorums.WithStreamDedup]);
 //   - a [gorums.DialOption], applied to every server's outbound
 //     configuration after [DialOptions];
 //   - a [gorums.LocalServerOption], such as
-//     [gorums.WithLocalOptionFunc] for options that differ per server.
+//     [gorums.WithLocalOptionFunc] for options that differ per server;
+//   - [Unstarted], to return the servers before they serve;
+//   - [SkipGoleak], to disable the goroutine leak detection.
 //
 // LocalServers panics on an Option of any other type.
 func LocalServers(t testing.TB, n int, opts ...Option) []*gorums.Server {
 	t.Helper()
-	// Skip goleak check for benchmarks
-	if _, ok := t.(*testing.B); !ok {
-		// Register goleak check FIRST so it runs LAST (after all other cleanup)
-		t.Cleanup(func() { goleak.VerifyNone(t) })
-	}
-	localOpts := localServerOptions(t, opts)
+	testOpts := extractLocalTestOptions(opts)
+	// Register goleak check FIRST so it runs LAST (after all other cleanup)
+	verifyNoLeaks(t, testOpts.skipGoleak)
 
-	srvs, stop, err := gorums.NewLocalServers(n, localOpts...)
+	srvs, stop, err := gorums.NewLocalServers(n, testOpts.localServerOptions(t)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,36 +107,13 @@ func LocalServers(t testing.TB, n int, opts ...Option) []*gorums.Server {
 	// Register server cleanup SECOND so it runs BEFORE goleak check
 	t.Cleanup(stop)
 
-	for _, srv := range srvs {
-		go srv.ListenAndServe()
+	if !testOpts.unstarted {
+		for _, srv := range srvs {
+			go srv.ListenAndServe()
+		}
 	}
 
 	return srvs
-}
-
-// localServerOptions returns the [gorums.LocalServerOption]s that
-// [LocalServers] passes to [gorums.NewLocalServers]: the test's dial options,
-// listeners, and [ServerLogger], followed by opts in order. It panics on an
-// Option of any other type.
-func localServerOptions(t testing.TB, opts []Option) []gorums.LocalServerOption {
-	localOpts := []gorums.LocalServerOption{
-		gorums.WithLocalOptions(DialOptions(t)),
-		gorums.WithLocalListeners(ListenFunc(t)),
-		gorums.WithLocalOptions(ServerLogger(t)),
-	}
-	for _, opt := range opts {
-		switch o := opt.(type) {
-		case gorums.ServerOption:
-			localOpts = append(localOpts, gorums.WithLocalOptions(o))
-		case gorums.DialOption:
-			localOpts = append(localOpts, gorums.WithLocalOptions(o))
-		case gorums.LocalServerOption:
-			localOpts = append(localOpts, o)
-		default:
-			panic(fmt.Sprintf("gorumstest: unsupported LocalServers Option type %T", opt))
-		}
-	}
-	return localOpts
 }
 
 // ServerLogger returns a [gorums.ServerOption] that sets a server logger that

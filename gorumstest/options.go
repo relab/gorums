@@ -5,13 +5,15 @@ import (
 	"testing"
 
 	"github.com/relab/gorums"
+	"go.uber.org/goleak"
 )
 
 // Option holds a [gorums.DialOption], [gorums.ServerOption],
-// [gorums.NodeSource], or one of this package's options, so test helpers can
-// accept a single variadic parameter and pass each value to
-// [gorums.NewServer] or [gorums.NewConfig]. Since Option is defined as any,
-// values of those types are passed directly without wrapping:
+// [gorums.NodeSource], [gorums.LocalServerOption], or one of this package's
+// options, so test helpers can accept a single variadic parameter and pass
+// each value to [gorums.NewServer], [gorums.NewConfig], or
+// [gorums.NewLocalServers]. Since Option is defined as any, values of those
+// types are passed directly without wrapping:
 //
 //	gorumstest.Config(t, 3, nil,
 //		gorums.WithBackoff(...),        // DialOption
@@ -19,11 +21,23 @@ import (
 //		gorums.NodeList(...),           // NodeSource
 //	)
 //
-// [LocalServers] also accepts a [gorums.LocalServerOption].
-// [Config] and [Node] panic on an Option value of any other type.
+// Each helper accepts the options that it can apply:
+//
+//	Option                    Config, Node  Servers    LocalServers
+//	gorums.ServerOption       nil srvFn     nil srvFn  yes
+//	gorums.DialOption         yes           -          yes
+//	gorums.NodeSource         yes           -          -
+//	gorums.LocalServerOption  -             -          yes
+//	WithStopFunc              yes           yes        -
+//	WithPreConnect            yes           -          -
+//	SkipGoleak                yes           yes        yes
+//	Unstarted                 -             -          yes
+//
+// A helper panics on an Option value of any other type.
 type Option any
 
-// testOptions holds extracted options from a slice of Option.
+// testOptions holds the options that [Config], [Node], and [Servers] extract
+// from a slice of Option.
 type testOptions struct {
 	dialOpts       []gorums.DialOption
 	serverOpts     []gorums.ServerOption
@@ -31,11 +45,6 @@ type testOptions struct {
 	stopFuncPtr    *func(...int)       // pointer to capture the variadic stop function
 	preConnectHook func(stopFn func()) // called before connecting to servers
 	skipGoleak     bool                // skip goleak checks (useful for synctest)
-}
-
-// shouldSkipGoleak returns true if goleak checks should be skipped.
-func (to *testOptions) shouldSkipGoleak() bool {
-	return to.skipGoleak
 }
 
 // serverFunc returns a server creation function based on the server options.
@@ -71,29 +80,107 @@ func (to *testOptions) nodeSource(addrs []string) gorums.NodeSource {
 	return gorums.NodeList(addrs)
 }
 
-// extractTestOptions separates a slice of Option into their specific types.
-// It panics on a value of any other type.
+// addServersOption stores opt and returns true if opt is an option for
+// starting servers, which [Servers], [Config], and [Node] accept.
+func (to *testOptions) addServersOption(opt Option) bool {
+	switch o := opt.(type) {
+	case gorums.ServerOption:
+		to.serverOpts = append(to.serverOpts, o)
+	case stopFuncProvider:
+		to.stopFuncPtr = o.stopFunc
+	case skipGoleakProvider:
+		to.skipGoleak = true
+	default:
+		return false
+	}
+	return true
+}
+
+// extractServersOptions separates the options of [Servers] into their
+// specific types. It panics on a value of any other type.
+func extractServersOptions(opts []Option) testOptions {
+	var result testOptions
+	for _, opt := range opts {
+		if !result.addServersOption(opt) {
+			panic(fmt.Sprintf("gorumstest: unsupported Servers Option type %T", opt))
+		}
+	}
+	return result
+}
+
+// extractTestOptions separates the options of [Config] and [Node] into their
+// specific types: the options of [Servers], and the options for the
+// configuration. It panics on a value of any other type.
 func extractTestOptions(opts []Option) testOptions {
 	var result testOptions
 	for _, opt := range opts {
+		if result.addServersOption(opt) {
+			continue
+		}
 		switch o := opt.(type) {
 		case gorums.DialOption:
 			result.dialOpts = append(result.dialOpts, o)
-		case gorums.ServerOption:
-			result.serverOpts = append(result.serverOpts, o)
 		case gorums.NodeSource:
 			result.nodeSourceOpts = append(result.nodeSourceOpts, o)
-		case stopFuncProvider:
-			result.stopFuncPtr = o.stopFunc
 		case preConnectProvider:
 			result.preConnectHook = o.hook
-		case skipGoleakProvider:
-			result.skipGoleak = true
 		default:
 			panic(fmt.Sprintf("gorumstest: unsupported Option type %T", opt))
 		}
 	}
 	return result
+}
+
+// localTestOptions holds the options that [LocalServers] extracts from a
+// slice of Option.
+type localTestOptions struct {
+	localOpts  []gorums.LocalServerOption // the gorums options, in the order given
+	skipGoleak bool                       // skip goleak checks (useful for synctest)
+	unstarted  bool                       // return the servers before they serve
+}
+
+// localServerOptions returns the options that [LocalServers] passes to
+// [gorums.NewLocalServers]: the test's dial options, listeners, and
+// [ServerLogger], followed by the gorums options given to LocalServers.
+func (lo *localTestOptions) localServerOptions(t testing.TB) []gorums.LocalServerOption {
+	return append([]gorums.LocalServerOption{
+		gorums.WithLocalOptions(DialOptions(t)),
+		gorums.WithLocalListeners(ListenFunc(t)),
+		gorums.WithLocalOptions(ServerLogger(t)),
+	}, lo.localOpts...)
+}
+
+// extractLocalTestOptions separates the options of [LocalServers] into their
+// specific types. It panics on a value of any other type.
+func extractLocalTestOptions(opts []Option) localTestOptions {
+	var result localTestOptions
+	for _, opt := range opts {
+		switch o := opt.(type) {
+		case gorums.ServerOption:
+			result.localOpts = append(result.localOpts, gorums.WithLocalOptions(o))
+		case gorums.DialOption:
+			result.localOpts = append(result.localOpts, gorums.WithLocalOptions(o))
+		case gorums.LocalServerOption:
+			result.localOpts = append(result.localOpts, o)
+		case skipGoleakProvider:
+			result.skipGoleak = true
+		case unstartedProvider:
+			result.unstarted = true
+		default:
+			panic(fmt.Sprintf("gorumstest: unsupported LocalServers Option type %T", opt))
+		}
+	}
+	return result
+}
+
+// verifyNoLeaks registers a goroutine-leak check for t that runs after every
+// cleanup registered later. A benchmark, and a test that sets skip with
+// [SkipGoleak], gets no check.
+func verifyNoLeaks(t testing.TB, skip bool) {
+	if _, ok := t.(*testing.B); ok || skip {
+		return
+	}
+	t.Cleanup(func() { goleak.VerifyNone(t) })
 }
 
 // stopFuncProvider is an Option that captures the server stop function.
@@ -151,9 +238,11 @@ func WithPreConnect(_ testing.TB, fn func(stopServers func())) Option {
 // skipGoleakProvider is an Option that disables goleak checks.
 type skipGoleakProvider struct{}
 
-// SkipGoleak returns an Option that disables goleak checks for the test.
-// This is useful when using synctest, which creates goroutines that goleak
-// cannot properly track.
+// SkipGoleak returns an Option that disables the goroutine-leak check that
+// [Config], [Node], [Servers], and [LocalServers] register for the test.
+// A test inside a [testing/synctest] bubble uses it: the check reports the
+// goroutines that run the bubble as leaks, and the bubble itself fails a test
+// that leaves a goroutine behind.
 //
 // Usage:
 //
@@ -162,4 +251,24 @@ type skipGoleakProvider struct{}
 // This option is intended for testing purposes only.
 func SkipGoleak() Option {
 	return skipGoleakProvider{}
+}
+
+// unstartedProvider is an Option that makes LocalServers return its servers
+// before they serve.
+type unstartedProvider struct{}
+
+// Unstarted returns an Option that makes [LocalServers] return its servers
+// before they serve. The caller, or the code under test, starts each server
+// with [gorums.Server.ListenAndServe]. Each server already has its listener,
+// so [gorums.Server.Addr] reports its address.
+//
+// Usage:
+//
+//	srvs := gorumstest.LocalServers(t, 3, gorumstest.Unstarted())
+//	for _, srv := range srvs {
+//		replica := NewReplica(srv) // Start calls srv.ListenAndServe
+//		go replica.Start(ctx)
+//	}
+func Unstarted() Option {
+	return unstartedProvider{}
 }

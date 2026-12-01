@@ -192,10 +192,22 @@ go test -tags=integration ./...
 A test inside a `testing/synctest` bubble that waits on fake time calls `gorumstest.SkipIntegration(t)`.
 The bubble's fake clock advances only when every goroutine in it is durably blocked, and a goroutine that waits on real network I/O never is.
 The default build runs such a test over bufconn.
+Inside a bubble, pass `gorumstest.SkipGoleak()` to `Config`, `Node`, `Servers`, or `LocalServers`, because the goroutine-leak check reports the goroutines that run the bubble.
 
 ### Test Helpers for Other Projects
 
 A project that builds on Gorums uses `gorumstest` for its own tests.
+`gorumstest.LocalServers` returns a started peer group.
+With `gorumstest.Unstarted()`, it returns the servers before they serve, for application code that calls `ListenAndServe` itself.
+
+```go
+srvs := gorumstest.LocalServers(t, 3, gorumstest.Unstarted(), gorumstest.SkipGoleak())
+for _, srv := range srvs {
+	replica := NewReplica(srv, gorumstest.DialOptions(t)) // Start calls srv.ListenAndServe
+	go replica.Start(ctx)
+}
+```
+
 `gorumstest.DialOptions(t)` reaches every server that `gorumstest` creates for the same `t`.
 Pass it to each configuration that the application creates.
 When the application creates its own servers, `gorumstest.ListenFunc(t)` returns a function that creates listeners that `DialOptions(t)` reaches.
