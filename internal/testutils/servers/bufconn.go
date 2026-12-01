@@ -4,10 +4,10 @@ package servers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -21,152 +21,128 @@ const Integration = false
 
 const bufSize = 1024 * 1024
 
-// bufconnRegistry manages bufconn listeners and dialers for tests.
-// It provides unique address generation and allows tests to register
-// additional listeners after the initial setup.
+// A bufconn listener has a fake address on 127.0.0.1 with a port in
+// [firstPort, firstPort+numPorts), which is a valid port range.
+const (
+	firstPort = 10000
+	numPorts  = 65536 - firstPort
+)
+
+// bufconnRegistry holds the open bufconn listeners by address. It gives each
+// listener an address that no other open listener has, and it dials the
+// listener at an address. A listener leaves the registry when it is closed,
+// which frees its address for a later listener, so a long -count run stays
+// within the port range.
 type bufconnRegistry struct {
-	mu          sync.Mutex
-	dialers     map[testing.TB]bufconnDialer
-	portCounter atomic.Uint32
+	mu        sync.Mutex
+	listeners map[string]*bufconn.Listener
+	nextPort  int // offset from firstPort of the next port to try
+	numPorts  int // number of ports that the registry uses
 }
 
-// bufconnDialer is a function that dials a bufconn address.
-type bufconnDialer func(ctx context.Context, addr string) (net.Conn, error)
+// globalBufconnRegistry is the registry of all tests in the process.
+var globalBufconnRegistry = newBufconnRegistry(numPorts)
 
-// globalBufconnRegistry is the singleton registry for all tests.
-var globalBufconnRegistry = &bufconnRegistry{
-	dialers: make(map[testing.TB]bufconnDialer),
+// newBufconnRegistry returns a registry that uses numPorts ports.
+func newBufconnRegistry(numPorts int) *bufconnRegistry {
+	return &bufconnRegistry{
+		listeners: make(map[string]*bufconn.Listener),
+		numPorts:  numPorts,
+	}
 }
 
-// nextAddress generates a fake address for a bufconn listener. The port wraps
-// around within the valid range, so a long -count run does not overflow it;
-// addresses only need to be distinct among the listeners alive at once.
-func (r *bufconnRegistry) nextAddress() string {
-	port := r.portCounter.Add(1) % (65536 - 10000)
-	return fmt.Sprintf("127.0.0.1:%d", 10000+port)
-}
-
-// registerDialer adds or chains a new dialer for the given test.
-// If a dialer already exists for this test, the new dialer is chained
-// to fall back to the existing one for addresses it doesn't know about.
-// Returns true if this is the first dialer registered for this test.
-func (r *bufconnRegistry) registerDialer(t testing.TB, dialer bufconnDialer) (isFirst bool) {
+// listen creates a bufconn listener at the next address that no open listener
+// has. It returns an error when every address has an open listener.
+func (r *bufconnRegistry) listen() (net.Listener, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
-	existingDialer, exists := r.dialers[t]
-	if exists {
-		// Chain the new dialer to fall back to the existing one.
-		r.dialers[t] = func(ctx context.Context, addr string) (net.Conn, error) {
-			conn, err := dialer(ctx, addr)
-			if err == nil {
-				return conn, nil
-			}
-			return existingDialer(ctx, addr)
+	for range r.numPorts {
+		addr := fmt.Sprintf("127.0.0.1:%d", firstPort+r.nextPort)
+		r.nextPort = (r.nextPort + 1) % r.numPorts
+		if _, open := r.listeners[addr]; open {
+			continue
 		}
-		return false
+		lis := bufconn.Listen(bufSize)
+		r.listeners[addr] = lis
+		return &bufconnListener{
+			Listener: lis,
+			registry: r,
+			addr:     bufconnAddr{network: "bufconn", addr: addr},
+		}, nil
 	}
-	r.dialers[t] = dialer
-	return true
+	return nil, errors.New("servers: every bufconn address has an open listener")
 }
 
-// getDialer returns the dialer for the given test, or an error if no dialer is registered.
-func (r *bufconnRegistry) getDialer(t testing.TB) (bufconnDialer, error) {
+// dial connects to the open listener at addr. It returns an error when no
+// open listener has that address.
+func (r *bufconnRegistry) dial(ctx context.Context, addr string) (net.Conn, error) {
 	r.mu.Lock()
-	dialer, ok := r.dialers[t]
+	lis, ok := r.listeners[addr]
 	r.mu.Unlock()
 	if !ok {
-		return nil, fmt.Errorf("bufconn dialer not found for test")
+		return nil, fmt.Errorf("no bufconn listener for address: %s", addr)
 	}
-	return dialer, nil
+	return lis.DialContext(ctx)
 }
 
-// cleanup removes the dialer for the given test.
-func (r *bufconnRegistry) cleanup(t testing.TB) {
+// remove takes lis out of the registry, if lis is the listener at addr.
+func (r *bufconnRegistry) remove(addr string, lis *bufconn.Listener) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.dialers, t)
+	if r.listeners[addr] == lis {
+		delete(r.listeners, addr)
+	}
 }
 
 // Start starts numServers servers using in-memory bufconn listeners and
 // returns their addresses and a variadic stop function.
 func Start(t testing.TB, numServers int, srvFn func(i int) ServerIface) ([]string, func(...int)) {
 	t.Helper()
-	listenFn := newListenFunc(t)
-	return startServers(t, numServers, srvFn, func(int) net.Listener { return listenFn() })
+	listenFn := func(int) net.Listener {
+		lis, err := globalBufconnRegistry.listen()
+		if err != nil {
+			t.Fatalf("Failed to listen: %v", err)
+		}
+		return lis
+	}
+	return startServers(t, numServers, srvFn, listenFn)
 }
 
-// ListenFunc returns a function that creates an in-memory bufconn listener with a
-// unique address, which the dialer from [DialOptions] for t can reach.
-func ListenFunc(t testing.TB) func() (net.Listener, error) {
-	listenFn := newListenFunc(t)
-	return func() (net.Listener, error) { return listenFn(), nil }
-}
-
-// newListenFunc returns a function that creates bufconn listeners and
-// registers a dialer for t that reaches them.
-func newListenFunc(t testing.TB) func() net.Listener {
-	// mu guards addrToListener, which dials read while listeners are added.
-	var mu sync.Mutex
-	addrToListener := make(map[string]*bufconn.Listener)
-
-	listenFn := func() net.Listener {
-		lis := bufconn.Listen(bufSize)
-		addr := globalBufconnRegistry.nextAddress()
-		mu.Lock()
-		addrToListener[addr] = lis
-		mu.Unlock()
-		return &bufconnListener{
-			Listener: lis,
-			addr:     bufconnAddr{network: "bufconn", addr: addr},
-		}
-	}
-
-	// Create a dialer for the new listeners.
-	newDialer := func(ctx context.Context, addr string) (net.Conn, error) {
-		mu.Lock()
-		listener, ok := addrToListener[addr]
-		mu.Unlock()
-		if ok {
-			return listener.DialContext(ctx)
-		}
-		return nil, fmt.Errorf("no bufconn listener for address: %s", addr)
-	}
-
-	// Register or chain the dialer for this test.
-	isFirst := globalBufconnRegistry.registerDialer(t, newDialer)
-	if isFirst {
-		t.Cleanup(func() { globalBufconnRegistry.cleanup(t) })
-	}
-	return listenFn
+// ListenFunc returns a function that creates an in-memory bufconn listener
+// with an address that no other open listener has, which the dialer from
+// [DialOptions] reaches. The function returns an error when every address
+// has an open listener.
+func ListenFunc(_ testing.TB) func() (net.Listener, error) {
+	return globalBufconnRegistry.listen
 }
 
 // DialOptions returns the gRPC dial options needed to connect to servers
-// started by [Start]: a context dialer that looks up the registered bufconn
-// listener at dial time (so tests may register listeners after calling
-// DialOptions), plus insecure transport credentials.
-func DialOptions(t testing.TB) []grpc.DialOption {
-	dialer := func(ctx context.Context, addr string) (net.Conn, error) {
-		d, err := globalBufconnRegistry.getDialer(t)
-		if err != nil {
-			return nil, err
-		}
-		return d(ctx, addr)
-	}
+// started by [Start] and to listeners from [ListenFunc]: a context dialer
+// that looks up the open bufconn listener at dial time (so tests may create
+// listeners after calling DialOptions), plus insecure transport credentials.
+func DialOptions(_ testing.TB) []grpc.DialOption {
 	return []grpc.DialOption{
-		grpc.WithContextDialer(dialer),
+		grpc.WithContextDialer(globalBufconnRegistry.dial),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 	}
 }
 
-// bufconnListener wraps bufconn.Listener to implement net.Listener.
+// bufconnListener is an open bufconn listener in a registry. It reports its
+// registry address instead of the constant address of [bufconn.Listener].
 type bufconnListener struct {
 	*bufconn.Listener
-	addr net.Addr
+	registry *bufconnRegistry
+	addr     net.Addr
 }
 
 func (bl *bufconnListener) Addr() net.Addr {
 	return bl.addr
+}
+
+// Close closes the listener and frees its address.
+func (bl *bufconnListener) Close() error {
+	bl.registry.remove(bl.addr.String(), bl.Listener)
+	return bl.Listener.Close()
 }
 
 // bufconnAddr implements net.Addr for bufconn.

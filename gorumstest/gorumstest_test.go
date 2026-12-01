@@ -106,7 +106,7 @@ func TestGorumstestCollect(t *testing.T) {
 }
 
 // TestGorumstestListenFunc verifies that servers on listeners from ListenFunc
-// are reachable with DialOptions for the same test.
+// are reachable with DialOptions.
 func TestGorumstestListenFunc(t *testing.T) {
 	const n = 3
 	srvs, stop, err := gorums.NewLocalServers(n,

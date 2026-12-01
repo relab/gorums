@@ -208,7 +208,7 @@ for _, srv := range srvs {
 }
 ```
 
-`gorumstest.DialOptions(t)` reaches every server that `gorumstest` creates for the same `t`.
+`gorumstest.DialOptions(t)` reaches every server that `gorumstest` creates.
 Pass it to each configuration that the application creates.
 When the application creates its own servers, `gorumstest.ListenFunc(t)` returns a function that creates listeners that `DialOptions(t)` reaches.
 Pass it to `gorums.WithLocalListeners`, or call it to get a listener for `Server.Serve`.

@@ -119,20 +119,21 @@ func InsecureDialOptions(_ testing.TB) gorums.DialOption {
 	)
 }
 
-// DialOptions returns a [gorums.DialOption] for connecting to servers
-// started by [Servers], [Config], [Node], or [LocalServers], and to servers on
-// listeners from [ListenFunc], for the same t: an in-memory bufconn dialer in
-// the default build, or insecure real-network credentials under the
-// integration build tag.
+// DialOptions returns a [gorums.DialOption] for connecting to the servers
+// that [Servers], [Config], [Node], and [LocalServers] start, and to servers
+// on listeners from [ListenFunc]: an in-memory bufconn dialer in the default
+// build, or insecure real-network credentials under the integration build
+// tag.
 func DialOptions(t testing.TB) gorums.DialOption {
 	return gorums.WithGRPCDialOptions(servers.DialOptions(t)...)
 }
 
-// ListenFunc returns a function that creates a listener with a unique
-// address, which [DialOptions] for the same t reaches: an in-memory bufconn
-// listener in the default build, or a TCP listener on a random localhost port
-// under the integration build tag. Each listener is closed when the test
-// finishes.
+// ListenFunc returns a function that creates a listener that [DialOptions]
+// reaches, with an address that no other open listener has: an in-memory
+// bufconn listener in the default build, or a TCP listener on a random
+// localhost port under the integration build tag. The function returns an
+// error when every in-memory address has an open listener, or when the TCP
+// listener cannot bind. Each listener is closed when the test finishes.
 //
 // Use it for servers that the test or the code under test creates, where
 // [LocalServers] and [Servers] do not fit. Pass it to
