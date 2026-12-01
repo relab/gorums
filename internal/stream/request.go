@@ -12,7 +12,7 @@ type NodeRequest struct {
 	Streaming    bool
 	Oneway       bool
 	ResponseChan chan<- response
-	sendTime     time.Time
+	timing       *replyTiming
 }
 
 // wantServerResponse reports whether the request expects server responses:

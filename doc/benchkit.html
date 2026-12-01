@@ -747,6 +747,21 @@
             <code>GetResult</code> / <code>GetResultCorrected</code> build a <code>Result</code> from the accumulated
             state.</p>
 
+        <h3 id="request-timing">Server request timing</h3>
+        <p>Pass <code>-request-timing</code> to the benchmark peers to record
+            <code>server_recv_queue</code>, <code>server_work</code> and <code>server_send_queue</code> in nanoseconds.
+            For a sweep, pass <code>-extra-args=-request-timing</code>.
+            In coordinator mode enable the flag on each standalone server.
+            The report shows each serving node's samples and the merged run distribution.</p>
+        <p>Each reply contributes one sample to each series. Send-queue time ends when the transport starts the send.
+            Streaming work runs from dispatch to each reply. Calls that produce no reply contribute no samples.
+            Control RPCs are excluded. In a peer run, the Done barriers delimit the window on each serving node.
+            A reply counts when its request starts and its send completes in that window.
+            All durations use the serving node's clock.</p>
+        <p>To instrument a custom server, pass <code>gorums.WithRequestTiming(stats.RequestTiming())</code>
+            when constructing it, then call <code>stats.Start()</code> and <code>stats.End()</code> around the measurement.
+            A server registered with <code>benchkit.Control</code> can use <code>ctrl.Stats()</code> and its Start and Stop RPCs.</p>
+
         <h3 id="metrics">Named metrics &mdash; <code>benchkit/metric.go</code></h3>
         <p>A benchmark often measures more than one quantity per operation: for example, the delivery latency at each
             replica, the encode time at the leader, or the bytes that each replica uploaded.

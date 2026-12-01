@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"github.com/relab/gorums/internal/conn"
+	"github.com/relab/gorums/internal/stream"
 	"google.golang.org/grpc"
 )
 
@@ -15,6 +16,7 @@ type serverOptions struct {
 	grpcOpts        []grpc.ServerOption
 	connectCallback func(context.Context)
 	interceptors    []ServerInterceptor
+	requestTiming   func(RequestTiming)
 	logger          *log.Logger // set by WithServerLogger; nil selects log.Default()
 	// Peer management options
 	myID             ID
@@ -103,6 +105,23 @@ func WithServerInterceptors(i ...ServerInterceptor) ServerOption {
 	return func(opts *serverOptions) {
 		opts.interceptors = append(opts.interceptors, i...)
 	}
+}
+
+// RequestTiming describes one reply on the serving node's clock.
+// RequestStart is the stream read time, or the submission time for a self-call.
+// RecvQueue runs to the start of dispatch. Work runs from dispatch to the
+// creation of this reply, including decoding, interceptors, and marshaling.
+// SendQueue runs from reply creation to the start of the transport send and
+// includes time waiting for queue space. A self-call has zero SendQueue.
+type RequestTiming = stream.RequestTiming
+
+// WithRequestTiming calls observe after each successful reply send or local
+// delivery, including error replies. Streaming calls report each reply from
+// the same dispatch start. A call that sends no reply produces no sample.
+// The observer runs on the sending path and can run concurrently on different
+// streams. It should return promptly. A nil observer disables timing.
+func WithRequestTiming(observe func(RequestTiming)) ServerOption {
+	return func(o *serverOptions) { o.requestTiming = observe }
 }
 
 // WithServerLogger sets the logger for the programming errors that the server

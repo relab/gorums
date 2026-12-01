@@ -28,7 +28,7 @@ type Control struct {
 
 	// quiesced, if set, runs when the last round of a barrier completes on
 	// this server. Peer.Run sets it before the server serves.
-	quiesced func(next string)
+	quiesced func(barrier uint32, next string)
 }
 
 // NewControl creates a Control server backed by a fresh Stats instance.
@@ -119,7 +119,7 @@ func (c *Control) complete(barrier uint32, s *barrierState, round uint32) {
 		return
 	}
 	if last && c.quiesced != nil {
-		c.quiesced(s.next)
+		c.quiesced(barrier, s.next)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

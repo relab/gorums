@@ -144,14 +144,20 @@ func (f *flags) report(results []*benchkit.Result, opts benchkit.Options) {
 	}
 }
 
-func runServer(addr string, recvSize, sendSize uint) {
+func runServer(addr string, opts benchkit.Options) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
 
 	lis, err := net.Listen("tcp", addr)
 	checkf("Failed to listen on '%s': %v", addr, err)
 
-	srv := benchmark.NewServer(gorums.WithServerRecvQueue(recvSize), gorums.WithServerSendQueue(sendSize))
+	ctrl := benchkit.NewControl()
+	serverOpts := opts.ServerOptions()
+	if opts.RequestTiming {
+		serverOpts = append(serverOpts, gorums.WithRequestTiming(ctrl.Stats().RequestTiming()))
+	}
+	srv := gorums.NewServer(serverOpts...)
+	benchmark.RegisterServices(srv, ctrl)
 	go func() { checkf("serve failed: %v", srv.Serve(lis)) }()
 	benchkit.Logf("Running benchmark server on '%s'\n", addr)
 
@@ -175,7 +181,7 @@ func main() {
 	benchkit.ArmFaultInjection(f.FaultKillAfter)
 
 	if f.server != "" {
-		runServer(f.server, f.recvQueue, f.sendQueue)
+		runServer(f.server, f.options())
 		return
 	}
 

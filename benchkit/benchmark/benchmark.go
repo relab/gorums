@@ -394,5 +394,9 @@ func benchmarks(t Target) []benchkit.Bench {
 // given options against the target, delegating selection, the per-benchmark
 // metadata, and ordering to the benchkit harness (see [benchkit.Run]).
 func Run(ctx context.Context, benchRegex *regexp.Regexp, t Target, opts benchkit.Options) ([]*benchkit.Result, error) {
-	return benchkit.Run(ctx, benchRegex, benchmarks(t), opts)
+	benches := benchmarks(t)
+	for i, b := range benches {
+		benches[i] = b.WithRequestTiming(t.Symmetric...)
+	}
+	return benchkit.Run(ctx, benchRegex, benches, opts)
 }

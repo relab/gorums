@@ -45,7 +45,9 @@ func localServers(t *testing.T, n int, serverOpt gorums.ServerOption) []*gorums.
 // peerTarget builds the peer config for one distributed node and registers
 // the workload server. Call it before srv serves.
 func peerTarget(srv *gorums.Server) peerConfig {
-	return peerConfig{newBenchPeer(srv)}
+	p := benchkit.NewPeer(srv)
+	RegisterBenchmarkServer(srv, &workloadServer{ctrl: p.Control()})
+	return peerConfig{p}
 }
 
 // peerTargets returns a serving peerTarget for each of n local servers, so a
@@ -67,7 +69,7 @@ func peerTargets(t *testing.T, n int, serverOpt gorums.ServerOption) []peerConfi
 // with serverOpts applied to every server, and stops them when the test ends.
 func symmetricServers(t *testing.T, n int, serverOpts ...gorums.ServerOption) peerConfig {
 	t.Helper()
-	target, stop, err := setupSymmetricServers(n, serverOpts, gorumstest.InsecureDialOptions(t))
+	target, stop, err := setupSymmetricServers(n, benchkit.Options{}, serverOpts, gorumstest.InsecureDialOptions(t))
 	if err != nil {
 		t.Fatalf("setupSymmetricServers: %v", err)
 	}
@@ -112,7 +114,7 @@ func TestSetupSymmetricServersAppliesAllServerOptions(t *testing.T) {
 		gorums.WithStreamDedup(),
 		gorums.WithConnectCallback(func(context.Context) { connects.Add(1) }),
 	}
-	target, stop, err := setupSymmetricServers(3, opts, gorumstest.InsecureDialOptions(t))
+	target, stop, err := setupSymmetricServers(3, benchkit.Options{}, opts, gorumstest.InsecureDialOptions(t))
 	if err != nil {
 		t.Fatalf("setupSymmetricServers: %v", err)
 	}

@@ -509,6 +509,25 @@ When the request queue of the stream is full, the server reads later requests on
 A handler that waits for a reply before `Release` keeps the next request waiting.
 If the sender fills the stream's dispatch queue in the meantime, the wait lasts until the context ends; see [Send Queue Capacity and Backpressure](#send-queue-capacity-and-backpressure).
 
+### Server request timing
+
+Install `WithRequestTiming` to observe each successfully sent reply on the serving node.
+The callback receives the method, sender ID, local request start time, and three durations:
+
+| Field | Interval |
+| --- | --- |
+| `RecvQueue` | Stream read to dispatch start, including time waiting for dispatch capacity. |
+| `Work` | Dispatch start to creation of this reply, including decoding, interceptors and marshaling. |
+| `SendQueue` | Reply creation to the start of its transport send, including time waiting for queue space. |
+
+Their sum ends when the transport send starts.
+The callback runs after the send succeeds and should return promptly.
+A streaming handler reports cumulative work from dispatch to each reply.
+Error replies also produce samples.
+A handler that sends no reply and a reply that is dropped or fails to send produce none.
+A successful self-call reports after local delivery with zero send-queue time.
+All timestamps and durations stay on the serving node.
+
 ### Ordering Across Streams
 
 A node sends its requests to a server on one stream.

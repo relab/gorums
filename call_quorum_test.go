@@ -332,8 +332,22 @@ func BenchmarkQuorumCallTerminalMethods(b *testing.B) {
 
 // BenchmarkQuorumCall benchmarks custom aggregation using different iterator patterns.
 func BenchmarkQuorumCall(b *testing.B) {
+	benchmarkQuorumCall(b, gorumstest.EchoServer)
+}
+
+// BenchmarkQuorumCallRequestTiming measures the collector overhead with a
+// no-op observer under the same load as BenchmarkQuorumCall.
+func BenchmarkQuorumCallRequestTiming(b *testing.B) {
+	benchmarkQuorumCall(b, func(int) gorumstest.ServerIface {
+		srv := gorums.NewServer(gorums.WithRequestTiming(func(gorums.RequestTiming) {}))
+		srv.RegisterHandler(mock.TestMethod, gorumstest.EchoHandler("echo"))
+		return srv
+	})
+}
+
+func benchmarkQuorumCall(b *testing.B, server func(int) gorumstest.ServerIface) {
 	for _, numNodes := range []int{3, 5, 7, 9, 13, 17, 19} {
-		config := gorumstest.Config(b, numNodes, gorumstest.EchoServer)
+		config := gorumstest.Config(b, numNodes, server)
 		ctx := b.Context()
 
 		// Using manual iteration with early return

@@ -140,7 +140,8 @@ func (s *session) sendLoop(req *NodeRequest) *NodeRequest {
 // A two-way request must already be pending; a one-way request is confirmed
 // once it is sent.
 func (s *session) send(req NodeRequest) bool {
-	s.sendStart.Store(time.Now().UnixNano())
+	sendStart := time.Now()
+	s.sendStart.Store(sendStart.UnixNano())
 	err := s.stream.Send(req.Msg)
 	s.sendStart.Store(0)
 	if err != nil {
@@ -155,6 +156,10 @@ func (s *session) send(req NodeRequest) bool {
 			req.sendErrorResponse(s.id, cmp.Or(req.Ctx.Err(), err))
 		}
 		return false
+	}
+	if timing := req.timing; timing != nil {
+		timing.sample.SendQueue = sendStart.Sub(timing.ready)
+		timing.observe(timing.sample)
 	}
 	if s.healthy() {
 		s.recordHealth(nil)
@@ -280,6 +285,13 @@ func (s *session) handle(msg *Message, receivedAt time.Time) {
 		if s.handler != nil {
 			ctx := msg.appendToIncomingContext(s.ctx)
 			s.requests.push(s.ctx, func(release func()) {
+				if h, ok := s.handler.(TimedHandler); ok {
+					start, method := time.Now(), msg.GetMethod()
+					h.HandleRequest(ctx, s.id, msg, receivedAt, release, func(reply *Message) {
+						s.queueReply(reply, h.replyTiming(s.id, method, receivedAt, start))
+					})
+					return
+				}
 				s.handler.HandleRequest(ctx, s.id, msg, receivedAt, release, s.reply)
 			})
 		}
@@ -317,7 +329,7 @@ func (s *session) fail(err error) {
 func (s *session) end(err error) {
 	s.cancel()
 	for _, req := range s.pending.drain() {
-		s.failPending(req, err)
+		s.failPending(req.NodeRequest, err)
 	}
 }
 

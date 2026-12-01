@@ -841,6 +841,10 @@ sequenceDiagram
     IC->>P: Send(reply) on send loop
 ```
 
+With request timing enabled, dispatch starts the work clock and each completed reply carries its timing state in the local send queue.
+The sending goroutine takes the queue end from its existing send-start clock and reports the sample after a successful send.
+The same dispatch path serves requests on inbound and dialed streams.
+
 ## Stream Deduplication Internals
 
 Symmetric stream deduplication makes the lower-ID peer of each pair the only dialer.

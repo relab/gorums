@@ -14,33 +14,23 @@ import (
 // peerConfig contains the peers driven by this process in a symmetric run.
 type peerConfig = []*benchkit.Peer
 
-// newBenchPeer returns a [benchkit.Peer] for srv with the gorums workload
-// server registered on it, recording into the Control of the peer. Call it
-// before srv serves.
-func newBenchPeer(srv *gorums.Server) *benchkit.Peer {
-	p := benchkit.NewPeer(srv)
-	RegisterBenchmarkServer(srv, &workloadServer{ctrl: p.Control()})
-	return p
-}
-
 // setupSymmetricServers creates n local Gorums servers with the benchkit Control
 // plane and the gorums workload server registered and serving. It returns the peers,
 // a stop function, and any error.
-func setupSymmetricServers(n int, serverOpts []gorums.ServerOption, dialOpts ...gorums.DialOption) (peerConfig, func(), error) {
-	servers, stop, err := gorums.NewLocalServers(
-		n,
+func setupSymmetricServers(n int, opts benchkit.Options, serverOpts []gorums.ServerOption, dialOpts ...gorums.DialOption) (peerConfig, func(), error) {
+	peers, stop, err := benchkit.NewLocalPeers(
+		n, opts,
 		gorums.WithLocalOptions(serverOpts...),
 		gorums.WithLocalOptions(dialOpts...),
 	)
 	if err != nil {
 		return nil, nil, err
 	}
-	peers := make(peerConfig, n)
-	for i, srv := range servers {
-		peers[i] = newBenchPeer(srv)
+	for _, p := range peers {
+		RegisterBenchmarkServer(p.Server(), &workloadServer{ctrl: p.Control()})
 	}
-	for _, srv := range servers {
-		go func() { _ = srv.ListenAndServe() }()
+	for _, p := range peers {
+		go func() { _ = p.Server().ListenAndServe() }()
 	}
 	return peers, stop, nil
 }

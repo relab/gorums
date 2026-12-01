@@ -64,7 +64,7 @@ func setupLocal(opts *benchkit.Options, configSize int, dialOpts []gorums.DialOp
 	opts.Remote = false
 	opts.NumNodes = configSize
 
-	peers, stop, err := setupSymmetricServers(configSize, opts.ServerOptions(), dialOpts...)
+	peers, stop, err := setupSymmetricServers(configSize, *opts, nil, dialOpts...)
 	if err != nil {
 		return target, nil, fmt.Errorf("symmetric servers setup: %w", err)
 	}
