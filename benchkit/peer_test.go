@@ -356,57 +356,158 @@ func TestPeerFlushOutbound(t *testing.T) {
 	}
 }
 
-// TestPeerAwaitPeersDone verifies that [Peer.AwaitPeersDone] returns nil soon
-// after every peer signals Done, and that it returns an error naming the
-// missing peer when one peer never signals.
-func TestPeerAwaitPeersDone(t *testing.T) {
-	t.Run("AllSignal", func(t *testing.T) {
+// barrierAll runs [Peer.Barrier] with barrier, next, and relayHops on every peer of
+// peers at once and returns the error of each peer, in the order of peers.
+func barrierAll(ctx context.Context, peers []*Peer, barrier uint32, next string, relayHops int) []error {
+	errs := make([]error, len(peers))
+	var wg sync.WaitGroup
+	for i, p := range peers {
+		wg.Go(func() { errs[i] = p.Barrier(ctx, barrier, next, relayHops) })
+	}
+	wg.Wait()
+	return errs
+}
+
+// TestPeerBarrier verifies that [Peer.Barrier] returns nil once every peer has
+// called it, and that it returns an error that names the barrier and round
+// when one peer never calls it.
+func TestPeerBarrier(t *testing.T) {
+	t.Run("AllCall", func(t *testing.T) {
+		peers := meshPeers(meshServers(t, 3, nil, nil))
+		ctx := gorumstest.Context(t, 10*time.Second)
+		if err := peers[0].AwaitReady(ctx); err != nil {
+			t.Fatalf("AwaitReady: %v", err)
+		}
+		for i, err := range barrierAll(ctx, peers, 0, "", 0) {
+			if err != nil {
+				t.Errorf("%s: Barrier: %v", peers[i], err)
+			}
+		}
+	})
+	t.Run("PeerNeverCalls", func(t *testing.T) {
+		peers := meshPeers(meshServers(t, 2, nil, nil))
+		if err := peers[0].AwaitReady(gorumstest.Context(t, 10*time.Second)); err != nil {
+			t.Fatalf("AwaitReady: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer cancel()
+		err := peers[0].Barrier(ctx, 0, "", 0) // node 2 never calls Barrier
+		if err == nil {
+			t.Fatal("Barrier = nil, want an error when node 2 never calls Done")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Barrier error = %v, want it to wrap %v", err, context.DeadlineExceeded)
+		}
+		for _, want := range []string{"barrier 0 round 0", "no Done from node(s) [2]"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("Barrier error = %q, want it to contain %q", err, want)
+			}
+		}
+	})
+	t.Run("RoundsMismatch", func(t *testing.T) {
 		peers := meshPeers(meshServers(t, 2, nil, nil))
 		ctx := gorumstest.Context(t, 10*time.Second)
 		if err := peers[0].AwaitReady(ctx); err != nil {
 			t.Fatalf("AwaitReady: %v", err)
 		}
-		for _, p := range peers {
-			p.SignalDone(ctx)
+		first := make(chan error, 1)
+		go func() { first <- peers[0].Barrier(ctx, 0, "", 0) }()
+		reached := func() bool { return peers[0].Control().DoneCount() == 1 && peers[1].Control().DoneCount() == 1 }
+		if !gorumstest.WaitUntil(t, 5*time.Second, reached) {
+			t.Fatal("node 1's Done did not reach both servers")
 		}
-		for _, p := range peers {
-			if err := p.AwaitPeersDone(ctx); err != nil {
-				t.Errorf("%s: AwaitPeersDone: %v", p, err)
+		second := peers[1].Barrier(ctx, 0, "", 1) // 2 rounds, where node 1 runs 1
+		for i, err := range []error{<-first, second} {
+			if err == nil || !strings.Contains(err.Error(), "rounds") {
+				t.Errorf("node %d: Barrier error = %v, want the round mismatch", i+1, err)
+			}
+			if errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("node %d: Barrier error = %v, want it before the deadline", i+1, err)
 			}
 		}
 	})
-	t.Run("PeerNeverSignals", func(t *testing.T) {
+	t.Run("NextMismatch", func(t *testing.T) {
 		peers := meshPeers(meshServers(t, 2, nil, nil))
-		if err := peers[0].AwaitReady(gorumstest.Context(t, 10*time.Second)); err != nil {
+		ctx := gorumstest.Context(t, 10*time.Second)
+		if err := peers[0].AwaitReady(ctx); err != nil {
 			t.Fatalf("AwaitReady: %v", err)
 		}
-		peers[0].SignalDone(t.Context()) // node 2 never signals
-
-		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i, next := range []string{"A", "B"} {
+			wg.Go(func() { errs[i] = peers[i].Barrier(ctx, 0, next, 0) })
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err == nil || !strings.Contains(err.Error(), "starts") {
+				t.Errorf("node %d: Barrier error = %v, want the next mismatch", i+1, err)
+			}
+		}
+	})
+	t.Run("AbandonedBarrierRejectsLateCall", func(t *testing.T) {
+		peers := meshPeers(meshServers(t, 2, nil, nil))
+		ctx := gorumstest.Context(t, 10*time.Second)
+		if err := peers[0].AwaitReady(ctx); err != nil {
+			t.Fatalf("AwaitReady: %v", err)
+		}
+		shortCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 		defer cancel()
-		err := peers[0].AwaitPeersDone(ctx)
-		if err == nil {
-			t.Fatal("AwaitPeersDone = nil, want an error when node 2 never signals")
+		if err := peers[0].Barrier(shortCtx, 0, "", 0); err == nil {
+			t.Fatal("node 1: Barrier = nil, want an error when node 2 never calls Done")
 		}
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("AwaitPeersDone error = %v, want it to wrap %v", err, context.DeadlineExceeded)
+		start := time.Now()
+		if err := peers[1].Barrier(ctx, 0, "", 0); err == nil {
+			t.Fatal("node 2: Barrier = nil, want an error for a barrier that node 1 abandoned")
 		}
-		if want := "node(s) [2]"; !strings.Contains(err.Error(), want) {
-			t.Errorf("AwaitPeersDone error = %q, want it to contain %q", err, want)
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Errorf("node 2: Barrier took %v, want an error at once", elapsed)
+		}
+	})
+	t.Run("RetiresEndedBarriers", func(t *testing.T) {
+		peers := meshPeers(meshServers(t, 2, nil, nil))
+		ctx := gorumstest.Context(t, 10*time.Second)
+		if err := peers[0].AwaitReady(ctx); err != nil {
+			t.Fatalf("AwaitReady: %v", err)
+		}
+		for barrier := range uint32(3) {
+			for i, err := range barrierAll(ctx, peers, barrier, "", 1) {
+				if err != nil {
+					t.Fatalf("barrier %d: %s: Barrier: %v", barrier, peers[i], err)
+				}
+			}
+		}
+		for _, p := range peers {
+			p.ctrl.mu.Lock()
+			held := len(p.ctrl.barriers)
+			p.ctrl.mu.Unlock()
+			if held != 1 {
+				t.Errorf("%s: holds the state of %d barriers, want 1", p, held)
+			}
+		}
+		if err := peers[0].Barrier(ctx, 0, "", 1); err == nil || !strings.Contains(err.Error(), "ended") {
+			t.Errorf("Barrier of an ended barrier = %v, want an error that it has ended", err)
+		}
+	})
+	t.Run("RelayHopsOutOfRange", func(t *testing.T) {
+		peers := meshPeers(meshServers(t, 2, nil, nil))
+		for _, hops := range []int{-1, math.MaxUint32} {
+			err := peers[0].Barrier(t.Context(), 0, "", hops)
+			if want := "relayHops"; err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("Barrier(relayHops %d) error = %v, want an error that contains %q", hops, err, want)
+			}
 		}
 	})
 }
 
-// TestPeerSignalDoneSurvivesImmediateStop verifies that a node whose Done
-// signal is the last one a peer awaits can stop its server right after
-// [Peer.SignalDone] returns, and the peer still receives the signal. The sender
-// first queues a 16 MiB backlog of one-way requests to the waiter, so Done is
-// still queued behind them when the stop begins. A stop that discards queued
-// requests loses Done in almost every subtest.
+// TestPeerBarrierSurvivesImmediateStop verifies that a node can stop its
+// server right after its [Peer.Barrier] returns, and its peer's barrier still
+// returns nil. The sender first queues a 16 MiB backlog of one-way requests to
+// the waiter, so the barrier traffic is still queued behind them when the stop
+// begins. A stop that discards queued requests or replies fails most subtests.
 //
 // The stop bound here is longer than [stopFlushBound], so a slow test machine
 // cannot reach the Stop fallback while the backlog drains.
-func TestPeerSignalDoneSurvivesImmediateStop(t *testing.T) {
+func TestPeerBarrierSurvivesImmediateStop(t *testing.T) {
 	const (
 		backlog   = 256
 		stopBound = 10 * time.Second
@@ -427,22 +528,89 @@ func TestPeerSignalDoneSurvivesImmediateStop(t *testing.T) {
 				t.Fatalf("AwaitReady: %v", err)
 			}
 
-			waiter.SignalDone(ctx) // the waiter's own Done, so only the sender's can be missing
+			waiterErr := make(chan error, 1)
+			go func() { waiterErr <- waiter.Barrier(ctx, 0, "", 0) }()
 			cfg := sender.Server().PeerConfig()
 			for range backlog {
 				if err := mockcall.Multicast(ctx, cfg, payload).Async().Wait(); err != nil {
 					t.Fatalf("Multicast: %v", err)
 				}
 			}
-			sender.SignalDone(ctx)
+			if err := sender.Barrier(ctx, 0, "", 0); err != nil {
+				t.Fatalf("sender Barrier: %v", err)
+			}
 			stopFlushed(sender.Server(), stopBound) // the process exits right after the stop
 
-			waitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-			defer cancel()
-			if err := waiter.AwaitPeersDone(waitCtx); err != nil {
-				t.Fatalf("peer missed Done from a node that stopped right after SignalDone: %v", err)
+			if err := <-waiterErr; err != nil {
+				t.Fatalf("waiter missed the barrier of a node that stopped right after it: %v", err)
 			}
 		})
+	}
+}
+
+// relayChain registers the relay handler of registerRelay on each of servers,
+// which form one peer group with node IDs 1 to len(servers). The last node
+// counts the requests it handles in received.
+func relayChain(servers []*gorums.Server, delay time.Duration, received *atomic.Int64) {
+	for _, srv := range servers {
+		registerRelay(srv, gorums.ID(len(servers)), delay, received)
+	}
+}
+
+// registerRelay registers a [mock.TestMethod] handler on srv, a node of a peer
+// group whose last node has ID last. The last node counts the requests it
+// handles in received. Every other node waits for delay and then forwards each
+// request to the next node, before its handler returns.
+func registerRelay(srv *gorums.Server, last gorums.ID, delay time.Duration, received *atomic.Int64) {
+	id := srv.NodeID()
+	srv.RegisterHandler(mock.TestMethod, func(ctx gorums.ServerContext, _ *gorums.Message, _ func(proto.Message)) error {
+		if id == last {
+			received.Add(1)
+			return nil
+		}
+		time.Sleep(delay)
+		return mockcall.Unicast(ctx, srv.PeerConfig().Node(id+1), "relay").Async().Wait()
+	})
+}
+
+// TestPeerBarrierOrdersRelays verifies that [Peer.Barrier] with relayHops 2
+// returns on the last node of a three-hop relay chain only after that node has
+// handled every relay. Node 1 sends to node 2, nodes 2 and 3 forward each
+// request to the next node, and node 4 counts. The forwarders wait before they
+// forward, so a barrier with fewer rounds returns before the last relays
+// arrive.
+func TestPeerBarrierOrdersRelays(t *testing.T) {
+	const n, sends = 4, 100
+	servers := meshServers(t, n, nil, nil)
+	var received atomic.Int64
+	relayChain(servers, 200*time.Microsecond, &received)
+	peers := meshPeers(servers)
+	ctx := gorumstest.Context(t, 10*time.Second)
+	if err := peers[0].AwaitReady(ctx); err != nil {
+		t.Fatalf("AwaitReady: %v", err)
+	}
+
+	node2 := peers[0].Server().PeerConfig().Node(2)
+	for range sends {
+		if err := mockcall.Unicast(ctx, node2, "ping").Async().Wait(); err != nil {
+			t.Fatalf("Unicast: %v", err)
+		}
+	}
+	var seen int64
+	var wg sync.WaitGroup
+	for _, p := range peers {
+		wg.Go(func() {
+			if err := p.Barrier(ctx, 0, "", 2); err != nil {
+				t.Errorf("%s: Barrier: %v", p, err)
+			}
+			if p.Server().NodeID() == n {
+				seen = received.Load()
+			}
+		})
+	}
+	wg.Wait()
+	if seen != sends {
+		t.Errorf("node 4 handled %d relays when its barrier returned, want %d", seen, sends)
 	}
 }
 
@@ -519,6 +687,249 @@ func TestPeerRunLocal(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// relayWorkload returns a [Workload] of n peers with two benchmarks, A and B,
+// over a relay chain (see registerRelay). In each benchmark, node 1 sends
+// sends requests to node 2, and the other nodes return at once. Node n records
+// its counter in each Quiesced call, and its final hook sets the TotalOps of
+// each result to the requests that node n counted during that benchmark.
+// RelayHops returns n-2, the relays of the chain.
+func relayWorkload(n, sends int) Workload {
+	var received atomic.Int64
+	last := gorums.ID(n)
+	w := countingWorkload(last, &received, func(p *Peer, ctx context.Context) error {
+		node2 := p.Server().PeerConfig().Node(2)
+		for range sends {
+			if err := mockcall.Unicast(ctx, node2, "ping").Async().Wait(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	setup := w.Setup
+	w.Setup = func(p *Peer) ([]Bench, error) {
+		registerRelay(p.Server(), last, 200*time.Microsecond, &received)
+		return setup(p)
+	}
+	w.RelayHops = func(*Peer) int { return n - 2 }
+	return w
+}
+
+// countingWorkload returns a [Workload] with two benchmarks, A and B. In each
+// benchmark, node 1 runs send and the other nodes return at once. The handlers
+// that the caller registers count the requests of node last in received. Node
+// last records received in each Quiesced call, and its final hook sets the
+// TotalOps of each result to the requests that it counted between the
+// Quiesced call before that benchmark and the next one.
+func countingWorkload(last gorums.ID, received *atomic.Int64, send func(*Peer, context.Context) error) Workload {
+	var (
+		mu    sync.Mutex
+		marks []int64 // received at each Quiesced call of node last, in barrier order
+	)
+	return Workload{
+		Setup: func(p *Peer) ([]Bench, error) {
+			bench := func(name string) Bench {
+				run := func(ctx context.Context, _ Options) (*Result, error) {
+					if p.Server().NodeID() == 1 {
+						if err := send(p, ctx); err != nil {
+							return nil, err
+						}
+					}
+					return &Result{}, nil
+				}
+				return Bench{Name: name, Run: run}
+			}
+			return []Bench{bench("A"), bench("B")}, nil
+		},
+		Quiesced: func(p *Peer, _ string) {
+			if p.Server().NodeID() != last {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			marks = append(marks, received.Load())
+		},
+		Final: func(p *Peer, results []*Result) error {
+			if p.Server().NodeID() != last {
+				return nil
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(marks) != len(results)+1 {
+				return fmt.Errorf("node %d: %d Quiesced calls, want %d", last, len(marks), len(results)+1)
+			}
+			for i, r := range results {
+				r.SetTotalOps(uint64(marks[i+1] - marks[i]))
+			}
+			return nil
+		},
+	}
+}
+
+// TestPeerRunLocalRelayCounters verifies that [Peer.Run] runs a barrier before
+// each benchmark and before the final hook: the last node of a relay chain
+// counts every relay of each benchmark under that benchmark, and the results
+// stay sorted by name.
+func TestPeerRunLocalRelayCounters(t *testing.T) {
+	const n, sends = 4, 100
+	results, err := RunLocal(gorumstest.Context(t, 30*time.Second), n, regexp.MustCompile(".*"),
+		relayWorkload(n, sends), pingOpts, localOpts(t, nil)...)
+	if err != nil {
+		t.Fatalf("RunLocal: %v", err)
+	}
+	for i, want := range []string{"A", "B"} {
+		if got := results[0][i].GetConfig().GetName(); got != want {
+			t.Errorf("node 1: results[%d] name = %q, want %q", i, got, want)
+		}
+	}
+	for _, r := range results[n-1] {
+		if got := r.GetTotalOps(); got != sends {
+			t.Errorf("node %d, benchmark %s: counted %d relays, want %d", n, r.GetConfig().GetName(), got, sends)
+		}
+	}
+}
+
+// delayDoneReplies returns a server option that delays the replies of the
+// server's Done handler to the node with ID to by delay.
+func delayDoneReplies(to gorums.ID, delay time.Duration) gorums.ServerOption {
+	return gorums.WithServerInterceptors(func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+		if _, ok := in.Proto.(*DoneRequest); !ok || ctx.SenderID() != to {
+			return next(ctx, in, send)
+		}
+		return next(ctx, in, func(resp proto.Message) {
+			time.Sleep(delay)
+			send(resp)
+		})
+	})
+}
+
+// TestPeerRunLocalQuiescedSplitsBenchmarks verifies that the Quiesced hook of
+// [Peer.Run] splits the requests of a node between benchmarks exactly, even
+// when that node leaves each barrier last. Node 1 sends sends requests straight
+// to node 3 in each benchmark, and node 2 delays its barrier replies to node 3,
+// so node 1 starts each benchmark well before node 3's barrier returns. It
+// also verifies the names that each peer's Quiesced calls receive.
+func TestPeerRunLocalQuiescedSplitsBenchmarks(t *testing.T) {
+	const n, sends = 3, 100
+	var received atomic.Int64
+	w := countingWorkload(n, &received, func(p *Peer, ctx context.Context) error {
+		node3 := p.Server().PeerConfig().Node(n)
+		for range sends {
+			if err := mockcall.Unicast(ctx, node3, "ping").Async().Wait(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	setup, quiesced := w.Setup, w.Quiesced
+	w.Setup = func(p *Peer) ([]Bench, error) {
+		p.Server().RegisterHandler(mock.TestMethod, func(gorums.ServerContext, *gorums.Message, func(proto.Message)) error {
+			if p.Server().NodeID() == n {
+				received.Add(1)
+			}
+			return nil
+		})
+		return setup(p)
+	}
+	var mu sync.Mutex
+	names := make(map[gorums.ID][]string)
+	w.Quiesced = func(p *Peer, next string) {
+		mu.Lock()
+		names[p.Server().NodeID()] = append(names[p.Server().NodeID()], next)
+		mu.Unlock()
+		quiesced(p, next)
+	}
+	opts := append(localOpts(t, nil), gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
+		if id == 2 {
+			return delayDoneReplies(n, 50*time.Millisecond)
+		}
+		return nil
+	}))
+	results, err := RunLocal(gorumstest.Context(t, 30*time.Second), n, regexp.MustCompile(".*"), w, pingOpts, opts...)
+	if err != nil {
+		t.Fatalf("RunLocal: %v", err)
+	}
+	for _, r := range results[n-1] {
+		if got := r.GetTotalOps(); got != sends {
+			t.Errorf("node %d, benchmark %s: counted %d requests, want %d", n, r.GetConfig().GetName(), got, sends)
+		}
+	}
+	for id := gorums.ID(1); id <= n; id++ {
+		if got, want := names[id], []string{"A", "B", ""}; !slices.Equal(got, want) {
+			t.Errorf("node %d: Quiesced names = %q, want %q", id, got, want)
+		}
+	}
+}
+
+// TestPeerRunLocalRejectsBenchmarkOrder verifies that [Peer.Run] returns an
+// error when the peers select the same benchmarks in different orders.
+func TestPeerRunLocalRejectsBenchmarkOrder(t *testing.T) {
+	empty := func(context.Context, Options) (*Result, error) { return &Result{}, nil }
+	w := Workload{Setup: func(p *Peer) ([]Bench, error) {
+		benches := []Bench{{Name: "A", Run: empty}, {Name: "B", Run: empty}}
+		if p.Server().NodeID() == 2 {
+			slices.Reverse(benches)
+		}
+		return benches, nil
+	}}
+	_, err := RunLocal(gorumstest.Context(t, 30*time.Second), 2, regexp.MustCompile(".*"), w, pingOpts, localOpts(t, nil)...)
+	if err == nil || !strings.Contains(err.Error(), "starts") {
+		t.Errorf("RunLocal error = %v, want the next mismatch", err)
+	}
+}
+
+// TestPeerRunLocalFailsOnMissedBoundary verifies that [Peer.Run] returns an
+// error when the barrier before a benchmark ends at the exit grace: node 2
+// stays in benchmark A longer than the exit grace.
+func TestPeerRunLocalFailsOnMissedBoundary(t *testing.T) {
+	const n = 2
+	run := func(p *Peer) func(context.Context, Options) (*Result, error) {
+		return func(ctx context.Context, _ Options) (*Result, error) {
+			if p.Server().NodeID() == 2 {
+				select {
+				case <-time.After(ExitGrace(n) + time.Second):
+				case <-ctx.Done():
+				}
+			}
+			return &Result{}, nil
+		}
+	}
+	w := Workload{Setup: func(p *Peer) ([]Bench, error) {
+		return []Bench{{Name: "A", Run: run(p)}, {Name: "B", Run: run(p)}}, nil
+	}}
+	_, err := RunLocal(gorumstest.Context(t, 30*time.Second), n, regexp.MustCompile(".*"), w, pingOpts, localOpts(t, nil)...)
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		t.Fatalf("RunLocal error = %v, want the joined errors of the peers", err)
+	}
+	var node1 error
+	for _, peerErr := range joined.Unwrap() {
+		if strings.HasPrefix(peerErr.Error(), "node 1 ") {
+			node1 = peerErr
+		}
+	}
+	if want := "barrier 1 round 0"; node1 == nil || !strings.Contains(node1.Error(), want) {
+		t.Errorf("node 1 error = %v, want its barrier before benchmark B (%q)", node1, want)
+	}
+	if !errors.Is(node1, context.DeadlineExceeded) {
+		t.Errorf("node 1 error = %v, want it to wrap %v", node1, context.DeadlineExceeded)
+	}
+}
+
+// TestPeerRunLocalRejectsRelayHops verifies that [Peer.Run] returns an error
+// at once for a RelayHops value that [Peer.Barrier] rejects.
+func TestPeerRunLocalRejectsRelayHops(t *testing.T) {
+	w := pingWorkload(1)
+	w.RelayHops = func(*Peer) int { return -1 }
+	start := time.Now()
+	_, err := RunLocal(gorumstest.Context(t, 30*time.Second), 2, regexp.MustCompile("Ping"), w, pingOpts, localOpts(t, nil)...)
+	if want := "relayHops"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("RunLocal error = %v, want an error that contains %q", err, want)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("RunLocal took %v, want the error at once", elapsed)
 	}
 }
 
@@ -686,10 +1097,10 @@ func TestPeerRunLocalIncompleteMesh(t *testing.T) {
 }
 
 // TestPeerRunCanceledSkipsFinal verifies that [Peer.Run] returns the error of a
-// canceled context, instead of results, when the context ends during the wait
-// for the Done signals, and that it skips the final hook. Node 1 cancels the
-// run at the end of its benchmark, before it signals Done, so no peer can
-// receive every Done signal before the cancel.
+// canceled context, instead of results, when the context ends during the final
+// barrier, and that it skips the final hook. Node 1 cancels the run at the end
+// of its benchmark, before it enters the barrier, so no barrier can complete
+// before the cancel.
 func TestPeerRunCanceledSkipsFinal(t *testing.T) {
 	ctx, cancel := context.WithCancel(gorumstest.Context(t, 30*time.Second))
 	defer cancel()
@@ -713,8 +1124,14 @@ func TestPeerRunCanceledSkipsFinal(t *testing.T) {
 		return nil
 	}
 	_, err := RunLocal(ctx, 3, regexp.MustCompile("Ping"), w, pingOpts, localOpts(t, nil)...)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("RunLocal error = %v, want it to wrap %v", err, context.Canceled)
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		t.Fatalf("RunLocal error = %v, want the joined errors of the peers", err)
+	}
+	for _, peerErr := range joined.Unwrap() {
+		if !errors.Is(peerErr, context.Canceled) {
+			t.Errorf("peer error = %v, want it to wrap %v", peerErr, context.Canceled)
+		}
 	}
 	if got := finals.Load(); got != 0 {
 		t.Errorf("final hook ran %d times, want 0", got)

@@ -1073,28 +1073,50 @@
         │
   readiness               AwaitMesh over PeerConfig: every node has every stream (stall bound 20 s)
         │
-  benchkit.Run            the benchmarks that match sel
+  for each benchmark i that matches sel:
+    Barrier(i, name, hops)  Done quorum calls, rounds 0..hops, until every peer has called them,
+        │                   or ExitGrace(N) = min(3s + 300ms&times;N, 20s); Quiesced(name) on the server
+    benchkit.Run            benchmark i
         │
-  SignalDone              one-way Done to every peer
+  Barrier(n, "", hops)      the final barrier, after the n selected benchmarks; Quiesced("") on the server
         │
-  AwaitPeersDone          until every peer signaled Done, or ExitGrace(N) = min(3s + 300ms&times;N, 20s)
-        │
-  workload.Final(peer, results)   optional; sees every request of the peers, may change the results
+  workload.Final(peer, results)   optional; sees every request and relay of the peers, may change the results
         │
   Stop                    graceful stop that flushes queued requests, Stop after 1 s
         │
   return results          the caller writes the report
         </div>
-        <p class="legend">Figure 2 &mdash; The lifecycle of one peer. An error in setup, readiness, the benchmarks,
-            or the final hook stops the server and returns the error. When <code>ctx</code> ends during the wait for
-            the Done signals, <code>Peer.Run</code> returns its error and skips the final hook.</p>
-        <p>A workload provides only the two hooks. The setup hook registers the services before the server serves,
-            and each <code>Bench</code> closure uses <code>peer.Server().PeerConfig()</code> and
-            <code>peer.Control()</code>. A peer sends its Done signal after its own calls on the same stream, so the
-            final hook observes every request of the peers. The building blocks (<code>AwaitReady</code>,
-            <code>FlushOutbound</code>, <code>SignalDone</code>, <code>AwaitPeersDone</code>, <code>Stop</code>)
-            stay exported for a process that drives several peers in one measurement, as the local mode of the
-            reference binary does.</p>
+        <p class="legend">Figure 2 &mdash; The lifecycle of one peer. <code>hops</code> comes from the
+            <code>RelayHops</code> hook. When the exit grace ends the final barrier, the peer logs the error and calls
+            the final hook. Every other error stops the server and returns the error, without the final hook.</p>
+        <p>A workload provides a setup hook, and optionally the <code>RelayHops</code>, <code>Quiesced</code>, and
+            final hooks. The setup hook registers the services before the server serves. Each <code>Bench</code>
+            closure uses <code>peer.Server().PeerConfig()</code> and <code>peer.Control()</code>.</p>
+        <p>Each round of a barrier is a <code>Done</code> quorum call on the full peer configuration, the peer
+            itself included. A peer replies when every peer has called <code>Done</code> for the same barrier and
+            round. A peer handles the requests of a stream in order. So when a barrier returns, the peer has handled
+            every request that its peers sent before the barrier.</p>
+        <p>A relay protocol forwards requests after its own calls have ended. So a barrier runs one round per
+            relay hop: a relay of hop <em>h</em> leaves its sender before the sender's round-<em>h</em> call, on the
+            same stream. <code>RelayHops</code> returns the longest relay chain of the workload, the same value on
+            every peer. Each handler dispatches its relays before it calls <code>Release</code>. Then each benchmark
+            starts after the relays of the previous one have arrived, and the final hook observes every request and
+            relay of the peers. State that a handler changes after <code>Release</code> can still change after the
+            barrier.</p>
+        <p>The peers leave a barrier at slightly different times. A snapshot that a benchmark takes when it starts
+            can include the first requests of a faster peer. <code>Quiesced(peer, next)</code> runs on the server
+            instead, when the last <code>Done</code> call of the barrier arrives and before the server replies. At
+            that point the peer has handled the requests and relays of the earlier benchmarks, and no peer has
+            started benchmark <code>next</code> (<code>""</code> before the final hook). A workload takes its
+            per-benchmark snapshots of server state there.</p>
+        <p>Each <code>Done</code> call carries the barrier number, the round, the round count, and the next name.
+            When two peers send another round count or next name for the same barrier, the server fails the barrier,
+            and every waiting and later call of that barrier returns the error. A peer whose own barrier returns an
+            error fails the barrier on its server in the same way. So a peer with another <code>RelayHops</code>, or
+            with its benchmarks in another order, stops the run with an error.</p>
+        <p>The building blocks (<code>AwaitReady</code>, <code>FlushOutbound</code>, <code>Barrier</code>,
+            <code>Stop</code>) stay exported for a process that drives several peers in one measurement, as the
+            local mode of the reference binary does.</p>
         <pre><code>w := benchkit.Workload{
     Setup: func(p *benchkit.Peer) ([]benchkit.Bench, error) {
         pb.RegisterMyServiceServer(p.Server(), newHandler(p.Control()))

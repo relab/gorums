@@ -21,9 +21,6 @@ const (
 	_ = gorumsimpl.EnforceVersion(gorumsimpl.MaxVersion - 13)
 )
 
-// Reference imports to suppress errors if they are not otherwise used.
-var _ emptypb.Empty
-
 // ControlClient is the client API for Control quorum calls and
 // multicasts on the client's configuration. If the configuration is empty, no
 // message is sent and the call fails with [gorums.ErrEmptyConfig].
@@ -45,21 +42,11 @@ type ControlClient interface {
 	// clock-offset estimation between peers for one-way latency correction.
 	ClockSync(ctx context.Context, in *ClockSyncRequest) *gorums.Call[*ClockSyncRequest, *ClockSyncResponse]
 
-	// Done is an advisory, one-way signal: a node multicasts it to all peers
-	// once it has finished its own benchmark work and trailing flush. It is
-	// not a barrier — a missing or delayed Done never blocks or fails a run,
-	// it only means the waiting peer falls back to its own timeout. See
-	// benchkit.Peer.AwaitPeersDone.
-	//
-	// Example:
-	//
-	//	err := client.Done(ctx, in).Send()
-	//
-	// To wait for the stream writes:
-	//
-	//	h := client.Done(ctx, in).Async()
-	//	err = h.Wait()
-	Done(ctx context.Context, in *DoneRequest) *gorums.OnewayCall[*DoneRequest]
+	// Done is one round of a barrier. A server replies once every peer has
+	// called Done with the same barrier and round. A server handles the requests
+	// of a stream in order, so a reply also means that the server has handled
+	// every request that the caller sent it earlier. See benchkit.Peer.Barrier.
+	Done(ctx context.Context, in *DoneRequest) *gorums.Call[*DoneRequest, *emptypb.Empty]
 
 	// PeerView returns the server's current connected-peer view: the configured
 	// peers whose streams with the server are not connected. A caller uses it to
@@ -90,8 +77,8 @@ func (c controlClient) ClockSync(ctx context.Context, in *ClockSyncRequest) *gor
 	return gorumsimpl.QuorumCall[*ClockSyncRequest, *ClockSyncResponse](ctx, c.config, in, "benchkit.Control.ClockSync")
 }
 
-func (c controlClient) Done(ctx context.Context, in *DoneRequest) *gorums.OnewayCall[*DoneRequest] {
-	return gorumsimpl.Multicast(ctx, c.config, in, "benchkit.Control.Done")
+func (c controlClient) Done(ctx context.Context, in *DoneRequest) *gorums.Call[*DoneRequest, *emptypb.Empty] {
+	return gorumsimpl.QuorumCall[*DoneRequest, *emptypb.Empty](ctx, c.config, in, "benchkit.Control.Done")
 }
 
 func (c controlClient) PeerView(ctx context.Context, in *PeerViewRequest) *gorums.Call[*PeerViewRequest, *PeerViewResponse] {
@@ -108,7 +95,7 @@ type ControlServer interface {
 	Start(gorums.ServerContext, *StartRequest) (*StartResponse, error)
 	Stop(gorums.ServerContext, *StopRequest) (*Result, error)
 	ClockSync(gorums.ServerContext, *ClockSyncRequest) (*ClockSyncResponse, error)
-	Done(gorums.ServerContext, *DoneRequest)
+	Done(gorums.ServerContext, *DoneRequest) (*emptypb.Empty, error)
 	PeerView(gorums.ServerContext, *PeerViewRequest) (*PeerViewResponse, error)
 }
 
@@ -140,9 +127,13 @@ func RegisterControlServer(srv *gorums.Server, impl ControlServer) {
 		send(resp)
 		return nil
 	})
-	srv.RegisterHandler("benchkit.Control.Done", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
+	srv.RegisterHandler("benchkit.Control.Done", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := gorums.AsProto[*DoneRequest](in)
-		impl.Done(ctx, req)
+		resp, err := impl.Done(ctx, req)
+		if err != nil {
+			return err
+		}
+		send(resp)
 		return nil
 	})
 	srv.RegisterHandler("benchkit.Control.PeerView", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {

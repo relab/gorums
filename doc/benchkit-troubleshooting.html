@@ -236,25 +236,25 @@
         file when its own window ends.
     </div>
     <div class="timeline-item ok">
-        <strong>Exit synchronization (symmetric topology).</strong>
-        There is no exit barrier. After finishing its window and trailing flush, a node multicasts a best-effort
-        <code>Done</code> signal to its peers and then waits until every peer has signaled Done <em>or</em> a
-        grace ceiling elapses, whichever comes first
-        (<code>SignalDone</code> / <code>AwaitPeersDone</code> of <code>benchkit.Peer</code>).
-        The ceiling is <code>ExitGrace(N) = min(3s + 300ms&times;N, 20s)</code>. In a healthy run all nodes finish
-        within milliseconds of each other and exit via the Done signals long before the ceiling; the ceiling only
-        matters when a Done never arrives. Because the Done send ignores per-peer errors and the wait always
-        falls back to the ceiling, exit relies only on <em>outbound</em> reachability &mdash; the direction that
-        stayed healthy even on hosts with broken inbound (<a href="#catalog">&sect;4.1</a>).
+        <strong>Barriers (symmetric topology).</strong>
+        Every node waits in a barrier before each benchmark and before it exits (<code>Barrier</code> of
+        <code>benchkit.Peer</code>). Each round of a barrier is a <code>Done</code> quorum call to every peer, and a
+        node replies when every peer has called <code>Done</code> for that barrier and round. A barrier ends at the
+        latest after <code>ExitGrace(N) = min(3s + 300ms&times;N, 20s)</code>. The error names the peers whose
+        <code>Done</code> has not arrived. A barrier error before a benchmark fails the run. When the exit grace
+        ends the final barrier, the node logs the error and exits with its results. In a healthy run all nodes finish
+        within milliseconds of each other, and the barriers end long before the ceiling. A barrier needs
+        <code>Done</code> calls and replies in both directions between every pair of nodes, so a node with broken
+        inbound reachability (<a href="#catalog">&sect;4.1</a>) fails the run.
     </div>
     <div class="timeline-item ok">
         <strong>Straggler tolerance.</strong>
         A node that is still running after its peers have finished and closed their listeners will see
-        <em>connection refused</em> or <em>incomplete call</em> errors. Once enough peers have signaled Done that
-        the failing phase could no longer succeed (<code>quorumRunOver</code> /
-        <code>anyPeerFinished</code>), the straggler treats this as the expected end of the run &mdash; it stops
-        cleanly and keeps its results &mdash; rather than exiting with an error. Failures <em>before</em> any peer
-        has signaled Done are still genuine faults and fail the run.
+        <em>connection refused</em> or <em>incomplete call</em> errors. Once enough peers wait in the final barrier
+        that the failing phase can no longer succeed (<code>quorumRunOver</code> / <code>anyPeerFinished</code>),
+        the straggler treats this as the expected end of the run: it stops cleanly and keeps its results. A peer
+        that waits in a barrier before a benchmark still serves its peers, so only the final barrier counts. Failures while no
+        peer waits in the final barrier are genuine faults and fail the run.
     </div>
     <div class="timeline-item ok">
         <strong>Collection &amp; manifest.</strong>
@@ -423,9 +423,10 @@ Removing DNS from <code>WithNodeList</code> itself remains a gorums API question
 <p><strong>Symptom.</strong> Type B: fast nodes finish and exit; stragglers later hit connection-refused /
 incomplete-call / <code>clock sync incomplete: got offsets for k of N peers</code> against the exited peers and
 the run fails with partial results.</p>
-<p>The symmetric exit is a best-effort <code>Done</code> signal plus a grace-ceiling race
-(<a href="#lifecycle">&sect;1</a>), with the ceiling at <code>min(3s + 300ms&times;N, 20s)</code>. A straggler
-whose calls fail against peers that already signaled Done treats that as the expected end of the run and stops
+<p>The symmetric exit is a barrier bounded by a grace ceiling (<a href="#lifecycle">&sect;1</a>), with the
+ceiling at <code>min(3s + 300ms&times;N, 20s)</code>. Fast nodes exit before a straggler only when the ceiling
+ends their final barrier. A straggler whose calls then fail against peers that wait in, or have left, the
+final barrier treats that as the expected end of the run and stops
 cleanly with its results (<code>quorumRunOver</code>/<code>anyPeerFinished</code>), and degraded-run flagging
 separates "one node was pathologically slow" from "the run is unusable". The straggler's clean stop is also why the
 flagging is two-sided: a straggler whose window outlives its peers' can report far <em>more</em> operations than

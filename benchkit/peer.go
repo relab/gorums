@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"regexp"
@@ -20,19 +21,17 @@ import (
 // Peer is one gorums server of a peer-to-peer benchmark run, together with
 // the [Control] service registered on it. Every peer of the run calls every
 // other peer, and the Control service of each peer answers the readiness and
-// Done calls of the others.
+// barrier calls of the others.
 type Peer struct {
 	srv  *gorums.Server
 	ctrl *Control
 }
 
 // NewPeer returns a Peer for srv, which must have peers ([gorums.WithPeers])
-// and must not serve yet. NewPeer registers a new [Control] on srv and arms its
-// Done tracking for the peers of srv.
+// and must not serve yet. NewPeer registers a new [Control] on srv.
 func NewPeer(srv *gorums.Server) *Peer {
 	ctrl := NewControl()
 	RegisterControlServer(srv, ctrl)
-	ctrl.ArmDone(srv.PeerConfig().Size())
 	return &Peer{srv: srv, ctrl: ctrl}
 }
 
@@ -133,42 +132,79 @@ func unresponsivePeers(cfg Config) string {
 	return strings.Join(details, ", ")
 }
 
-// SignalDone tells every peer of p that p has finished its own benchmark work
-// and will send no further calls. A peer waits for these signals in
-// [Peer.AwaitPeersDone]. The signal is advisory, so SignalDone logs a send
-// error and returns.
+// Barrier returns nil when every peer of p, p included, has called Barrier
+// with the same barrier number, next name, and relayHops. The next name tells
+// what the peers start after the barrier. An empty name marks the final
+// barrier, which [Control.DoneCount] counts. Barrier runs relayHops+1 rounds.
+// Each round is a Done quorum call on the peer configuration of p, and it
+// starts when the previous round has returned.
 //
-// SignalDone returns at the latest after [ExitGrace] of the peer count, the
-// time a peer waits for the signal. It returns once the signal is queued on
-// every stream. [Peer.Stop] keeps the streams sending while the peers end
-// theirs, so a queued signal normally reaches each peer before the process
-// exits.
-func (p *Peer) SignalDone(ctx context.Context) {
-	out := p.srv.PeerConfig()
-	ctx, cancel := context.WithTimeout(ctx, ExitGrace(out.Size()))
-	defer cancel()
-	if err := NewControlClient(out).Done(ctx, &DoneRequest{}).Async().Wait(); err != nil {
-		Logf("Done signal from %s: %v\n", p, err)
+// When Barrier returns nil, p has handled every request that a peer sent it
+// before that peer called Barrier. p has also handled every relay of such a
+// request along at most relayHops hops. This holds under these conditions:
+//
+//   - Each peer calls Barrier once per barrier number.
+//   - Each peer sends its requests and relays on the nodes of its peer
+//     configuration, which carry the Done calls.
+//   - Each handler dispatches its relays before it calls
+//     [gorums.ServerContext.Release].
+//
+// A handler that changes state after Release can still change it after
+// Barrier returns.
+//
+// ctx bounds Barrier. On an error, Barrier fails the barrier on the server of
+// p, so the waiting and later Done calls of the barrier on p return an error.
+// The error names the barrier and round, the peers whose Done call has not
+// reached p, and the peers with a recorded stream or call error. It wraps the
+// cause of ctx when ctx has ended. Barrier returns an error at once if
+// relayHops is outside [0, math.MaxUint32).
+func (p *Peer) Barrier(ctx context.Context, barrier uint32, next string, relayHops int) error {
+	rounds, err := roundCount(relayHops)
+	if err != nil {
+		return fmt.Errorf("barrier %d: %w", barrier, err)
 	}
+	cfg := p.srv.PeerConfig()
+	for round := range rounds {
+		req := DoneRequest_builder{Barrier: barrier, Round: round, Rounds: rounds, Next: next}.Build()
+		if _, err := NewControlClient(cfg).Done(ctx, req).Threshold(cfg.Size()); err != nil {
+			err = p.barrierError(ctx, barrier, round, err)
+			p.ctrl.abandon(barrier, err)
+			return err
+		}
+	}
+	return nil
 }
 
-// AwaitPeersDone returns nil once every peer of p has signaled Done (see
-// [Peer.SignalDone]). When ctx ends first, it returns an error that names the
-// peers without a signal and wraps ctx.Err(). A peer sends its Done signal
-// after its own calls on the same stream, so a nil return means that p has
-// received every request that its peers sent before their signals.
-func (p *Peer) AwaitPeersDone(ctx context.Context) error {
-	select {
-	case <-p.ctrl.DoneCh():
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("no Done signal from node(s) %v: %w", p.ctrl.MissingDone(), ctx.Err())
+// barrierError returns err, the error of round of barrier, extended with the
+// peers whose Done call has not reached p, the peers with a recorded stream or
+// call error, and the cause of ctx when ctx has ended.
+func (p *Peer) barrierError(ctx context.Context, barrier, round uint32, err error) error {
+	cfg := p.srv.PeerConfig()
+	err = fmt.Errorf("barrier %d round %d: %w", barrier, round, err)
+	if missing := p.ctrl.missingDone(barrier, round, cfg); len(missing) > 0 {
+		err = fmt.Errorf("%w; no Done from node(s) %v", err, missing)
 	}
+	if unresponsive := unresponsivePeers(cfg); unresponsive != "" {
+		err = fmt.Errorf("%w; unresponsive peers: %s", err, unresponsive)
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		err = fmt.Errorf("%w: %w", err, cause)
+	}
+	return err
 }
 
-// Stop stops the server of p so that a one-way request queued just before the
-// stop, such as the Done signal of [Peer.SignalDone], normally reaches its
-// peer before the process exits. Stop returns within one second.
+// roundCount returns the number of rounds of a barrier with relayHops relay
+// hops. It returns an error if relayHops is outside [0, math.MaxUint32).
+func roundCount(relayHops int) (uint32, error) {
+	if relayHops < 0 || int64(relayHops) >= math.MaxUint32 {
+		return 0, fmt.Errorf("relayHops %d is outside [0, %d)", relayHops, uint32(math.MaxUint32))
+	}
+	return uint32(relayHops) + 1, nil
+}
+
+// Stop stops the server of p so that a request or reply queued just before
+// the stop, such as a reply of the last round of [Peer.Barrier], normally
+// reaches its peer before the process exits. Stop returns within one second.
 func (p *Peer) Stop() {
 	stopFlushed(p.srv, stopFlushBound)
 }
@@ -183,25 +219,52 @@ type Workload struct {
 	// Setup registers the services of the workload on the server of the peer
 	// and returns its benchmarks. Setup runs before the server serves.
 	Setup func(*Peer) ([]Bench, error)
-	// Final, if set, runs after every peer has signaled Done, or after the exit
-	// grace period, so it observes the requests of the peers on this server.
+	// RelayHops, if set, returns the relay hops of every barrier of the run
+	// (see [Peer.Barrier]). The value is the longest chain of relays that a
+	// call of the workload starts. Every peer returns the same value. Nil
+	// means 0, for a workload without relays.
+	RelayHops func(p *Peer) int
+	// Quiesced, if set, runs on the server of p when a barrier of [Peer.Run]
+	// completes there. next is the name of the benchmark after the barrier,
+	// or "" before Final. At that point p has handled the requests and relays
+	// of the earlier benchmarks that [Peer.Barrier] covers, and no peer has
+	// started benchmark next. A workload takes its per-benchmark snapshots of
+	// server state here. A snapshot includes the state that handlers change
+	// before they call [gorums.ServerContext.Release]. The barrier waits for
+	// Quiesced. Quiesced runs only for a barrier that completes.
+	Quiesced func(p *Peer, next string)
+	// Final, if set, runs after the final barrier of the run (see
+	// [Peer.Barrier]), or after the exit grace ends that barrier. It observes
+	// the state that the requests of the peers changed before Release.
 	// It can change the results before [Peer.Run] returns them.
 	Final func(*Peer, []*Result) error
 }
 
-// Run runs the whole lifecycle of p for one benchmark run and returns the
-// results of the benchmarks of w that match sel. Run calls w.Setup, serves,
-// waits until the mesh of the run is complete (see [Peer.AwaitReady]), and runs
-// the benchmarks with [Run]. It then signals Done, waits for the Done signals
-// of its peers up to [ExitGrace] of the peer count, calls w.Final, and stops
-// the server (see [Peer.Stop]). Run stops the server on every return, and
-// returns at the first error of a step. When ctx ends during the wait for the
-// Done signals, Run returns an error that wraps ctx.Err() and skips w.Final.
+// Run runs the lifecycle of p for one benchmark run. It returns the results
+// of the benchmarks of w that match sel, sorted by name. Run calls w.Setup,
+// serves, and waits until the mesh of the run is complete (see
+// [Peer.AwaitReady]). Then it runs a barrier before each benchmark, and a
+// final barrier before w.Final (see [Peer.Barrier]). Each barrier ends at the
+// latest after [ExitGrace] of the peer count. When the exit grace ends the
+// final barrier, Run logs the error and calls w.Final. Run returns at every
+// other error, without w.Final. It stops the server on every return (see
+// [Peer.Stop]).
 func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Options) ([]*Result, error) {
 	defer p.Stop()
 	benches, err := w.Setup(p)
 	if err != nil {
 		return nil, fmt.Errorf("%s: setup: %w", p, err)
+	}
+	hops := 0
+	if w.RelayHops != nil {
+		hops = w.RelayHops(p)
+	}
+	selected := slices.DeleteFunc(slices.Clone(benches), func(b Bench) bool { return !sel.MatchString(b.Name) })
+	if len(selected) == 0 {
+		return nil, fmt.Errorf("%s: no benchmarks match %q", p, sel)
+	}
+	if w.Quiesced != nil {
+		p.ctrl.quiesced = func(next string) { w.Quiesced(p, next) }
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- p.srv.ListenAndServe() }()
@@ -218,25 +281,22 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 		}
 	}
 
-	results, err := Run(ctx, sel, benches, opts)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", p, err)
+	var results []*Result
+	for i, b := range selected {
+		if err := p.awaitPeers(ctx, uint32(i), b.Name, hops); err != nil {
+			return nil, err
+		}
+		result, err := Run(ctx, sel, []Bench{b}, opts)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		results = append(results, result...)
 	}
-
-	grace := ExitGrace(p.srv.PeerConfig().Size())
-	Logf("[%s %s] benchmarks complete; signaling Done, waiting up to %v for peers\n", time.Now().Format(time.TimeOnly), p, grace)
-	p.SignalDone(ctx)
-	start := time.Now()
-	doneCtx, cancel := context.WithTimeout(ctx, grace)
-	err = p.AwaitPeersDone(doneCtx)
-	cancel()
-	switch {
-	case err != nil && ctx.Err() != nil:
-		return nil, fmt.Errorf("%s: %w", p, err)
-	case err != nil:
-		Logf("[%s %s] exit grace ended after %v: %v\n", time.Now().Format(time.TimeOnly), p, time.Since(start), err)
-	default:
-		Logf("[%s %s] all peers done after %v\n", time.Now().Format(time.TimeOnly), p, time.Since(start))
+	slices.SortStableFunc(results, func(a, b *Result) int {
+		return strings.Compare(a.GetConfig().GetName(), b.GetConfig().GetName())
+	})
+	if err := p.awaitPeers(ctx, uint32(len(selected)), "", hops); err != nil {
+		return nil, err
 	}
 
 	if w.Final != nil {
@@ -245,6 +305,28 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 		}
 	}
 	return results, nil
+}
+
+// awaitPeers runs [Peer.Barrier] for up to [ExitGrace] of the peer count. For
+// the final barrier, next is empty, and awaitPeers logs an exit grace timeout
+// and returns nil. It returns every other error.
+func (p *Peer) awaitPeers(ctx context.Context, barrier uint32, next string, relayHops int) error {
+	grace := ExitGrace(p.srv.PeerConfig().Size())
+	Logf("[%s %s] barrier %d: waiting up to %v for peers\n", time.Now().Format(time.TimeOnly), p, barrier, grace)
+	start := time.Now()
+	barrierCtx, cancel := context.WithTimeout(ctx, grace)
+	err := p.Barrier(barrierCtx, barrier, next, relayHops)
+	cancel()
+	switch {
+	case err == nil:
+		Logf("[%s %s] barrier %d: all peers arrived after %v\n", time.Now().Format(time.TimeOnly), p, barrier, time.Since(start))
+		return nil
+	case next == "" && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded):
+		Logf("[%s %s] barrier %d: exit grace ended after %v: %v\n", time.Now().Format(time.TimeOnly), p, barrier, time.Since(start), err)
+		return nil
+	default:
+		return fmt.Errorf("%s: %w", p, err)
+	}
 }
 
 // RunLocal runs n peers in this process, each with [Peer.Run], and returns
@@ -284,15 +366,16 @@ func RunLocal(ctx context.Context, n int, sel *regexp.Regexp, w Workload, opts O
 // stopFlushBound caps how long [Peer.Stop] waits for a graceful stop.
 const stopFlushBound = time.Second
 
-// stopFlushed stops srv so that a one-way request queued just before the stop
-// reaches its peer. [gorums.Server.GracefulStop] first waits until the peers
-// have ended the streams that they dialed to srv. The streams that srv dialed
-// keep sending during that wait, which normally gives a request queued before
-// the stop the time to leave the queue. GracefulStop then drains the streams
-// that srv dialed, and a request still queued at that point fails with
+// stopFlushed stops srv so that a request or reply queued just before the
+// stop reaches its peer. [gorums.Server.GracefulStop] first waits until the
+// peers have ended the streams that they dialed to srv, and it sends the
+// replies of its handlers on those streams. The streams that srv dialed keep
+// sending during that wait, which normally gives a request queued before the
+// stop the time to leave the queue. GracefulStop then drains the streams that
+// srv dialed, and a request still queued at that point fails with
 // [gorums.ErrNodeClosed]. [gorums.Server.Stop] discards every queued request
-// at once, so the last node to finish would exit without its peers seeing its
-// Done, and they would wait out their grace period.
+// and reply at once, so the last node to finish its barrier would exit before
+// its peers have its last replies, and they would wait out their grace period.
 //
 // A graceful stop also waits for running handlers and for slow peers, so after
 // bound stopFlushed calls [gorums.Server.Stop] and returns without waiting for
@@ -312,10 +395,10 @@ func stopFlushed(srv *gorums.Server, bound time.Duration) {
 	srv.Stop()
 }
 
-// ExitGrace returns how long a peer of a run with numNodes nodes waits, after
-// its own benchmark work, for the Done signals of its peers. Most runs finish
-// within milliseconds of each other, so the signals arrive long before this
-// bound. The bound matters when a signal is lost or the whole run is slow. It
+// ExitGrace returns how long a peer of a run with numNodes nodes waits in a
+// barrier for its peers (see [Peer.Barrier]). Most runs finish within
+// milliseconds of each other, so a barrier ends long before this bound. The
+// bound matters when a peer fails or the whole run is slow. It
 // grows with the run size, because the skew between the nodes' start times
 // grows with it, and it is at most 20 seconds.
 func ExitGrace(numNodes int) time.Duration {
