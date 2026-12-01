@@ -198,13 +198,18 @@ Inside a bubble, pass `gorumstest.SkipGoleak()` to `Config`, `Node`, `Servers`, 
 
 A project that builds on Gorums uses `gorumstest` for its own tests.
 `gorumstest.LocalServers` returns a started peer group.
-With `gorumstest.Unstarted()`, it returns the servers before they serve, for application code that calls `ListenAndServe` itself.
+With `gorumstest.Unstarted()`, it leaves the `ListenAndServe` call of each server to the caller, for application code that starts its own server.
+Each server already connects to its peers, so under `WithStreamDedup` a serving peer can call a server before that server serves.
+Register the handlers of every server before the first server serves.
 
 ```go
 srvs := gorumstest.LocalServers(t, 3, gorumstest.Unstarted(), gorumstest.SkipGoleak())
-for _, srv := range srvs {
-	replica := NewReplica(srv, gorumstest.DialOptions(t)) // Start calls srv.ListenAndServe
-	go replica.Start(ctx)
+replicas := make([]*Replica, len(srvs))
+for i, srv := range srvs {
+	replicas[i] = NewReplica(srv, gorumstest.DialOptions(t)) // registers the handlers on srv
+}
+for _, replica := range replicas {
+	go replica.Start(ctx) // calls srv.ListenAndServe
 }
 ```
 
