@@ -104,7 +104,7 @@ func LocalServers(t testing.TB, n int, opts ...Option) []*gorums.Server {
 func localServerOptions(t testing.TB, opts []Option) []gorums.LocalServerOption {
 	localOpts := []gorums.LocalServerOption{
 		gorums.WithLocalOptions(DialOptions(t)),
-		gorums.WithLocalListeners(servers.ListenFunc(t)),
+		gorums.WithLocalListeners(ListenFunc(t)),
 		gorums.WithLocalOptions(ServerLogger(t)),
 	}
 	for _, opt := range opts {

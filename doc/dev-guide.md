@@ -193,6 +193,14 @@ A test inside a `testing/synctest` bubble that waits on fake time calls `gorumst
 The bubble's fake clock advances only when every goroutine in it is durably blocked, and a goroutine that waits on real network I/O never is.
 The default build runs such a test over bufconn.
 
+### Test Helpers for Other Projects
+
+A project that builds on Gorums uses `gorumstest` for its own tests.
+`gorumstest.DialOptions(t)` reaches every server that `gorumstest` creates for the same `t`.
+Pass it to each configuration that the application creates.
+When the application creates its own servers, `gorumstest.ListenFunc(t)` returns a function that creates listeners that `DialOptions(t)` reaches.
+Pass it to `gorums.WithLocalListeners`, or call it to get a listener for `Server.Serve`.
+
 ### Property Tests and Fuzzing
 
 Runtime property tests use `pgregory.net/rapid` with standard test assertions.
