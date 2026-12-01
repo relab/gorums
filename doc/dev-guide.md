@@ -213,6 +213,8 @@ Pass it to each configuration that the application creates.
 When the application creates its own servers, `gorumstest.ListenFunc(t)` returns a function that creates listeners that `DialOptions(t)` reaches.
 Pass it to `gorums.WithLocalListeners`, or call it to get a listener for `Server.Serve`.
 
+The helpers share one goroutine-leak check per test, which runs after the servers of every helper call have stopped.
+
 ### Property Tests and Fuzzing
 
 Runtime property tests use `pgregory.net/rapid` with standard test assertions.

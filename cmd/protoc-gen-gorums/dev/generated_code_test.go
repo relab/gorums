@@ -208,10 +208,7 @@ func TestGeneratedCodeClient(t *testing.T) {
 	})
 
 	// otherNode belongs to a second configuration; its server's tag is 100.
-	// The goroutine leak check of the first configuration runs last and
-	// covers both, so the second skips its own check, which would otherwise
-	// run while the first configuration is still open.
-	otherNode := gorumstest.Node(t, newTaggedServer(100), gorumstest.SkipGoleak())
+	otherNode := gorumstest.Node(t, newTaggedServer(100))
 	if slices.Contains(config.Nodes(), otherNode) {
 		t.Fatalf("node %v is in the configuration", otherNode)
 	}

@@ -252,9 +252,6 @@ func TestServerGracefulStopDrainsExtendedPeerNodes(t *testing.T) {
 	})
 	addrs := gorumstest.Servers(t, 1, func(int) gorumstest.ServerIface { return peer })
 	srv := gorumstest.LocalServers(t, 1)[0]
-	// Stop the peer before the goroutine-leak check that LocalServers
-	// registered; Servers stops it again, which does nothing.
-	t.Cleanup(peer.Stop)
 	peerID := srv.NodeID() + 1
 	cfg, err := srv.PeerConfig().Extend(gorums.NodeMap(map[gorums.ID]mock.NodeAddr{peerID: mock.NodeAddr(addrs[0])}))
 	if err != nil {

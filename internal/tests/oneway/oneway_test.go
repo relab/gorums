@@ -96,11 +96,7 @@ func (c *cluster) received(t *testing.T, i, want int) []uint64 {
 // ephemeral port range.
 //
 // The lookup must be called from the goroutine running t, not from a subtest,
-// since it registers servers and cleanup on t. Only the first cluster
-// registers a goroutine leak check: cleanup functions run in reverse
-// registration order, so that check runs after every cluster has been torn
-// down, whereas a check registered by a later cluster would run while earlier
-// clusters are still serving.
+// since it registers servers and cleanup on t.
 func clusters(t *testing.T) func(cfgSize int) *cluster {
 	cache := make(map[int]*cluster)
 	return func(cfgSize int) *cluster {
@@ -109,11 +105,7 @@ func clusters(t *testing.T) func(cfgSize int) *cluster {
 			c.reset()
 			return c
 		}
-		var opts []gorumstest.Option
-		if len(cache) > 0 {
-			opts = append(opts, gorumstest.SkipGoleak())
-		}
-		cfg, srvs := setupWithNodeMap(t, cfgSize, opts...)
+		cfg, srvs := setupWithNodeMap(t, cfgSize)
 		c := &cluster{cfg: cfg, srvs: srvs}
 		cache[cfgSize] = c
 		return c
@@ -123,7 +115,7 @@ func clusters(t *testing.T) func(cfgSize int) *cluster {
 // setupWithNodeMap sets up servers and configuration with sequential node IDs
 // (1, 2, 3, ...) matching the server array indices. This is needed for tests like
 // TestMulticastPerNode that verify per-node message transformations based on node ID.
-func setupWithNodeMap(t testing.TB, cfgSize int, opts ...gorumstest.Option) (cfg oneway.Config, srvs []*onewaySrv) {
+func setupWithNodeMap(t testing.TB, cfgSize int) (cfg oneway.Config, srvs []*onewaySrv) {
 	t.Helper()
 	srvs = make([]*onewaySrv, cfgSize)
 	for i := range cfgSize {
@@ -133,7 +125,7 @@ func setupWithNodeMap(t testing.TB, cfgSize int, opts ...gorumstest.Option) (cfg
 		srv := gorums.NewServer()
 		oneway.RegisterOnewayTestServer(srv, srvs[i])
 		return srv
-	}, opts...)
+	})
 	return cfg, srvs
 }
 

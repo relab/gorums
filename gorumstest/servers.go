@@ -57,8 +57,8 @@ func Servers(t testing.TB, numServers int, srvFn func(i int) ServerIface, opts .
 
 // startServers starts numServers servers for [Servers], [Config], and [Node],
 // and returns their addresses and a function that stops all of them. It
-// registers the goroutine-leak check first and the server cleanup second, so
-// the servers stop after every cleanup registered later and before the check.
+// registers the goroutine-leak check before the server cleanup, so the
+// servers stop after every cleanup registered later and before the check.
 // It stores the variadic stop function for [WithStopFunc].
 func (to *testOptions) startServers(t testing.TB, numServers int, srvFn func(i int) ServerIface) ([]string, func()) {
 	t.Helper()
@@ -96,7 +96,7 @@ func (to *testOptions) startServers(t testing.TB, numServers int, srvFn func(i i
 func LocalServers(t testing.TB, n int, opts ...Option) []*gorums.Server {
 	t.Helper()
 	testOpts := extractLocalTestOptions(opts)
-	// Register goleak check FIRST so it runs LAST (after all other cleanup)
+	// Register goleak check BEFORE the server cleanup so it runs AFTER it
 	verifyNoLeaks(t, testOpts.skipGoleak)
 
 	srvs, stop, err := gorums.NewLocalServers(n, testOpts.localServerOptions(t)...)
@@ -104,7 +104,7 @@ func LocalServers(t testing.TB, n int, opts ...Option) []*gorums.Server {
 		t.Fatal(err)
 	}
 
-	// Register server cleanup SECOND so it runs BEFORE goleak check
+	// Register server cleanup AFTER the goleak check so it runs BEFORE it
 	t.Cleanup(stop)
 
 	if !testOpts.unstarted {

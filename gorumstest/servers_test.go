@@ -103,6 +103,24 @@ func TestServersSynctest(t *testing.T) {
 	})
 }
 
+// TestServersLeakCheckAfterLaterHelper verifies that the goroutine-leak check
+// of a test runs after the servers of every helper call have stopped.
+func TestServersLeakCheckAfterLaterHelper(t *testing.T) {
+	gorumstest.Servers(t, 1, nil)
+	gorumstest.LocalServers(t, 1)
+	gorumstest.Node(t, nil)
+}
+
+// TestServersSkipGoleakLaterHelper verifies that SkipGoleak in a later helper
+// call disables the goroutine-leak check that an earlier call registered.
+func TestServersSkipGoleakLaterHelper(t *testing.T) {
+	gorumstest.SkipIntegration(t)
+	synctest.Test(t, func(t *testing.T) {
+		gorumstest.Servers(t, 1, nil)
+		gorumstest.LocalServers(t, 1, gorumstest.SkipGoleak())
+	})
+}
+
 // TestServersUnsupportedOption verifies that Servers panics on an Option that
 // applies to a configuration, which Servers does not create.
 func TestServersUnsupportedOption(t *testing.T) {
