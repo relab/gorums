@@ -137,7 +137,7 @@ func extractTestOptions(opts []Option) testOptions {
 type localTestOptions struct {
 	localOpts  []gorums.LocalServerOption // the gorums options, in the order given
 	skipGoleak bool                       // skip goleak checks (useful for synctest)
-	unstarted  bool                       // return the servers before they serve
+	unstarted  bool                       // leave the ListenAndServe calls to the caller
 }
 
 // localServerOptions returns the options that [LocalServers] passes to
@@ -276,21 +276,25 @@ func SkipGoleak() Option {
 	return skipGoleakProvider{}
 }
 
-// unstartedProvider is an Option that makes LocalServers return its servers
-// before they serve.
+// unstartedProvider is an Option that makes LocalServers leave the
+// ListenAndServe calls to the caller.
 type unstartedProvider struct{}
 
-// Unstarted returns an Option that makes [LocalServers] return its servers
-// before they serve. The caller, or the code under test, starts each server
-// with [gorums.Server.ListenAndServe]. Each server already has its listener,
-// so [gorums.Server.Addr] reports its address.
-//
-// Usage:
+// Unstarted returns an Option that makes [LocalServers] leave the
+// [gorums.Server.ListenAndServe] call of each server to the caller or the
+// code under test. Each server already has its listener, so
+// [gorums.Server.Addr] reports its address, and it already connects to its
+// peers. Under [gorums.WithStreamDedup], a serving peer can therefore call a
+// server before that server serves. Register the handlers of every server
+// before the first server serves:
 //
 //	srvs := gorumstest.LocalServers(t, 3, gorumstest.Unstarted())
-//	for _, srv := range srvs {
-//		replica := NewReplica(srv) // Start calls srv.ListenAndServe
-//		go replica.Start(ctx)
+//	replicas := make([]*Replica, len(srvs))
+//	for i, srv := range srvs {
+//		replicas[i] = NewReplica(srv) // registers the handlers on srv
+//	}
+//	for _, replica := range replicas {
+//		go replica.Start(ctx) // calls srv.ListenAndServe
 //	}
 func Unstarted() Option {
 	return unstartedProvider{}

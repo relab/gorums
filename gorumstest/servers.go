@@ -72,12 +72,13 @@ func (to *testOptions) startServers(t testing.TB, numServers int, srvFn func(i i
 	return addrs, stopAllFn
 }
 
-// LocalServers returns n started Gorums servers forming a symmetric peer
-// group (see [gorums.NewLocalServers]), connected in memory in the default
-// build and over localhost TCP under the integration build tag. Each
-// server auto-creates a peer [gorums.Config] over the group, accessible
-// via [gorums.Server.PeerConfig]. The servers are automatically stopped
-// when the test finishes via t.Cleanup.
+// LocalServers returns n Gorums servers forming a symmetric peer group (see
+// [gorums.NewLocalServers]), connected in memory in the default build and
+// over localhost TCP under the integration build tag. It starts each server,
+// unless [Unstarted] is given. Each server auto-creates a peer
+// [gorums.Config] over the group, accessible via [gorums.Server.PeerConfig].
+// The servers are automatically stopped when the test finishes via
+// t.Cleanup.
 //
 // Goroutine leak detection via goleak is automatically enabled and runs after
 // all other cleanup functions complete.
@@ -89,7 +90,7 @@ func (to *testOptions) startServers(t testing.TB, numServers int, srvFn func(i i
 //     configuration after [DialOptions];
 //   - a [gorums.LocalServerOption], such as
 //     [gorums.WithLocalOptionFunc] for options that differ per server;
-//   - [Unstarted], to return the servers before they serve;
+//   - [Unstarted], to leave the ListenAndServe calls to the caller;
 //   - [SkipGoleak], to disable the goroutine leak detection.
 //
 // LocalServers panics on an Option of any other type.
