@@ -9,6 +9,7 @@ package gorumstest
 
 import (
 	"context"
+	"net"
 	"testing"
 	"time"
 
@@ -120,11 +121,39 @@ func InsecureDialOptions(_ testing.TB) gorums.DialOption {
 }
 
 // DialOptions returns a [gorums.DialOption] for connecting to servers
-// started by [Servers], [Config], or [Node]: an in-memory
-// bufconn dialer in the default build, or insecure real-network credentials
-// under the integration build tag.
+// started by [Servers], [Config], [Node], or [LocalServers], and to servers on
+// listeners from [ListenFunc], for the same t: an in-memory bufconn dialer in
+// the default build, or insecure real-network credentials under the
+// integration build tag.
 func DialOptions(t testing.TB) gorums.DialOption {
 	return gorums.WithGRPCDialOptions(servers.DialOptions(t)...)
+}
+
+// ListenFunc returns a function that creates a listener with a unique
+// address, which [DialOptions] for the same t reaches: an in-memory bufconn
+// listener in the default build, or a TCP listener on a random localhost port
+// under the integration build tag. Each listener is closed when the test
+// finishes.
+//
+// Use it for servers that the test or the code under test creates, where
+// [LocalServers] and [Servers] do not fit. Pass it to
+// [gorums.WithLocalListeners], or call the returned function for the listener
+// of a [gorums.Server.Serve] call:
+//
+//	srvs, stop, err := gorums.NewLocalServers(3,
+//		gorums.WithLocalListeners(gorumstest.ListenFunc(t)),
+//		gorums.WithLocalOptions(gorumstest.DialOptions(t)),
+//	)
+func ListenFunc(t testing.TB) func() (net.Listener, error) {
+	listen := servers.ListenFunc(t)
+	return func() (net.Listener, error) {
+		lis, err := listen()
+		if err != nil {
+			return nil, err
+		}
+		t.Cleanup(func() { _ = lis.Close() })
+		return lis, nil
+	}
 }
 
 // SkipIntegration skips t under the integration build tag, where [Config],

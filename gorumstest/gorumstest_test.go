@@ -105,6 +105,50 @@ func TestGorumstestCollect(t *testing.T) {
 	}
 }
 
+// TestGorumstestListenFunc verifies that servers on listeners from ListenFunc
+// are reachable with DialOptions for the same test.
+func TestGorumstestListenFunc(t *testing.T) {
+	const n = 3
+	srvs, stop, err := gorums.NewLocalServers(n,
+		gorums.WithLocalListeners(gorumstest.ListenFunc(t)),
+		gorums.WithLocalOptions(gorumstest.DialOptions(t)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	addrs := make(map[string]bool)
+	for _, srv := range srvs {
+		addrs[srv.Addr()] = true
+		go srv.ListenAndServe()
+	}
+	if len(addrs) != n {
+		t.Errorf("listeners have %d distinct addresses; want %d", len(addrs), n)
+	}
+	gorumstest.WaitForPeers(t, srvs)
+}
+
+// TestGorumstestListenFuncClosesListener verifies that a listener from
+// ListenFunc is closed when its test finishes.
+func TestGorumstestListenFuncClosesListener(t *testing.T) {
+	var lis net.Listener
+	t.Run("Sub", func(t *testing.T) {
+		var err error
+		if lis, err = gorumstest.ListenFunc(t)(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	errs := make(chan error, 1)
+	go func() {
+		_, err := lis.Accept()
+		errs <- err
+	}()
+	if got := gorumstest.Collect(t, time.Second, 1, errs); len(got) != 1 || got[0] == nil {
+		_ = lis.Close()
+		t.Errorf("Accept after the test finished = %v; want one error from a closed listener", got)
+	}
+}
+
 // linuxEphemeralStart is the lower bound of the default ephemeral port range
 // on Linux. The macOS and IANA ranges start higher, at 49152, so a port below
 // this value is outside every one of those ranges.

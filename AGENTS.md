@@ -62,7 +62,7 @@ A `synctest` test that waits on fake time calls `gorumstest.SkipIntegration(t)`,
 
 - Use table-driven tests for repeated logic and subtests for related cases.
 - Name tests `TestFileNameFeature`, e.g., `TestQuorumCallFeature` in `quorumcall_test.go`.
-- Use the `gorumstest` package for all setup: `Config`, `Node`, `Servers`, `LocalServers`, `UnreachableConfig`, `Context`, `WaitUntil`, `DialOptions`, `WithStopFunc`, `WithPreConnect`.
+- Use the `gorumstest` package for all setup: `Config`, `Node`, `Servers`, `LocalServers`, `UnreachableConfig`, `Context`, `WaitUntil`, `DialOptions`, `ListenFunc`, `WithStopFunc`, `WithPreConnect`.
   It owns listeners, cleanup order, and goroutine-leak checks, which keeps `-count=N` runs race-free.
 - If `gorumstest` falls short, add a focused, documented helper there.
 - Never bind, release, and re-bind a port by hand (`net.Listen("tcp", ":0")`); it races other binders.
