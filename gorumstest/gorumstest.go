@@ -17,7 +17,6 @@ import (
 	"github.com/relab/gorums/internal/stream"
 	"github.com/relab/gorums/internal/testutils/mock"
 	"github.com/relab/gorums/internal/testutils/servers"
-	"go.uber.org/goleak"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
@@ -157,7 +156,7 @@ func ListenFunc(t testing.TB) func() (net.Listener, error) {
 }
 
 // SkipIntegration skips t under the integration build tag, where [Config],
-// [Node], and [Servers] connect over real TCP. A test inside a
+// [Node], [Servers], and [LocalServers] connect over real TCP. A test inside a
 // [testing/synctest] bubble that waits on fake time calls it: the fake clock
 // advances only when every goroutine in the bubble is durably blocked, and a
 // goroutine that waits on real network I/O is never durably blocked. The
@@ -188,22 +187,7 @@ func Config(t testing.TB, numServers int, srvFn func(i int) ServerIface, opts ..
 	t.Helper()
 
 	testOpts := extractTestOptions(opts)
-
-	// Register goleak check FIRST so it runs LAST (LIFO order)
-	// Skip it for benchmarks and when goleak checks are explicitly skipped
-	if _, ok := t.(*testing.B); !ok && !testOpts.shouldSkipGoleak() {
-		t.Cleanup(func() { goleak.VerifyNone(t) })
-	}
-
-	// Start servers and register cleanup.
-	addrs, stopFn := servers.Start(t, numServers, testOpts.serverFunc(t, srvFn))
-	stopAllFn := func() { stopFn() } // wrap to call without arguments to stop all servers
-	t.Cleanup(stopAllFn)
-
-	// Capture the provided stop function to stop individual servers later
-	if testOpts.stopFuncPtr != nil {
-		*testOpts.stopFuncPtr = stopFn
-	}
+	addrs, stopAllFn := testOpts.startServers(t, numServers, srvFn)
 
 	// Call preConnect hook if set (before connecting to servers)
 	if testOpts.preConnectHook != nil {
