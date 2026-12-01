@@ -2,6 +2,7 @@ package gorumstest
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/relab/gorums"
@@ -173,14 +174,35 @@ func extractLocalTestOptions(opts []Option) localTestOptions {
 	return result
 }
 
-// verifyNoLeaks registers a goroutine-leak check for t that runs after every
-// cleanup registered later. A benchmark, and a test that sets skip with
-// [SkipGoleak], gets no check.
+// leakChecks holds each running test that has a goroutine-leak check, and
+// whether a benchmark or [SkipGoleak] skips that check.
+var leakChecks = struct {
+	sync.Mutex
+	skip map[testing.TB]bool
+}{skip: make(map[testing.TB]bool)}
+
+// verifyNoLeaks registers the goroutine-leak check of t on the first call
+// for t. The check therefore runs after every cleanup that t registers
+// later, which includes the cleanups of all helper calls for t. A benchmark,
+// and a test where any call sets skip with [SkipGoleak], gets no check.
 func verifyNoLeaks(t testing.TB, skip bool) {
-	if _, ok := t.(*testing.B); ok || skip {
+	_, isBenchmark := t.(*testing.B)
+	leakChecks.Lock()
+	skipped, registered := leakChecks.skip[t]
+	leakChecks.skip[t] = skipped || skip || isBenchmark
+	leakChecks.Unlock()
+	if registered {
 		return
 	}
-	t.Cleanup(func() { goleak.VerifyNone(t) })
+	t.Cleanup(func() {
+		leakChecks.Lock()
+		skip := leakChecks.skip[t]
+		delete(leakChecks.skip, t)
+		leakChecks.Unlock()
+		if !skip {
+			goleak.VerifyNone(t)
+		}
+	})
 }
 
 // stopFuncProvider is an Option that captures the server stop function.
@@ -238,11 +260,12 @@ func WithPreConnect(_ testing.TB, fn func(stopServers func())) Option {
 // skipGoleakProvider is an Option that disables goleak checks.
 type skipGoleakProvider struct{}
 
-// SkipGoleak returns an Option that disables the goroutine-leak check that
-// [Config], [Node], [Servers], and [LocalServers] register for the test.
-// A test inside a [testing/synctest] bubble uses it: the check reports the
-// goroutines that run the bubble as leaks, and the bubble itself fails a test
-// that leaves a goroutine behind.
+// SkipGoleak returns an Option that disables the goroutine-leak check of the
+// test. [Config], [Node], [Servers], and [LocalServers] share one check per
+// test, which runs after the servers of every helper call have stopped.
+// A test inside a [testing/synctest] bubble uses SkipGoleak: the check
+// reports the goroutines that run the bubble as leaks, and the bubble itself
+// fails a test that leaves a goroutine behind.
 //
 // Usage:
 //
