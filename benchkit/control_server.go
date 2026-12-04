@@ -24,6 +24,10 @@ type Control struct {
 
 	mu      sync.Mutex    // guards barrier
 	barrier *barrierState // the barrier with the highest number that a call has named
+
+	// quiesced, if set, runs when the last round of a barrier completes on
+	// this server. Peer.Run sets it before the server serves.
+	quiesced func(next string)
 }
 
 // NewControl creates a Control server backed by a fresh Stats instance.
@@ -47,6 +51,7 @@ type barrierState struct {
 // barrierRound holds the Barrier calls of one round of a barrier.
 type barrierRound struct {
 	barrier *barrierState
+	last    bool                   // the round is the last one of the barrier
 	callers map[gorums.ID]struct{} // the peers that have called the round
 	done    chan struct{}          // closes when every peer has called the round
 }
@@ -59,6 +64,7 @@ func (s *barrierState) round(round uint32) *barrierRound {
 	if r == nil {
 		r = &barrierRound{
 			barrier: s,
+			last:    round == s.first.GetRounds()-1,
 			callers: make(map[gorums.ID]struct{}),
 			done:    make(chan struct{}),
 		}
@@ -102,8 +108,13 @@ func (c *Control) join(req *BarrierRequest, caller gorums.ID, peers int) (*barri
 }
 
 // complete marks r as complete, unless its barrier has failed. The caller is
-// the Barrier call that completed the round.
+// the Barrier call that completed the round. For the last round, complete
+// first runs the quiesced hook, so the hook returns before any reply of that
+// round.
 func (c *Control) complete(r *barrierRound) {
+	if c.quiesced != nil && r.last {
+		c.quiesced(r.barrier.first.next())
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r.barrier.err == nil {
@@ -210,8 +221,10 @@ func (c *Control) Stop(_ gorums.ServerContext, _ *StopRequest) (*Result, error) 
 }
 
 // Barrier records each call and replies when every peer has made the same
-// barrier call. Barrier returns an error for an invalid request, and the
-// error of the barrier when the barrier fails.
+// barrier call. When the call that completes the last round of a barrier
+// arrives, Barrier runs the Quiesced hook of the workload (see [Workload])
+// before any call of that round returns. Barrier returns an error for an
+// invalid request, and the error of the barrier when the barrier fails.
 func (c *Control) Barrier(ctx gorums.ServerContext, req *BarrierRequest) (*emptypb.Empty, error) {
 	peers := ctx.PeerConfig()
 	if peers == nil {

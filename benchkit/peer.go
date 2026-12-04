@@ -180,7 +180,7 @@ const readyTimeout = 2 * time.Minute
 
 // Workload holds the hooks of one workload for [Peer.Run].
 //
-// Run ends the benchmarks with a final barrier. A barrier completes on a peer
+// Run separates the benchmarks with barriers. A barrier completes on a peer
 // when every peer has reached it, and the server of the peer has handled:
 //
 //   - every request that a peer sent before it reached the barrier, and
@@ -195,32 +195,44 @@ const readyTimeout = 2 * time.Minute
 // A barrier covers a request only if the stream that carries it stays up
 // until the barrier. A server orders the requests of one stream, so after a
 // reconnect a handler of the replaced stream can still run when the barrier
-// completes, and Final can miss its state change.
+// completes, and its state change counts for the next benchmark.
 type Workload struct {
 	// Setup registers the services of the workload on the server of the peer
 	// and returns its benchmarks. Setup runs before the server serves. Every
-	// peer returns benchmarks with the same names in the same order.
+	// peer returns benchmarks with the same names in the same order, and each
+	// benchmark has a name.
 	Setup func(*Peer) ([]Bench, error)
 	// Rounds is the number of rounds of a barrier. A barrier covers a chain of
 	// h relays with h+1 rounds, so Rounds is h+1 for the longest chain of
 	// relays that one request of the workload starts, however deep. A workload
 	// without relays can leave Rounds unset.
 	Rounds uint32
+	// Quiesced, if set, runs on p when a barrier completes on its server:
+	// before each benchmark, with the name of that benchmark as next, and
+	// before Final, with next "". Every peer waits in the barrier until
+	// Quiesced returns, so no peer has started benchmark next. Use Quiesced
+	// to snapshot the server state of each benchmark.
+	Quiesced func(p *Peer, next string)
 	// Final, if set, runs once, after the final barrier. It can change the
 	// results before Run returns them. When the final barrier returns an
 	// error, because a peer is late or has stopped, the server state can lack
-	// requests of that peer.
+	// requests of that peer, and the Quiesced call of that barrier can be
+	// absent or still running.
 	Final func(*Peer, []*Result) error
 }
 
 // barrierRequest returns the request for the barriers of a run of the selected
-// benchmarks. It returns an error if two benchmarks have the same name.
+// benchmarks. It returns an error if a benchmark has no name, or if two
+// benchmarks have the same name.
 func (w Workload) barrierRequest(selected []Bench) (*BarrierRequest, error) {
 	if err := checkUniqueNames(selected); err != nil {
 		return nil, err
 	}
 	schedule := make([]string, len(selected))
 	for i, b := range selected {
+		if b.Name == "" {
+			return nil, fmt.Errorf("benchmark %d of %d has no name", i+1, len(selected))
+		}
 		schedule[i] = b.Name
 	}
 	return BarrierRequest_builder{Rounds: max(w.Rounds, 1), Schedule: schedule}.Build(), nil
@@ -228,19 +240,24 @@ func (w Workload) barrierRequest(selected []Bench) (*BarrierRequest, error) {
 
 // Run runs the lifecycle of p for one benchmark run. It returns the results
 // of the benchmarks of w that match sel, sorted by name. Run calls w.Setup,
-// serves, waits until the mesh of the run is complete (see
-// [Peer.AwaitReady]), and runs the benchmarks with [Run]. Then it runs the
-// final barrier (see [Workload]) and calls w.Final. A peer waits in the final
-// barrier for its peers until [BarrierTimeout] of the peer count has passed.
+// serves, and waits until the mesh of the run is complete (see
+// [Peer.AwaitReady]). Then it runs the benchmarks in the order of w.Setup,
+// with a barrier before each benchmark and a final barrier before w.Final
+// (see [Workload]). So the peers start each benchmark together. A peer waits
+// in a barrier for its peers until [BarrierTimeout] of the peer count has
+// passed since the latest end of the benchmark before the barrier, which is
+// the bound of [BenchContext]. So a peer that only serves in a benchmark waits
+// for the peers that measure.
 //
-// The final barrier returns an error when a peer is late or has stopped, or
-// when the peers disagree on the names of the selected benchmarks, on their
-// order, or on Rounds. When the final barrier returns an error while ctx is
-// live, Run prints the error to stderr and calls w.Final, so a peer that
-// outlives its peers keeps its results. Run returns at every other error,
-// without w.Final: two selected benchmarks with the same name is such an
-// error, before the server serves. Run stops the server on every return (see
-// [Peer.Stop]).
+// The first barrier returns an error on every peer when the peers disagree on
+// the names of the selected benchmarks, on their order, or on Rounds. A
+// barrier before a benchmark also returns an error when a peer is late or has
+// stopped. Run then returns the error. When the final barrier returns an
+// error while ctx is live, Run prints the error to stderr and calls w.Final,
+// so a peer that outlives its peers keeps its results. Run returns at every
+// other error, without w.Final: a selected benchmark without a name is such
+// an error, before the server serves. Run stops the server on every return
+// (see [Peer.Stop]).
 func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Options) ([]*Result, error) {
 	defer p.Stop()
 	benches, err := w.Setup(p)
@@ -254,6 +271,9 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 	req, err := w.barrierRequest(selected)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", p, err)
+	}
+	if w.Quiesced != nil {
+		p.ctrl.quiesced = func(next string) { w.Quiesced(p, next) }
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- p.srv.ListenAndServe() }()
@@ -270,12 +290,25 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 		}
 	}
 
-	results, err := Run(ctx, sel, benches, opts)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", p, err)
+	var results []*Result
+	var benchEnd time.Time // the latest end of the benchmark before the next barrier
+	for i, b := range selected {
+		req.SetBarrier(uint32(i))
+		if err := p.runBarrier(ctx, req, benchEnd); err != nil {
+			return nil, err
+		}
+		benchEnd = time.Now().Add(benchBound(opts))
+		result, err := Run(ctx, sel, []Bench{b}, opts)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		results = append(results, result...)
 	}
+	slices.SortStableFunc(results, func(a, b *Result) int {
+		return strings.Compare(a.GetConfig().GetName(), b.GetConfig().GetName())
+	})
 	req.SetBarrier(uint32(len(selected)))
-	if err := p.runBarrier(ctx, req); err != nil {
+	if err := p.runBarrier(ctx, req, benchEnd); err != nil {
 		return nil, err
 	}
 
@@ -287,12 +320,13 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 	return results, nil
 }
 
-// runBarrier runs [Peer.barrier] for [Peer.Run]. The barrier ends at the latest
-// [BarrierTimeout] of the peer count after the call. For the final barrier,
+// runBarrier runs [Peer.barrier] for [Peer.Run]. The barrier ends at the
+// latest [BarrierTimeout] of the peer count after the later of the call and
+// benchEnd, the latest end of the previous benchmark. For the final barrier,
 // runBarrier prints an error and returns nil while ctx is live.
-func (p *Peer) runBarrier(ctx context.Context, req *BarrierRequest) error {
+func (p *Peer) runBarrier(ctx context.Context, req *BarrierRequest, benchEnd time.Time) error {
 	num := req.GetBarrier()
-	timeout := BarrierTimeout(p.srv.PeerConfig().Size())
+	timeout := BarrierTimeout(p.srv.PeerConfig().Size()) + max(time.Until(benchEnd), 0)
 	Logf("[%s %s] barrier %d: waiting up to %v for peers\n", time.Now().Format(time.TimeOnly), p, num, timeout)
 	start := time.Now()
 	barrierCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -380,11 +414,12 @@ func stopFlushed(srv *gorums.Server, bound time.Duration) {
 }
 
 // BarrierTimeout returns how long a peer of a run with numNodes nodes waits
-// in a barrier for its peers (see [Peer.Run]). Most peers reach a barrier
-// within milliseconds of each other, so a barrier ends long before this
-// bound. The bound matters when a peer fails or the whole run is slow. It
-// grows with the run size, because the skew between the nodes' start times
-// grows with it, and it is at most 20 seconds.
+// in a barrier for its peers, after the latest end of the benchmark before
+// the barrier (see [Peer.Run]). Most peers reach a barrier within
+// milliseconds of each other, so a barrier ends long before this bound. The
+// bound matters when a peer fails or the whole run is slow. It grows with the
+// run size, because the skew between the nodes' start times grows with it,
+// and it is at most 20 seconds.
 func BarrierTimeout(numNodes int) time.Duration {
 	const (
 		base       = 3 * time.Second

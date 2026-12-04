@@ -36,6 +36,15 @@ func (r *BarrierRequest) final() bool {
 	return uint64(r.GetBarrier()) == uint64(len(r.GetSchedule()))
 }
 
+// next returns the name of the benchmark that starts after the barrier of r.
+// It returns "" for the final barrier.
+func (r *BarrierRequest) next() string {
+	if r.final() {
+		return ""
+	}
+	return r.GetSchedule()[r.GetBarrier()]
+}
+
 // nextState returns the next barrier state if r is newer than current, or
 // current if r is the same barrier as current. It returns an error if r is for
 // an earlier barrier, which has ended.

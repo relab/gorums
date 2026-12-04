@@ -42,7 +42,7 @@ func (m memSnapshot) delta(end memSnapshot, totalOps uint64) (allocsPerOp, memPe
 // benchSlack bounds the scheduling and shutdown slack on top of the run
 // duration for a single benchmark invocation. A hung RPC is thus surfaced as a
 // timeout rather than a hang.
-const benchSlack = 30 * time.Second
+var benchSlack = 30 * time.Second
 
 // Options controls the parameters shared by every benchmark the harness runs.
 type Options struct {
@@ -211,7 +211,13 @@ func ListBenches(w io.Writer, benches []Bench) {
 // benchmark's run duration plus a fixed slack, so a stuck RPC fails the
 // benchmark instead of blocking indefinitely.
 func BenchContext(ctx context.Context, opts Options) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, opts.Duration+benchSlack)
+	return context.WithTimeout(ctx, benchBound(opts))
+}
+
+// benchBound returns how long a benchmark with opts can run: its duration plus
+// [benchSlack].
+func benchBound(opts Options) time.Duration {
+	return opts.Duration + benchSlack
 }
 
 // CollectReplies drains a ResponseSeq into a map keyed by node ID. It returns

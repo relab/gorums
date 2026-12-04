@@ -1073,9 +1073,12 @@
         │
   readiness               AwaitMesh over PeerConfig: every node has every stream (stall bound 20 s)
         │
-  benchkit.Run            the benchmarks that match sel
+  for each benchmark that matches sel, in the order of Setup:
+    barrier               every peer waits until all peers are here; one call per round, 0..Rounds-1
+        │                 workload.Quiesced(peer, name) on the server, before any peer goes on
+    benchkit.Run          the benchmark
         │
-  final barrier           every peer waits until all peers are here; one call per round, 0..Rounds-1
+  final barrier           as above, with workload.Quiesced(peer, "")
         │
   workload.Final(peer, results)   optional; sees every request and relay of the peers, may change the results
         │
@@ -1083,18 +1086,22 @@
         │
   return results          the caller writes the report
         </div>
-        <p class="legend">Figure 2 &mdash; The lifecycle of one peer. A peer waits in the final barrier for at
-            most <code>BarrierTimeout(N) = min(3s + 300ms&times;N, 20s)</code>.</p>
-        <p>A workload provides a setup hook, <code>Rounds</code>, and a final hook. The setup hook registers the services before the server serves. Each <code>Bench</code>
+        <p class="legend">Figure 2 &mdash; The lifecycle of one peer. A peer waits in a barrier until
+            <code>BarrierTimeout(N) = min(3s + 300ms&times;N, 20s)</code> has passed since the latest end of the
+            benchmark before the barrier, <code>opts.Duration</code> plus 30&nbsp;s. So a peer that only serves in a
+            benchmark waits for the peers that measure.</p>
+        <p>A workload provides a setup hook, <code>Rounds</code>, <code>Quiesced</code>, and
+            final hooks. The setup hook registers the services before the server serves. Each <code>Bench</code>
             closure uses <code>peer.Server().PeerConfig()</code> and <code>peer.Control()</code>. The building
             blocks (<code>AwaitReady</code>, <code>FlushOutbound</code>, <code>Stop</code>) stay exported for a
             process that drives several peers in one measurement, as the local mode of the reference binary
             does.</p>
 
         <h4>Barriers</h4>
-        <p>A final barrier ends the benchmarks. When it completes on a peer, every peer has finished its
-            benchmarks, and the server of the peer has handled their requests and relays. So the final hook
-            observes every request of the peers.</p>
+        <p>A barrier separates two benchmarks. When it completes on a peer, every peer has finished the benchmark
+            before the barrier, the server of the peer has handled the requests and relays of that benchmark, and
+            no peer has started the next benchmark. So the peers start each benchmark together, and the server
+            state of one benchmark holds no requests of its neighbors.</p>
         <p>A barrier is a sequence of rounds. In each round, a peer sends a <code>Barrier</code> quorum call of
             the <code>Control</code> service to every peer, itself included, and waits for every reply. A server
             replies when it has the call of every peer for that round. A server handles the requests of one stream
@@ -1123,8 +1130,13 @@
         </ul>
         <p>A barrier also needs the streams between the peers to stay up. A server orders the requests of one
             stream only. After a reconnect, a handler of the replaced stream can still run when the barrier
-            completes, and the final hook can miss its state change. So the final hook observes every request
-            only in a run in which no stream was replaced.</p>
+            completes, and its state change then counts for the next benchmark. So a snapshot is exact only for a
+            run in which no stream was replaced.</p>
+        <p>The peers leave a barrier at slightly different times, so a snapshot that a benchmark takes when it
+            starts can hold the first requests of a faster peer. <code>Quiesced(peer, next)</code> runs on the
+            server instead, when the last call of the last round arrives and before the server replies. Every peer
+            still waits for that reply, so no peer has started benchmark <code>next</code> (<code>""</code> at the
+            final barrier). A workload takes its per-benchmark snapshots of server state there.</p>
         <table>
             <thead>
                 <tr>
@@ -1135,12 +1147,24 @@
             </thead>
             <tbody>
                 <tr>
+                    <td>First</td>
+                    <td>The peers select other benchmarks, order them differently, or return another
+                        <code>Rounds</code>. Every call carries the names of the selected benchmarks in
+                        order, and the round count.</td>
+                    <td>Stops the server and returns the error on every peer, before the first benchmark.</td>
+                </tr>
+                <tr>
+                    <td>Before a benchmark</td>
+                    <td>A peer is later than the barrier timeout, or has stopped.</td>
+                    <td>Stops the server and returns the error, without the final hook. The server state of the
+                        next benchmark would hold requests of its neighbors.</td>
+                </tr>
+                <tr>
                     <td>Final</td>
-                    <td>A peer is later than the barrier timeout, or has stopped. The peers select other
-                        benchmarks, order them differently, or return another <code>Rounds</code>. Every call
-                        carries the names of the selected benchmarks in order, and the round count.</td>
+                    <td>A peer is later than the barrier timeout, or has stopped.</td>
                     <td>Prints the error to stderr and calls the final hook, so a peer that outlives its peers keeps its
-                        results. The server state can lack requests of the late peer.</td>
+                        results. The server state can lack requests of the late peer, and
+                        <code>Quiesced(peer, "")</code> can be absent or still running.</td>
                 </tr>
                 <tr>
                     <td>Any</td>
