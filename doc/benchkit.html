@@ -1075,26 +1075,83 @@
         │
   benchkit.Run            the benchmarks that match sel
         │
-  SignalDone              one-way Done to every peer
+  final barrier           every peer waits until all peers are here; one call per round, 0..Rounds-1
         │
-  AwaitPeersDone          until every peer signaled Done, or ExitGrace(N) = min(3s + 300ms&times;N, 20s)
+  workload.Final(peer, results)   optional; sees every request and relay of the peers, may change the results
         │
-  workload.Final(peer, results)   optional; sees every request of the peers, may change the results
-        │
-  Stop                    graceful stop that flushes queued requests, Stop after 1 s
+  Stop                    graceful stop that flushes queued requests and replies, Stop after 1 s
         │
   return results          the caller writes the report
         </div>
-        <p class="legend">Figure 2 &mdash; The lifecycle of one peer. An error in setup, readiness, the benchmarks,
-            or the final hook stops the server and returns the error. When <code>ctx</code> ends during the wait for
-            the Done signals, <code>Peer.Run</code> returns its error and skips the final hook.</p>
-        <p>A workload provides only the two hooks. The setup hook registers the services before the server serves,
-            and each <code>Bench</code> closure uses <code>peer.Server().PeerConfig()</code> and
-            <code>peer.Control()</code>. A peer sends its Done signal after its own calls on the same stream, so the
-            final hook observes every request of the peers. The building blocks (<code>AwaitReady</code>,
-            <code>FlushOutbound</code>, <code>SignalDone</code>, <code>AwaitPeersDone</code>, <code>Stop</code>)
-            stay exported for a process that drives several peers in one measurement, as the local mode of the
-            reference binary does.</p>
+        <p class="legend">Figure 2 &mdash; The lifecycle of one peer. A peer waits in the final barrier for at
+            most <code>BarrierTimeout(N) = min(3s + 300ms&times;N, 20s)</code>.</p>
+        <p>A workload provides a setup hook, <code>Rounds</code>, and a final hook. The setup hook registers the services before the server serves. Each <code>Bench</code>
+            closure uses <code>peer.Server().PeerConfig()</code> and <code>peer.Control()</code>. The building
+            blocks (<code>AwaitReady</code>, <code>FlushOutbound</code>, <code>Stop</code>) stay exported for a
+            process that drives several peers in one measurement, as the local mode of the reference binary
+            does.</p>
+
+        <h4>Barriers</h4>
+        <p>A final barrier ends the benchmarks. When it completes on a peer, every peer has finished its
+            benchmarks, and the server of the peer has handled their requests and relays. So the final hook
+            observes every request of the peers.</p>
+        <p>A barrier is a sequence of rounds. In each round, a peer sends a <code>Barrier</code> quorum call of
+            the <code>Control</code> service to every peer, itself included, and waits for every reply. A server
+            replies when it has the call of every peer for that round. A server handles the requests of one stream
+            in order, so the call of a peer arrives after every request that the peer sent before it.</p>
+        <p>One round covers the requests that the peers send themselves. A relay protocol also forwards requests
+            in its handlers, after its own benchmark has ended. So a barrier runs one more round per relay hop:</p>
+        <div class="diagram">  C client            R root              A inner             B leaf
+      │                   │                   │                   │
+      │── request ────────▶│                   │                   │
+      │── Barrier round 0▶│                   │                   │   R has the request of C
+      │                   │── relay, hop 1 ──▶│                   │
+      │                   │── Barrier round 1▶│                   │   A has the relay of R
+      │                   │                   │── relay, hop 2 ──▶│
+      │                   │                   │── Barrier round 2▶│   B has the relay of A
+        </div>
+        <p class="legend">Figure 3 &mdash; One request with two relays, and the barrier calls that follow it on
+            the same streams. Every peer sends every round to every peer; the figure shows one path.</p>
+        <p>R starts round 1 only when round 0 has returned, and by then R has handled the request of C and has
+            sent its relay. The relay and the round-1 call of R travel on the same stream, so A handles the relay
+            first. The same holds for A and B in round 2. This needs two things from a workload:</p>
+        <ul>
+            <li><code>Rounds</code> is the number of barrier rounds: one more than the longest relay chain of the
+                workload, so 3 here.</li>
+            <li>A handler dispatches its relays, and changes the state that a hook reads, before it calls
+                <code>Release</code>. A barrier covers only that part of a handler.</li>
+        </ul>
+        <p>A barrier also needs the streams between the peers to stay up. A server orders the requests of one
+            stream only. After a reconnect, a handler of the replaced stream can still run when the barrier
+            completes, and the final hook can miss its state change. So the final hook observes every request
+            only in a run in which no stream was replaced.</p>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:26%">Barrier</th>
+                    <th style="width:37%">Ends with an error when</th>
+                    <th><code>Peer.Run</code> then</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Final</td>
+                    <td>A peer is later than the barrier timeout, or has stopped. The peers select other
+                        benchmarks, order them differently, or return another <code>Rounds</code>. Every call
+                        carries the names of the selected benchmarks in order, and the round count.</td>
+                    <td>Prints the error to stderr and calls the final hook, so a peer that outlives its peers keeps its
+                        results. The server state can lack requests of the late peer.</td>
+                </tr>
+                <tr>
+                    <td>Any</td>
+                    <td><code>ctx</code> ends.</td>
+                    <td>Stops the server and returns the error, without the final hook.</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>The error of a barrier names the round and the peers whose call has not arrived. A peer that leaves a
+            barrier with an error also fails that barrier on its own server, so the calls of the other peers
+            return at once.</p>
         <pre><code>w := benchkit.Workload{
     Setup: func(p *benchkit.Peer) ([]benchkit.Bench, error) {
         pb.RegisterMyServiceServer(p.Server(), newHandler(p.Control()))

@@ -1,8 +1,9 @@
 package benchkit
 
 import (
-	"fmt"
+	"context"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,131 +51,15 @@ func TestControlStartHonorsStatsMode(t *testing.T) {
 	}
 }
 
-func TestControlDoneCount(t *testing.T) {
+// TestControlBarrierWithoutPeers verifies that Barrier returns an error at once
+// on a server without configured peers, and that FinishedPeers stays 0.
+func TestControlBarrierWithoutPeers(t *testing.T) {
 	ctrl := NewControl()
-	if got := ctrl.DoneCount(); got != 0 {
-		t.Errorf("DoneCount before ArmDone = %d, want 0", got)
+	if _, err := ctrl.Barrier(gorumstest.ServerContext(t, 1), BarrierRequest_builder{Rounds: 1}.Build()); err == nil {
+		t.Error("Barrier without peers = nil error, want error")
 	}
-	ctrl.ArmDone(3)
-	if got := ctrl.DoneCount(); got != 0 {
-		t.Errorf("DoneCount after ArmDone = %d, want 0", got)
-	}
-	ctrl.Done(gorumstest.ServerContext(t, 2), &DoneRequest{})
-	ctrl.Done(gorumstest.ServerContext(t, 2), &DoneRequest{}) // duplicate: counted once
-	ctrl.Done(gorumstest.ServerContext(t, 3), &DoneRequest{})
-	ctrl.Done(gorumstest.ServerContext(t, 9), &DoneRequest{}) // out of range: ignored
-	if got := ctrl.DoneCount(); got != 2 {
-		t.Errorf("DoneCount = %d, want 2", got)
-	}
-}
-
-func TestControlDoneClosesChannelWhenAllSendersSignal(t *testing.T) {
-	ctrl := NewControl()
-	doneCh := ctrl.ArmDone(3)
-
-	ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-	select {
-	case <-doneCh:
-		t.Fatal("DoneCh closed after 1/3 signals, want open")
-	default:
-	}
-
-	ctrl.Done(gorumstest.ServerContext(t, 2), &DoneRequest{})
-	select {
-	case <-doneCh:
-		t.Fatal("DoneCh closed after 2/3 signals, want open")
-	default:
-	}
-
-	ctrl.Done(gorumstest.ServerContext(t, 3), &DoneRequest{})
-	select {
-	case <-doneCh:
-	default:
-		t.Fatal("DoneCh open after 3/3 signals, want closed")
-	}
-}
-
-// TestControlArmDoneWithoutPeers verifies that arming for no peers yields an
-// already-closed channel. No sender ID is in range, so Done can never drive
-// doneLeft to zero, and a caller waiting on the channel would block forever.
-func TestControlArmDoneWithoutPeers(t *testing.T) {
-	for _, total := range []int{0, -1} {
-		t.Run(fmt.Sprintf("total=%d", total), func(t *testing.T) {
-			ctrl := NewControl()
-			doneCh := ctrl.ArmDone(total)
-
-			select {
-			case <-doneCh:
-			default:
-				t.Fatalf("DoneCh open after ArmDone(%d), want closed", total)
-			}
-
-			// A stray signal must not close the channel a second time.
-			ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-		})
-	}
-}
-
-func TestControlDoneIgnoresDuplicateSender(t *testing.T) {
-	ctrl := NewControl()
-	doneCh := ctrl.ArmDone(2)
-
-	ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-	ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-	ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-
-	select {
-	case <-doneCh:
-		t.Fatal("DoneCh closed after repeated signals from one sender, want open")
-	default:
-	}
-
-	if got := ctrl.MissingDone(); !slices.Equal(got, []uint32{2}) {
-		t.Errorf("MissingDone() = %v, want [2]", got)
-	}
-}
-
-func TestControlDoneTracksMissingSenders(t *testing.T) {
-	ctrl := NewControl()
-	ctrl.ArmDone(3)
-
-	ctrl.Done(gorumstest.ServerContext(t, 2), &DoneRequest{})
-
-	if got := ctrl.MissingDone(); !slices.Equal(got, []uint32{1, 3}) {
-		t.Errorf("MissingDone() = %v, want [1 3]", got)
-	}
-}
-
-func TestControlDoneNoopWhenUnarmed(t *testing.T) {
-	ctrl := NewControl()
-
-	if ctrl.DoneCh() != nil {
-		t.Fatal("DoneCh() != nil before ArmDone, want nil")
-	}
-
-	// Must not panic.
-	ctrl.Done(gorumstest.ServerContext(t, 1), &DoneRequest{})
-
-	if ctrl.DoneCh() != nil {
-		t.Fatal("DoneCh() != nil after Done() without ArmDone, want nil")
-	}
-}
-
-func TestControlDoneIgnoresSenderIDOutOfRange(t *testing.T) {
-	ctrl := NewControl()
-	doneCh := ctrl.ArmDone(2)
-
-	// Sender ID 0 and out-of-range IDs must not panic or count toward the total.
-	ctrl.Done(gorumstest.ServerContext(t, 0), &DoneRequest{})
-	ctrl.Done(gorumstest.ServerContext(t, 99), &DoneRequest{})
-
-	select {
-	case <-doneCh:
-		t.Fatal("DoneCh closed after out-of-range senders, want open")
-	default:
-	}
-	if got := ctrl.MissingDone(); !slices.Equal(got, []uint32{1, 2}) {
-		t.Errorf("MissingDone() = %v, want [1 2]", got)
+	if got := ctrl.FinishedPeers(); got != 0 {
+		t.Errorf("FinishedPeers = %d, want 0", got)
 	}
 }
 
@@ -183,5 +68,105 @@ func TestControlDoneIgnoresSenderIDOutOfRange(t *testing.T) {
 func TestControlPeerViewWithoutPeers(t *testing.T) {
 	if _, err := NewControl().PeerView(gorumstest.ServerContext(t, 1), &PeerViewRequest{}); err == nil {
 		t.Error("PeerView without peers = nil error, want error")
+	}
+}
+
+// TestControlFinishedPeersFinalBarrierOnly verifies that FinishedPeers counts
+// only the peers in the final barrier, the barrier after the last benchmark: a
+// peer that waits in a barrier before a benchmark still serves its peers.
+func TestControlFinishedPeersFinalBarrierOnly(t *testing.T) {
+	peers := meshPeers(meshServers(t, 3, nil, nil))
+	ctx := gorumstest.Context(t, 10*time.Second)
+	if err := peers[0].AwaitReady(ctx); err != nil {
+		t.Fatalf("AwaitReady: %v", err)
+	}
+	schedule := []string{"A"}
+	for _, tc := range []struct {
+		barrier uint32
+		want    int
+	}{
+		{barrier: 0, want: 0}, // before benchmark A
+		{barrier: 1, want: 2}, // the final barrier
+	} {
+		barrierCtx, cancel := context.WithCancel(ctx)
+		var wg sync.WaitGroup
+		for _, p := range peers[1:] {
+			wg.Go(func() { _ = p.barrier(barrierCtx, barrierRequest(tc.barrier, schedule, 1)) })
+		}
+		cfg := peers[0].Server().PeerConfig()
+		arrived := func() bool { return len(peers[0].ctrl.missingCallers(tc.barrier, 0, cfg)) == 1 }
+		if !gorumstest.WaitUntil(t, 5*time.Second, arrived) {
+			t.Errorf("barrier %d: the Barrier calls of nodes 2 and 3 did not reach node 1", tc.barrier)
+		}
+		if got := peers[0].Control().FinishedPeers(); got != tc.want {
+			t.Errorf("barrier %d: FinishedPeers = %d, want %d", tc.barrier, got, tc.want)
+		}
+		cancel()
+		wg.Wait()
+	}
+}
+
+// TestControlBarrierAllocatesRoundsOnDemand verifies that the first call of a
+// barrier allocates the state of its own round only, so a large round count
+// costs memory only for the rounds that the peers reach.
+func TestControlBarrierAllocatesRoundsOnDemand(t *testing.T) {
+	const rounds = 1 << 16
+	ctrl := NewControl()
+	var barrier uint32
+	allocs := testing.AllocsPerRun(10, func() {
+		req := BarrierRequest_builder{Barrier: barrier, Rounds: rounds}.Build()
+		if _, _, err := ctrl.join(req, 1, 2); err != nil {
+			t.Fatalf("join: %v", err)
+		}
+		barrier++
+	})
+	if allocs > 100 {
+		t.Errorf("the first call of a barrier with %d rounds made %.0f allocations, want at most 100", rounds, allocs)
+	}
+}
+
+// TestControlMissingCallers verifies that missingCallers names the peers whose
+// call for a round has not arrived, and that it names no peer for a barrier
+// that a later barrier has replaced: the server holds no record of its calls.
+func TestControlMissingCallers(t *testing.T) {
+	cfg := meshServers(t, 2, nil, nil)[0].PeerConfig()
+	ctrl := NewControl()
+	join := func(barrier uint32, caller gorums.ID) {
+		t.Helper()
+		req := BarrierRequest_builder{Barrier: barrier, Rounds: 1}.Build()
+		if _, _, err := ctrl.join(req, caller, cfg.Size()); err != nil {
+			t.Fatalf("join(barrier %d, node %d): %v", barrier, caller, err)
+		}
+	}
+	check := func(barrier uint32, want []uint32) {
+		t.Helper()
+		if got := ctrl.missingCallers(barrier, 0, cfg); !slices.Equal(got, want) {
+			t.Errorf("missingCallers(barrier %d) = %v, want %v", barrier, got, want)
+		}
+	}
+	check(0, []uint32{1, 2})
+	join(0, 1)
+	check(0, []uint32{2})
+	join(0, 2)
+	check(0, nil)
+	join(1, 1) // node 1 has left barrier 0; the server now holds barrier 1
+	check(0, nil)
+	check(1, []uint32{2})
+}
+
+// TestControlJoinCopiesFirstRequest verifies that the barrier keeps its own
+// copy of the first request: a change to that request, as a server
+// interceptor can make, does not change what later calls must agree with.
+func TestControlJoinCopiesFirstRequest(t *testing.T) {
+	ctrl := NewControl()
+	first := BarrierRequest_builder{Barrier: 0, Rounds: 2, Schedule: []string{"A"}}.Build()
+	if _, _, err := ctrl.join(first, 1, 2); err != nil {
+		t.Fatalf("join first call: %v", err)
+	}
+	first.SetRounds(0)
+	first.SetSchedule(nil)
+	second := BarrierRequest_builder{Barrier: 0, Round: 1, Rounds: 2, Schedule: []string{"A"}}.Build()
+	if _, _, err := ctrl.join(second, 2, 2); err != nil {
+		t.Errorf("join second call after the first request changed: %v", err)
 	}
 }

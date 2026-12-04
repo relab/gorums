@@ -273,31 +273,32 @@ func (b0 ClockSyncResponse_builder) Build() *ClockSyncResponse {
 	return m0
 }
 
-// DoneRequest is multicast to advise peers that the sender has finished its
-// own benchmark work and will issue no further calls. The receiver takes the
-// sender's Gorums node ID from the request context. It uses that ID to
-// de-duplicate signals, and to name the peers that have not yet signaled when
-// it diagnoses a timeout.
-type DoneRequest struct {
-	state         protoimpl.MessageState `protogen:"opaque.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+// BarrierRequest is one round of a barrier. The receiver takes the sender's
+// Gorums node ID from the request context.
+type BarrierRequest struct {
+	state               protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Barrier  uint32                 `protobuf:"varint,1,opt,name=barrier"`
+	xxx_hidden_Round    uint32                 `protobuf:"varint,2,opt,name=round"`
+	xxx_hidden_Rounds   uint32                 `protobuf:"varint,3,opt,name=rounds"`
+	xxx_hidden_Schedule []string               `protobuf:"bytes,4,rep,name=schedule"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
-func (x *DoneRequest) Reset() {
-	*x = DoneRequest{}
+func (x *BarrierRequest) Reset() {
+	*x = BarrierRequest{}
 	mi := &file_benchkit_control_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *DoneRequest) String() string {
+func (x *BarrierRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*DoneRequest) ProtoMessage() {}
+func (*BarrierRequest) ProtoMessage() {}
 
-func (x *DoneRequest) ProtoReflect() protoreflect.Message {
+func (x *BarrierRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_benchkit_control_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -309,15 +310,70 @@ func (x *DoneRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-type DoneRequest_builder struct {
-	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
-
+func (x *BarrierRequest) GetBarrier() uint32 {
+	if x != nil {
+		return x.xxx_hidden_Barrier
+	}
+	return 0
 }
 
-func (b0 DoneRequest_builder) Build() *DoneRequest {
-	m0 := &DoneRequest{}
+func (x *BarrierRequest) GetRound() uint32 {
+	if x != nil {
+		return x.xxx_hidden_Round
+	}
+	return 0
+}
+
+func (x *BarrierRequest) GetRounds() uint32 {
+	if x != nil {
+		return x.xxx_hidden_Rounds
+	}
+	return 0
+}
+
+func (x *BarrierRequest) GetSchedule() []string {
+	if x != nil {
+		return x.xxx_hidden_Schedule
+	}
+	return nil
+}
+
+func (x *BarrierRequest) SetBarrier(v uint32) {
+	x.xxx_hidden_Barrier = v
+}
+
+func (x *BarrierRequest) SetRound(v uint32) {
+	x.xxx_hidden_Round = v
+}
+
+func (x *BarrierRequest) SetRounds(v uint32) {
+	x.xxx_hidden_Rounds = v
+}
+
+func (x *BarrierRequest) SetSchedule(v []string) {
+	x.xxx_hidden_Schedule = v
+}
+
+type BarrierRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Barrier uint32
+	Round   uint32
+	Rounds  uint32
+	// schedule lists the names of the benchmarks of the run, in order. Barrier
+	// i runs before benchmark i. The barrier after the last benchmark is the
+	// final barrier.
+	Schedule []string
+}
+
+func (b0 BarrierRequest_builder) Build() *BarrierRequest {
+	m0 := &BarrierRequest{}
 	b, x := &b0, m0
 	_, _ = b, x
+	x.xxx_hidden_Barrier = b.Barrier
+	x.xxx_hidden_Round = b.Round
+	x.xxx_hidden_Rounds = b.Rounds
+	x.xxx_hidden_Schedule = b.Schedule
 	return m0
 }
 
@@ -439,16 +495,20 @@ const file_benchkit_control_proto_rawDesc = "" +
 	"\x10ClockSyncRequest\"4\n" +
 	"\x11ClockSyncResponse\x12\x1f\n" +
 	"\vserver_time\x18\x01 \x01(\x03R\n" +
-	"serverTime\"\r\n" +
-	"\vDoneRequest\"\x11\n" +
+	"serverTime\"t\n" +
+	"\x0eBarrierRequest\x12\x18\n" +
+	"\abarrier\x18\x01 \x01(\rR\abarrier\x12\x14\n" +
+	"\x05round\x18\x02 \x01(\rR\x05round\x12\x16\n" +
+	"\x06rounds\x18\x03 \x01(\rR\x06rounds\x12\x1a\n" +
+	"\bschedule\x18\x04 \x03(\tR\bschedule\"\x11\n" +
 	"\x0fPeerViewRequest\",\n" +
 	"\x10PeerViewResponse\x12\x18\n" +
-	"\amissing\x18\x01 \x03(\rR\amissing2\xd2\x02\n" +
+	"\amissing\x18\x01 \x03(\rR\amissing2\xd8\x02\n" +
 	"\aControl\x12>\n" +
 	"\x05Start\x12\x16.benchkit.StartRequest\x1a\x17.benchkit.StartResponse\"\x04\xa0\xb5\x18\x01\x125\n" +
 	"\x04Stop\x12\x15.benchkit.StopRequest\x1a\x10.benchkit.Result\"\x04\xa0\xb5\x18\x01\x12J\n" +
-	"\tClockSync\x12\x1a.benchkit.ClockSyncRequest\x1a\x1b.benchkit.ClockSyncResponse\"\x04\xa0\xb5\x18\x01\x12;\n" +
-	"\x04Done\x12\x15.benchkit.DoneRequest\x1a\x16.google.protobuf.Empty\"\x04\x98\xb5\x18\x01\x12G\n" +
+	"\tClockSync\x12\x1a.benchkit.ClockSyncRequest\x1a\x1b.benchkit.ClockSyncResponse\"\x04\xa0\xb5\x18\x01\x12A\n" +
+	"\aBarrier\x12\x18.benchkit.BarrierRequest\x1a\x16.google.protobuf.Empty\"\x04\xa0\xb5\x18\x01\x12G\n" +
 	"\bPeerView\x12\x19.benchkit.PeerViewRequest\x1a\x1a.benchkit.PeerViewResponse\"\x04\xa0\xb5\x18\x01B'Z github.com/relab/gorums/benchkit\x92\x03\x02\b\x02b\beditionsp\xe9\a"
 
 var file_benchkit_control_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
@@ -458,7 +518,7 @@ var file_benchkit_control_proto_goTypes = []any{
 	(*StopRequest)(nil),       // 2: benchkit.StopRequest
 	(*ClockSyncRequest)(nil),  // 3: benchkit.ClockSyncRequest
 	(*ClockSyncResponse)(nil), // 4: benchkit.ClockSyncResponse
-	(*DoneRequest)(nil),       // 5: benchkit.DoneRequest
+	(*BarrierRequest)(nil),    // 5: benchkit.BarrierRequest
 	(*PeerViewRequest)(nil),   // 6: benchkit.PeerViewRequest
 	(*PeerViewResponse)(nil),  // 7: benchkit.PeerViewResponse
 	(StatsMode)(0),            // 8: benchkit.StatsMode
@@ -470,12 +530,12 @@ var file_benchkit_control_proto_depIdxs = []int32{
 	0,  // 1: benchkit.Control.Start:input_type -> benchkit.StartRequest
 	2,  // 2: benchkit.Control.Stop:input_type -> benchkit.StopRequest
 	3,  // 3: benchkit.Control.ClockSync:input_type -> benchkit.ClockSyncRequest
-	5,  // 4: benchkit.Control.Done:input_type -> benchkit.DoneRequest
+	5,  // 4: benchkit.Control.Barrier:input_type -> benchkit.BarrierRequest
 	6,  // 5: benchkit.Control.PeerView:input_type -> benchkit.PeerViewRequest
 	1,  // 6: benchkit.Control.Start:output_type -> benchkit.StartResponse
 	9,  // 7: benchkit.Control.Stop:output_type -> benchkit.Result
 	4,  // 8: benchkit.Control.ClockSync:output_type -> benchkit.ClockSyncResponse
-	10, // 9: benchkit.Control.Done:output_type -> google.protobuf.Empty
+	10, // 9: benchkit.Control.Barrier:output_type -> google.protobuf.Empty
 	7,  // 10: benchkit.Control.PeerView:output_type -> benchkit.PeerViewResponse
 	6,  // [6:11] is the sub-list for method output_type
 	1,  // [1:6] is the sub-list for method input_type
