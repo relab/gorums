@@ -2,11 +2,14 @@ package benchkit
 
 import (
 	"errors"
+	"fmt"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/relab/gorums"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // Control is the [Stats]-backed implementation of the generated
@@ -19,14 +22,8 @@ type Control struct {
 	stats *Stats
 	ops   atomic.Uint64
 
-	// Done tracking (see [Control.ArmDone]): doneSeen[id] marks that sender
-	// id has signaled, doneLeft counts remaining distinct signals, and
-	// doneCh closes once doneLeft reaches zero. Nil/zero until ArmDone is
-	// called; Done is then a no-op, which is the default for modes that
-	// never need the signal.
-	doneSeen []atomic.Bool
-	doneLeft atomic.Int32
-	doneCh   chan struct{}
+	mu      sync.Mutex    // guards barrier
+	barrier *barrierState // the barrier with the highest number that a call has named
 }
 
 // NewControl creates a Control server backed by a fresh Stats instance.
@@ -39,53 +36,130 @@ func NewControl() *Control {
 // the handlers observe the same samples.
 func (c *Control) Stats() *Stats { return c.stats }
 
-// ArmDone configures advisory Done tracking for `total` distinct peer
-// signals (sender IDs 1..total) and returns the channel that closes once
-// every one of them has signaled. Call sites that never need the signal
-// (e.g. local or coordinator mode) simply never call ArmDone: Done is a
-// no-op and DoneCh returns nil until armed. Arming for no peers at all
-// returns an already-closed channel, since there is nothing to wait for.
-func (c *Control) ArmDone(total int) <-chan struct{} {
-	c.doneSeen = make([]atomic.Bool, max(total, 0)+1) // index 0 unused; IDs are 1..total
-	c.doneLeft.Store(int32(total))
-	c.doneCh = make(chan struct{})
-	if total <= 0 {
-		// Done closes doneCh only when a signal drives doneLeft to zero, and no
-		// signal can arrive: every sender ID is out of doneSeen's range.
-		close(c.doneCh)
-	}
-	return c.doneCh
+// barrierState holds the Barrier calls of one barrier on a server.
+type barrierState struct {
+	first  *BarrierRequest          // a copy of the first barrier call
+	rounds map[uint32]*barrierRound // the rounds that have a call
+	failed chan struct{}            // closes when err is set
+	err    error                    // the error that ended the barrier
 }
 
-// DoneCh returns the channel armed by ArmDone, or nil if Done tracking was
-// never armed.
-func (c *Control) DoneCh() <-chan struct{} { return c.doneCh }
+// barrierRound holds the Barrier calls of one round of a barrier.
+type barrierRound struct {
+	barrier *barrierState
+	callers map[gorums.ID]struct{} // the peers that have called the round
+	done    chan struct{}          // closes when every peer has called the round
+}
 
-// DoneCount returns the number of distinct peers that have signaled Done, or 0
-// if Done tracking was never armed. A straggler uses it to tell whether a
-// failed cross-node call is the expected consequence of peers finishing and
-// exiting rather than a fault.
-func (c *Control) DoneCount() int {
-	var n int
-	for id := 1; id < len(c.doneSeen); id++ {
-		if c.doneSeen[id].Load() {
-			n++
+// round returns the state of round of s. The first call of a round allocates
+// its state, so a barrier holds memory only for the rounds that a peer has
+// reached. The caller must hold c.mu.
+func (s *barrierState) round(round uint32) *barrierRound {
+	r := s.rounds[round]
+	if r == nil {
+		r = &barrierRound{
+			barrier: s,
+			callers: make(map[gorums.ID]struct{}),
+			done:    make(chan struct{}),
 		}
+		s.rounds[round] = r
 	}
-	return n
+	return r
 }
 
-// MissingDone returns the sender IDs that have not yet signaled Done, for
-// diagnostics when a caller's wait falls back to its own timeout instead of
-// observing DoneCh close. Returns nil if Done tracking was never armed.
-func (c *Control) MissingDone() []uint32 {
+// fail ends s with err, unless s has an error already. c.mu must be held.
+func (s *barrierState) fail(err error) {
+	if s.err == nil {
+		s.err = err
+		close(s.failed)
+	}
+}
+
+// join records the Barrier call req of caller in a peer group of size peers.
+// It returns the round of the call, and whether this call completed the
+// round. It returns an error if the barrier has ended or failed. It fails the
+// barrier if req has another round count or schedule than the first call.
+func (c *Control) join(req *BarrierRequest, caller gorums.ID, peers int) (*barrierRound, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, err := req.nextState(c.barrier)
+	if err != nil {
+		return nil, false, err
+	}
+	c.barrier = s
+	if err := req.mismatch(s.first, caller); err != nil {
+		s.fail(err)
+	}
+	if s.err != nil {
+		return nil, false, s.err
+	}
+	r := s.round(req.GetRound())
+	if _, seen := r.callers[caller]; seen {
+		return r, false, nil
+	}
+	r.callers[caller] = struct{}{}
+	return r, len(r.callers) == peers, nil
+}
+
+// complete marks r as complete, unless its barrier has failed. The caller is
+// the Barrier call that completed the round.
+func (c *Control) complete(r *barrierRound) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r.barrier.err == nil {
+		close(r.done)
+	}
+}
+
+// abandon fails barrier num with err, unless the barrier has ended. Then the
+// waiting Barrier calls of the barrier, and every later one, return err.
+func (c *Control) abandon(num uint32, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, ended := BarrierRequest_builder{Barrier: num}.Build().nextState(c.barrier)
+	if ended == nil {
+		c.barrier = s
+		s.fail(err)
+	}
+}
+
+// missingCallers returns, in increasing order, the IDs of the nodes of peers
+// whose Barrier call for round of barrier num has not reached c. It returns
+// nil when a later barrier has started on c, because c then holds no record
+// of the calls of barrier num. It also returns nil when barrier num has
+// failed on c, because c records no call of a failed barrier.
+func (c *Control) missingCallers(num, round uint32, peers Config) []uint32 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.barrier
+	if s != nil && (s.first.GetBarrier() > num || s.first.GetBarrier() == num && s.err != nil) {
+		return nil
+	}
+	var callers map[gorums.ID]struct{}
+	if s != nil && s.first.GetBarrier() == num && s.rounds[round] != nil {
+		callers = s.rounds[round].callers
+	}
 	var missing []uint32
-	for id := 1; id < len(c.doneSeen); id++ {
-		if !c.doneSeen[id].Load() {
-			missing = append(missing, uint32(id))
+	for _, id := range peers.NodeIDs() {
+		if _, seen := callers[id]; !seen {
+			missing = append(missing, id)
 		}
 	}
+	slices.Sort(missing)
 	return missing
+}
+
+// FinishedPeers returns the number of peers that have reached the final
+// barrier of the run, the barrier after the last benchmark. Such a peer has
+// finished its benchmarks. A straggler uses the count to classify a failed
+// cross-node call as the end of the run.
+func (c *Control) FinishedPeers() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s := c.barrier; s != nil && s.first.final() && s.rounds[0] != nil {
+		return len(s.rounds[0].callers)
+	}
+	return 0
 }
 
 // RecordOp increments the server-side operation counter. Workload handlers call
@@ -135,27 +209,42 @@ func (c *Control) Stop(_ gorums.ServerContext, _ *StopRequest) (*Result, error) 
 	return r, nil
 }
 
-// Done records that the sender, as [gorums.ServerContext.SenderID] reports it,
-// has finished its own benchmark work and will issue no further calls. It is
-// advisory only: a missing or duplicate signal never blocks or errors anything
-// here, it only means the caller waiting on DoneCh falls back to its own
-// timeout. See [Peer.AwaitPeersDone].
-func (c *Control) Done(ctx gorums.ServerContext, _ *DoneRequest) {
-	id := ctx.SenderID()
-	if c.doneCh == nil || id == 0 || int(id) >= len(c.doneSeen) {
-		return
+// Barrier records each call and replies when every peer has made the same
+// barrier call. Barrier returns an error for an invalid request, and the
+// error of the barrier when the barrier fails.
+func (c *Control) Barrier(ctx gorums.ServerContext, req *BarrierRequest) (*emptypb.Empty, error) {
+	peers := ctx.PeerConfig()
+	if peers == nil {
+		return nil, errNoPeers
 	}
-	if c.doneSeen[id].Swap(true) {
-		return // duplicate signal, already counted
+	caller := ctx.SenderID()
+	if !peers.Contains(caller) {
+		return nil, fmt.Errorf("benchkit: Barrier call from node %d, which is not a peer", caller)
 	}
-	if c.doneLeft.Add(-1) == 0 {
-		close(c.doneCh)
+	if err := req.validate(); err != nil {
+		return nil, err
+	}
+	r, completed, err := c.join(req, caller, peers.Size())
+	if err != nil {
+		return nil, err
+	}
+	ctx.Release()
+	if completed {
+		c.complete(r)
+	}
+	select {
+	case <-r.done:
+		return &emptypb.Empty{}, nil
+	case <-r.barrier.failed:
+		return nil, r.barrier.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 
-// errNoPeerView is the error from [Control.PeerView] on a server without
-// configured peers.
-var errNoPeerView = errors.New("benchkit: no peer view: the server has no configured peers")
+// errNoPeers is the error from [Control.PeerView] and [Control.Barrier] on a
+// server without configured peers.
+var errNoPeers = errors.New("benchkit: the server has no configured peers")
 
 // PeerView returns the IDs of the configured peers whose streams with the
 // server are not connected at the time of the call. It returns an error if the
@@ -163,7 +252,7 @@ var errNoPeerView = errors.New("benchkit: no peer view: the server has no config
 func (*Control) PeerView(ctx gorums.ServerContext, _ *PeerViewRequest) (*PeerViewResponse, error) {
 	peers := ctx.PeerConfig()
 	if peers == nil {
-		return nil, errNoPeerView
+		return nil, errNoPeers
 	}
 	missing := peers.Difference(ctx.ConnectedPeers()).NodeIDs()
 	slices.Sort(missing)

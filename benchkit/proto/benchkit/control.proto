@@ -31,12 +31,17 @@ message ClockSyncResponse {
   int64 server_time = 1; // nanoseconds; server's wall clock at handler entry
 }
 
-// DoneRequest is multicast to advise peers that the sender has finished its
-// own benchmark work and will issue no further calls. The receiver takes the
-// sender's Gorums node ID from the request context. It uses that ID to
-// de-duplicate signals, and to name the peers that have not yet signaled when
-// it diagnoses a timeout.
-message DoneRequest {}
+// BarrierRequest is one round of a barrier. The receiver takes the sender's
+// Gorums node ID from the request context.
+message BarrierRequest {
+  uint32 barrier = 1; // the barrier number
+  uint32 round = 2;   // the round, from 0 to rounds-1
+  uint32 rounds = 3;  // the number of rounds of the barrier
+  // schedule lists the names of the benchmarks of the run, in order. Barrier
+  // i runs before benchmark i. The barrier after the last benchmark is the
+  // final barrier.
+  repeated string schedule = 4;
+}
 
 // PeerViewRequest is an empty message for requesting a server's current
 // connected-peer view.
@@ -76,13 +81,13 @@ service Control {
     option (gorums.quorumcall) = true;
   }
 
-  // Done is an advisory, one-way signal: a node multicasts it to all peers
-  // once it has finished its own benchmark work and trailing flush. It is
-  // not a barrier — a missing or delayed Done never blocks or fails a run,
-  // it only means the waiting peer falls back to its own timeout. See
-  // benchkit.Peer.AwaitPeersDone.
-  rpc Done(DoneRequest) returns (google.protobuf.Empty) {
-    option (gorums.multicast) = true;
+  // Barrier is one round of a barrier between two phases of a run. A server
+  // replies once every peer has called Barrier with the same barrier number
+  // and round. A server handles the requests of a stream in order, so a reply
+  // also means that the server has handled every request that the caller sent
+  // it earlier. See benchkit.Peer.Run.
+  rpc Barrier(BarrierRequest) returns (google.protobuf.Empty) {
+    option (gorums.quorumcall) = true;
   }
 
   // PeerView returns the server's current connected-peer view: the configured

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -161,33 +162,69 @@ func TestRunComplete(t *testing.T) {
 	}
 }
 
-// TestSymmetricRunOver checks the live classifiers flip from false to true only
-// after peers signal Done, over a real (in-process) symmetric target.
+// callBarrier calls round 0 of barrier num of a run with schedule from p on
+// every peer of p, as [benchkit.Peer.Run] does for a barrier of one round.
+func callBarrier(ctx context.Context, p *benchkit.Peer, num uint32, schedule ...string) error {
+	cfg := p.Server().PeerConfig()
+	req := benchkit.BarrierRequest_builder{Barrier: num, Rounds: 1, Schedule: schedule}.Build()
+	_, err := benchkit.NewControlClient(cfg).Barrier(ctx, req).Threshold(cfg.Size())
+	return err
+}
+
+// TestSymmetricRunOver checks, over a real (in-process) symmetric target, that
+// the live classifiers are false before any Barrier call and after a barrier
+// before a benchmark, and true once peers have reached the final barrier.
 func TestSymmetricRunOver(t *testing.T) {
 	target := symmetricServers(t, 3)
 
 	size := target[0].Server().PeerConfig().Size()
 	quorum := size/2 + 1
 
-	// No peer has signaled Done yet: nothing is over, so a failure now would
+	// No peer has called Barrier yet: nothing is over, so a failure now would
 	// still be reported as a fault.
 	if anyPeerFinished(target) {
-		t.Error("anyPeerFinished = true before any Done, want false")
+		t.Error("anyPeerFinished = true before any Barrier call, want false")
 	}
 	if quorumRunOver(target, quorum) {
-		t.Error("quorumRunOver = true before any Done, want false")
+		t.Error("quorumRunOver = true before any Barrier call, want false")
 	}
 
-	// Signal every peer done on the first server; the run is now winding down.
-	target[0].Control().ArmDone(size)
-	for id := 1; id <= size; id++ {
-		target[0].Control().Done(gorumstest.ServerContext(t, gorums.ID(id)), &benchkit.DoneRequest{})
+	// A barrier before a benchmark: every peer still runs.
+	ctx := gorumstest.Context(t, 10*time.Second)
+	var wg sync.WaitGroup
+	for _, p := range target {
+		wg.Go(func() {
+			if err := callBarrier(ctx, p, 0, "A"); err != nil {
+				t.Errorf("%s: Barrier: %v", p, err)
+			}
+		})
+	}
+	wg.Wait()
+	if anyPeerFinished(target) {
+		t.Error("anyPeerFinished = true after a barrier before a benchmark, want false")
+	}
+	if quorumRunOver(target, quorum) {
+		t.Error("quorumRunOver = true after a barrier before a benchmark, want false")
+	}
+
+	// Every peer but the first has reached the final barrier: the run is
+	// winding down.
+	barrierCtx, cancel := context.WithCancel(ctx)
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+	for _, p := range target[1:] {
+		wg.Go(func() { _ = callBarrier(barrierCtx, p, 1, "A") })
+	}
+	if !gorumstest.WaitUntil(t, 5*time.Second, func() bool { return target[0].Control().FinishedPeers() == size-1 }) {
+		t.Fatalf("FinishedPeers = %d, want %d", target[0].Control().FinishedPeers(), size-1)
 	}
 	if !anyPeerFinished(target) {
-		t.Error("anyPeerFinished = false after all peers Done, want true")
+		t.Error("anyPeerFinished = false with peers in the final barrier, want true")
 	}
 	if !quorumRunOver(target, quorum) {
-		t.Error("quorumRunOver = false after all peers Done, want true")
+		t.Error("quorumRunOver = false with peers in the final barrier, want true")
 	}
 }
 
@@ -216,11 +253,11 @@ func TestRunSymmetricQuorumCallDefaultsToMajority(t *testing.T) {
 }
 
 // TestRunSymmetricQuorumCallStragglerEndsCleanly verifies the straggler path:
-// when a quorum call fails after enough peers have signaled Done that the
-// quorum can no longer form, runSymmetricQuorumCall treats it as the expected
-// end of the run (benchkit.ErrRunOver) rather than propagating the failure,
-// so a node outliving its peers still returns a usable partial Result instead
-// of failing the whole benchmark.
+// when a quorum call fails after enough peers have reached the final barrier
+// that the quorum can no longer form, runSymmetricQuorumCall treats it as the
+// expected end of the run (benchkit.ErrRunOver) rather than propagating the
+// failure, so a node outliving its peers still returns a usable partial Result
+// instead of failing the whole benchmark.
 func TestRunSymmetricQuorumCallStragglerEndsCleanly(t *testing.T) {
 	servers := localServers(t, 2, nil)
 	target, target2 := peerTarget(servers[0]), peerTarget(servers[1])
@@ -245,11 +282,25 @@ func TestRunSymmetricQuorumCallStragglerEndsCleanly(t *testing.T) {
 		t.Fatalf("awaitReady: %v", errs)
 	}
 
-	// Node 2 (the only outbound peer) finishes and exits; its calls now fail,
-	// and it has signaled Done, so quorumRunOver must recognize this as the
-	// expected end of the run rather than a fault.
+	// Node 2 (the only outbound peer) finishes: it reaches the final barrier,
+	// which node 1 has not reached, and then exits, so its calls now fail.
+	// quorumRunOver must recognize this as the expected end of the run rather
+	// than a fault.
+	// The context bounds node 2's own Barrier call, also after its server
+	// stops.
+	barrierCtx, cancelBarrier := context.WithCancel(ctx)
+	barrierDone := make(chan struct{})
+	go func() {
+		defer close(barrierDone)
+		_ = callBarrier(barrierCtx, target2[0], 0)
+	}()
+	if !gorumstest.WaitUntil(t, 5*time.Second, func() bool { return target[0].Control().FinishedPeers() == 1 }) {
+		cancelBarrier()
+		t.Fatalf("FinishedPeers = %d, want 1", target[0].Control().FinishedPeers())
+	}
 	servers[1].Stop()
-	target[0].Control().Done(gorumstest.ServerContext(t, 2), &benchkit.DoneRequest{})
+	cancelBarrier()
+	<-barrierDone
 
 	// Duration is deliberately long relative to the expected stop: a regular
 	// (non-run-over) failure is only counted via Stats.RecordError and the

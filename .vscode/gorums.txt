@@ -244,6 +244,7 @@ Sdedup
 Sdual
 Segs
 semver
+serr
 SERVFAIL
 setsid
 sexec
