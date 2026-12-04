@@ -237,15 +237,21 @@
     </div>
     <div class="timeline-item ok">
         <strong>Barriers and exit synchronization (symmetric topology).</strong>
-        <code>benchkit.Peer.Run</code> runs a final barrier after the benchmarks, before the node exits. In a
-        barrier, a node sends a <code>Barrier</code> quorum call to every peer, and a node replies when every
-        peer has called it. In a healthy run all nodes reach the barrier within milliseconds of each other and
-        leave it together, long before its timeout. The barrier ends with an error at the latest
-        <code>BarrierTimeout(N) = min(3s + 300ms&times;N, 20s)</code> after the node reaches it, and earlier when
-        a peer has stopped. The error names the peers whose call has not arrived. The node then prints the error
-        to stderr (<code>final barrier failed</code>, also without <code>-verbose</code>) and exits with its
-        results, so a slow or unreachable peer (<a href="#catalog">&sect;4.1</a>) delays the exit by at most the
-        timeout.
+        <code>benchkit.Peer.Run</code> runs a barrier before each benchmark, and a final barrier before the node
+        exits. In a barrier, a node sends a <code>Barrier</code> quorum call to every peer, and a node replies
+        when every peer has called it. In a healthy run all nodes reach a barrier within milliseconds of each
+        other and leave it together, long before its timeout. A barrier ends with an error at the latest
+        <code>BarrierTimeout(N) = min(3s + 300ms&times;N, 20s)</code> after the latest end of the benchmark before it
+        (<code>-time</code> plus 30&nbsp;s), and earlier when a peer has stopped. So a node that only serves in a
+        benchmark waits for the nodes that measure. The
+        error names the peers whose call has not arrived. An error before a benchmark fails the run on that node,
+        and its peers then fail at the same barrier. At the final barrier, the node prints the error to stderr
+        (<code>final barrier failed</code>, also without <code>-verbose</code>) and exits with its results, so a
+        slow or unreachable peer (<a href="#catalog">&sect;4.1</a>) delays the exit by at most the timeout.
+        Nodes can see different outcomes at the same barrier. When a reply is lost or late, one node leaves the
+        barrier and runs the next benchmark, while another node times out and fails. The node that went on then
+        fails at its next barrier. When that barrier is the final one, it prints
+        <code>final barrier failed</code> and returns a result that the failed node took no part in.
     </div>
     <div class="timeline-item ok">
         <strong>Straggler tolerance.</strong>
@@ -254,8 +260,9 @@
         barrier that the failing phase can no longer succeed (<code>quorumRunOver</code> /
         <code>anyPeerFinished</code>), the straggler treats this as the expected end of the run: it stops
         cleanly and keeps its results. Its own final barrier then fails against the stopped peers, and it prints
-        that error. Failures <em>before</em> any peer has reached the final barrier are genuine faults and fail
-        the run.
+        that error. A peer that waits in a barrier before a benchmark still serves its peers, so only the final
+        barrier counts. Failures <em>before</em> any peer has reached the final barrier are genuine faults and
+        fail the run.
     </div>
     <div class="timeline-item ok">
         <strong>Collection &amp; manifest.</strong>
@@ -426,8 +433,9 @@ incomplete-call / <code>clock sync incomplete: got offsets for k of N peers</cod
 the run fails with partial results.</p>
 <p>The symmetric exit is a barrier with a timeout (<a href="#lifecycle">&sect;1</a>) of
 <code>min(3s + 300ms&times;N, 20s)</code>. Fast nodes exit before a straggler only when the timeout ends their
-final barrier. A straggler whose calls then fail against peers that have reached the final barrier treats that
-as the expected end of the run and stops
+final barrier. In a run with several benchmarks, a node that is later than the timeout at a barrier before a
+benchmark fails the run on every node. A straggler whose calls then fail against peers that have reached the final barrier treats that as
+the expected end of the run and stops
 cleanly with its results (<code>quorumRunOver</code>/<code>anyPeerFinished</code>), and degraded-run flagging
 separates "one node was pathologically slow" from "the run is unusable". The straggler's clean stop is also why the
 flagging is two-sided: a straggler whose window outlives its peers' can report far <em>more</em> operations than
