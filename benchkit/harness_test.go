@@ -688,6 +688,24 @@ func TestRunRejectsInvalidOptions(t *testing.T) {
 	}
 }
 
+// TestRunRejectsDuplicateNames verifies that [Run] returns an error before it
+// runs any benchmark when two benchmarks have the same name.
+func TestRunRejectsDuplicateNames(t *testing.T) {
+	var ran bool
+	run := func(context.Context, Options) (*Result, error) {
+		ran = true
+		return &Result{}, nil
+	}
+	benches := []Bench{{Name: "A", Run: run}, {Name: "B", Run: run}, {Name: "A", Run: run}}
+	_, err := Run(t.Context(), regexp.MustCompile(".*"), benches, validOptions())
+	if err == nil || !strings.Contains(err.Error(), `"A"`) {
+		t.Errorf("Run error = %v, want an error that names the duplicate %q", err, "A")
+	}
+	if ran {
+		t.Error("Run invoked a benchmark despite the duplicate name")
+	}
+}
+
 // TestRunCanceled verifies that [Run] passes its context to each benchmark, so
 // a cancel ends a running benchmark at once, and that Run then returns an error
 // that wraps the cancel.

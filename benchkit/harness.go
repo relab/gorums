@@ -185,6 +185,18 @@ type Bench struct {
 	Run         func(context.Context, Options) (*Result, error)
 }
 
+// checkUniqueNames returns an error if two of benches have the same name.
+func checkUniqueNames(benches []Bench) error {
+	seen := make(map[string]bool, len(benches))
+	for _, b := range benches {
+		if seen[b.Name] {
+			return fmt.Errorf("two benchmarks are named %q", b.Name)
+		}
+		seen[b.Name] = true
+	}
+	return nil
+}
+
 // ListBenches writes a name/description listing of benches to w, one per
 // line, aligned by tab.
 func ListBenches(w io.Writer, benches []Bench) {
@@ -801,6 +813,9 @@ func Run(ctx context.Context, sel *regexp.Regexp, benches []Bench, opts Options)
 	mode := "local"
 	if opts.Remote {
 		mode = "remote"
+	}
+	if err := checkUniqueNames(benches); err != nil {
+		return nil, err
 	}
 	var matched bool
 	var results []*Result
