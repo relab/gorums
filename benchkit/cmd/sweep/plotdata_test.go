@@ -943,10 +943,7 @@ func TestCollectPlotDataPreservesQueueSizes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("collectPlotData: %v", err)
 	}
-	got := set.Set[int]{}
-	for _, r := range runs {
-		got.Insert(r.RecvQueue)
-	}
+	got := setOfFunc(runs, func(r plotRunRecord) int { return r.RecvQueue })
 	for _, want := range []int{0, 16, 256} {
 		if !got.Contains(want) {
 			t.Errorf("reduction lost recv queue %d; got %v", want, got)

@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/relab/gorums/benchkit"
-	"golang.org/x/exp/collection/set"
 )
 
 func TestFacetFor(t *testing.T) {
@@ -82,10 +81,7 @@ func TestPlanFiguresQueueDimensions(t *testing.T) {
 					})
 				}
 			}
-			slugs := set.Set[string]{}
-			for _, s := range planFigures(agg, reportInputs{}) {
-				slugs.Insert(s.slug)
-			}
+			slugs := setOfFunc(planFigures(agg, reportInputs{}), figureSlug)
 			for _, want := range tt.want {
 				if !slugs.Contains(want) {
 					t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(slugs.All()))
@@ -113,10 +109,7 @@ func TestPlanFiguresOmitsLatencyWithoutData(t *testing.T) {
 			// No p50US/p95US/p99US set: a server-measured throughput-only run.
 		})
 	}
-	slugs := set.Set[string]{}
-	for _, s := range planFigures(agg, reportInputs{}) {
-		slugs.Insert(s.slug)
-	}
+	slugs := setOfFunc(planFigures(agg, reportInputs{}), figureSlug)
 	if !slugs.Contains("throughput_vs_workers") {
 		t.Error("missing throughput_vs_workers")
 	}
@@ -196,10 +189,8 @@ func TestPlanFiguresRatioRequiresVaryingWorkers(t *testing.T) {
 				agg = append(agg, rec(n, 8, m))
 			}
 		}
-		slugs := set.Set[string]{}
-		for _, s := range planFigures(agg, reportInputs{comparison: pivotComparison(agg, "dual")}) {
-			slugs.Insert(s.slug)
-		}
+		specs := planFigures(agg, reportInputs{comparison: pivotComparison(agg, "dual")})
+		slugs := setOfFunc(specs, figureSlug)
 		for _, unwanted := range []string{"throughput_ratio_vs_workers", "latency_ratio_vs_workers"} {
 			if slugs.Contains(unwanted) {
 				t.Errorf("unexpected figure %q planned with workers fixed", unwanted)
@@ -219,10 +210,8 @@ func TestPlanFiguresRatioRequiresVaryingWorkers(t *testing.T) {
 				agg = append(agg, rec(3, w, m))
 			}
 		}
-		slugs := set.Set[string]{}
-		for _, s := range planFigures(agg, reportInputs{comparison: pivotComparison(agg, "dual")}) {
-			slugs.Insert(s.slug)
-		}
+		specs := planFigures(agg, reportInputs{comparison: pivotComparison(agg, "dual")})
+		slugs := setOfFunc(specs, figureSlug)
 		for _, want := range []string{"throughput_ratio_vs_workers", "latency_ratio_vs_workers"} {
 			if !slugs.Contains(want) {
 				t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(slugs.All()))
@@ -281,10 +270,8 @@ func TestPlanFiguresRatioMetricAware(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			slugs := set.Set[string]{}
-			for _, s := range planFigures(test.agg, reportInputs{comparison: pivotComparison(test.agg, "dual")}) {
-				slugs.Insert(s.slug)
-			}
+			specs := planFigures(test.agg, reportInputs{comparison: pivotComparison(test.agg, "dual")})
+			slugs := setOfFunc(specs, figureSlug)
 			for _, want := range test.want {
 				if !slugs.Contains(want) {
 					t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(slugs.All()))
@@ -545,10 +532,7 @@ func TestGenerateReportCompiles(t *testing.T) {
 		t.Fatal("no figures planned")
 	}
 	// The full figure set should include a tl-curve and the per-node CDF.
-	kinds := set.Set[figureKind]{}
-	for _, s := range specs {
-		kinds.Insert(s.kind)
-	}
+	kinds := setOfFunc(specs, func(s figureSpec) figureKind { return s.kind })
 	if !kinds.Contains(kindTLCurve) || !kinds.Contains(kindPerNodeCDF) {
 		t.Errorf("expected tl-curve and per-node-cdf figures; kinds=%v", kinds)
 	}
@@ -949,3 +933,6 @@ func TestPlanFiguresMetrics(t *testing.T) {
 		}
 	}
 }
+
+// figureSlug returns the slug of s.
+func figureSlug(s figureSpec) string { return s.slug }

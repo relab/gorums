@@ -357,10 +357,7 @@ type comparisonRecord struct {
 // denominator mode for ratios; when empty or absent it defaults to "dual" if
 // present, else the lexically first mode.
 func pivotComparison(agg []aggRunRecord, baseline string) []comparisonRecord {
-	modes := set.Set[string]{}
-	for _, r := range agg {
-		modes.Insert(r.StreamMode)
-	}
+	modes := setOfFunc(agg, func(r aggRunRecord) string { return r.StreamMode })
 	if len(modes) < 2 {
 		return nil
 	}

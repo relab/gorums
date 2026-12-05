@@ -20,11 +20,10 @@ func dimCounts(agg []aggRunRecord) map[string]int {
 	out := map[string]int{}
 	for _, name := range schema.axes() {
 		dim, _ := findDimension(name)
-		seen := set.Set[string]{}
-		for _, r := range agg {
-			seen.Insert(dim.value(r.Dimensions))
-		}
-		out[name] = len(seen)
+		values := setOfFunc(agg, func(r aggRunRecord) string {
+			return dim.value(r.Dimensions)
+		})
+		out[name] = len(values)
 	}
 	return out
 }
@@ -529,10 +528,9 @@ func timeSeriesFigures(ts timeSeriesRunFigures, slugStem, section string) []figu
 func figureSubject(agg []aggRunRecord) string {
 	var parts []string
 	for _, dim := range []string{"benchmark", "stream_mode"} {
-		values := set.Set[string]{}
-		for _, r := range agg {
-			values.Insert(dimensionValue(r.Dimensions, dim))
-		}
+		values := setOfFunc(agg, func(r aggRunRecord) string {
+			return dimensionValue(r.Dimensions, dim)
+		})
 		if len(values) != 1 {
 			continue
 		}
@@ -577,11 +575,8 @@ func timeSeriesDataNote(base, bench string) string {
 // tlGroups returns the distinct scale-band group numbers present in the
 // throughput-latency points, in ascending order.
 func tlGroups(agg []aggRunRecord, loads []string) []int {
-	seen := set.Set[int]{}
-	for _, p := range tlCurveRows(agg, loads) {
-		seen.Insert(p.group)
-	}
-	return slices.Sorted(seen.All())
+	groups := setOfFunc(tlCurveRows(agg, loads), func(p tlPoint) int { return p.group })
+	return slices.Sorted(groups.All())
 }
 
 // reportHeader is what a report says about itself before its first figure: the
