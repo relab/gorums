@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,6 +61,41 @@ func TestNodeHealthRows(t *testing.T) {
 	}
 	if h := csvHeader(t, path); !strings.Contains(h, "col") || !strings.Contains(h, "rel") {
 		t.Errorf("node_health header = %q", h)
+	}
+}
+
+// TestNodeHealthRowsShuffledInput verifies that the order of the CDF rows does
+// not change the node-health rows. The input has several benchmarks, stream
+// modes, repetitions, and hosts, with two CDF rows per node in each run.
+func TestNodeHealthRowsShuffledInput(t *testing.T) {
+	var cdf []plotNodeCDFRecord
+	for _, bench := range []string{"Q", "R"} {
+		for _, mode := range []string{"dual", "dedup"} {
+			for rep := range 3 {
+				base := fmt.Sprintf("run_%s_%s_rep%d", bench, mode, rep)
+				for i, host := range []string{"bb2", "bb3", "bb10", "bb11"} {
+					thr := float64(100 + 10*i + 7*rep)
+					for range 2 {
+						cdf = append(cdf, plotNodeCDFRecord{
+							Benchmark: bench, StreamMode: mode, Nodes: 4,
+							base: base, label: "run", node: host + ":9000", throughput: thr,
+						})
+					}
+				}
+			}
+		}
+	}
+	want := nodeHealthRows(cdf)
+	if len(want) != 16 {
+		t.Fatalf("rows = %d, want 16 (4 hosts for each benchmark and mode)", len(want))
+	}
+	r := rand.New(rand.NewPCG(1, 2))
+	for i := range 20 {
+		shuffled := slices.Clone(cdf)
+		r.Shuffle(len(shuffled), func(a, b int) { shuffled[a], shuffled[b] = shuffled[b], shuffled[a] })
+		if got := nodeHealthRows(shuffled); !slices.Equal(got, want) {
+			t.Fatalf("shuffle %d: rows = %+v, want %+v", i, got, want)
+		}
 	}
 }
 
