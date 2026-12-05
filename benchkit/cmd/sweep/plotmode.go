@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/relab/gorums/benchkit"
+	"github.com/relab/gorums/benchkit/internal/mapx"
 	"golang.org/x/exp/collection/set"
 )
 
@@ -53,17 +54,15 @@ func reportOptionsFromConfig(cfg *config) reportOptions {
 // parseExcludeDims turns DIM=VALUE tokens into a column→values exclusion set,
 // warning on tokens that are not in that form.
 func parseExcludeDims(tokens []string) map[string]set.Set[string] {
-	out := map[string]set.Set[string]{}
+	out := mapx.Map[string, set.Set[string]]{}
 	for _, tok := range tokens {
 		col, val, ok := strings.Cut(tok, "=")
 		if !ok || col == "" || val == "" {
 			log.Printf("warning: ignoring -exclude %q (want DIM=VALUE)", tok)
 			continue
 		}
-		if out[col] == nil {
-			out[col] = set.Set[string]{}
-		}
-		out[col].Insert(val)
+		vals := out.GetOrSetFunc(col, func() set.Set[string] { return set.Set[string]{} })
+		vals.Insert(val)
 	}
 	return out
 }

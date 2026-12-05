@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 	"time"
+
+	"github.com/relab/gorums/benchkit/internal/mapx"
 )
 
 // latencyMoments holds the count, mean, and sum of squared deviations of a
@@ -61,7 +63,7 @@ func (m latencyMoments) event(offset int64) *Event {
 type latencySeries struct {
 	start    time.Time
 	interval time.Duration
-	buckets  map[int64]map[uint32]latencyMoments
+	buckets  mapx.Map[int64, map[uint32]latencyMoments]
 }
 
 func (s *latencySeries) add(now time.Time, sender uint32, ns int64) {
@@ -73,11 +75,9 @@ func (s *latencySeries) add(now time.Time, sender uint32, ns int64) {
 		return
 	}
 	end := int64(offset.Truncate(s.interval) + s.interval)
-	bySender := s.buckets[end]
-	if bySender == nil {
-		bySender = make(map[uint32]latencyMoments)
-		s.buckets[end] = bySender
-	}
+	bySender := s.buckets.GetOrSetFunc(end, func() map[uint32]latencyMoments {
+		return make(map[uint32]latencyMoments)
+	})
 	m := bySender[sender]
 	m.add(ns)
 	bySender[sender] = m

@@ -53,7 +53,6 @@ func (r *BarrierRequest) nextState(current *barrierState) (*barrierState, error)
 	case current == nil || r.GetBarrier() > current.first.GetBarrier():
 		return &barrierState{
 			first:  proto.CloneOf(r),
-			rounds: make(map[uint32]*barrierRound),
 			failed: make(chan struct{}),
 		}, nil
 	case r.GetBarrier() < current.first.GetBarrier():

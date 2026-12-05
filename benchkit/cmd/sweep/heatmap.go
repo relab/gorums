@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/relab/gorums/benchkit"
+	"github.com/relab/gorums/benchkit/internal/mapx"
 	"golang.org/x/exp/collection/set"
 	"golang.org/x/exp/stats"
 )
@@ -63,7 +64,7 @@ func nodeHealthRows(cdf []plotNodeCDFRecord) []nodeHealthRecord {
 		throughput []float64
 		rel        []float64
 	}
-	summaries := make(map[summaryKey]*summary)
+	var summaries mapx.Map[summaryKey, *summary]
 	for _, k := range order {
 		rec := first[k]
 		rk := runKey{rec.base, rec.Benchmark}
@@ -74,11 +75,7 @@ func nodeHealthRows(cdf []plotNodeCDFRecord) []nodeHealthRecord {
 			Dimensions: nodeHealthDimensions(rec.Dimensions),
 			host:       hostFromAddr(rec.node),
 		}
-		s := summaries[sk]
-		if s == nil {
-			s = &summary{}
-			summaries[sk] = s
-		}
+		s := summaries.GetOrSetFunc(sk, func() *summary { return &summary{} })
 		s.throughput = append(s.throughput, rec.throughput)
 		if m := medians[rk]; m > 0 {
 			s.rel = append(s.rel, rec.throughput/m)
@@ -146,7 +143,8 @@ func writeNodeHealthCSV(path string, rows []nodeHealthRecord) error {
 		append(schema.columns(omit...), "col", "host", "throughput", "rel", "runs"),
 		rows, func(r nodeHealthRecord) []string {
 			return append(schema.values(r.Dimensions, omit...),
-				[]string{cmp.Or(configLabel(r.Dimensions, varying), "all"),
+				[]string{
+					cmp.Or(configLabel(r.Dimensions, varying), "all"),
 					r.host, formatFloat(r.throughput), formatFloat(r.rel), strconv.Itoa(r.runs),
 				}...)
 		})
@@ -168,14 +166,11 @@ type degradedShareRecord struct {
 // records because a configuration whose every repetition degraded is dropped
 // from the rep-averaged table yet still belongs in this diagnostic.
 func degradedShareRows(runs []plotRunRecord) []degradedShareRecord {
-	counts := make(map[benchkit.Dimensions]*degradedShareRecord)
+	var counts mapx.Map[benchkit.Dimensions, *degradedShareRecord]
 	for _, r := range runs {
-		k := r.Dimensions
-		c := counts[k]
-		if c == nil {
-			c = &degradedShareRecord{Dimensions: r.Dimensions}
-			counts[k] = c
-		}
+		c := counts.GetOrSetFunc(r.Dimensions, func() *degradedShareRecord {
+			return &degradedShareRecord{Dimensions: r.Dimensions}
+		})
 		c.total++
 		if r.status == runStatusDegraded {
 			c.degraded++

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/relab/gorums"
+	"github.com/relab/gorums/benchkit/internal/mapx"
 	"golang.org/x/exp/collection/set"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -43,10 +44,10 @@ func (c *Control) Stats() *Stats { return c.stats }
 
 // barrierState holds the Barrier calls of one barrier on a server.
 type barrierState struct {
-	first  *BarrierRequest          // a copy of the first barrier call
-	rounds map[uint32]*barrierRound // the rounds that have a call
-	failed chan struct{}            // closes when err is set
-	err    error                    // the error that ended the barrier
+	first  *BarrierRequest                 // a copy of the first barrier call
+	rounds mapx.Map[uint32, *barrierRound] // the rounds that have a call
+	failed chan struct{}                   // closes when err is set
+	err    error                           // the error that ended the barrier
 }
 
 // barrierRound holds the Barrier calls of one round of a barrier.
@@ -61,17 +62,14 @@ type barrierRound struct {
 // its state, so a barrier holds memory only for the rounds that a peer has
 // reached. The caller must hold c.mu.
 func (s *barrierState) round(round uint32) *barrierRound {
-	r := s.rounds[round]
-	if r == nil {
-		r = &barrierRound{
+	return s.rounds.GetOrSetFunc(round, func() *barrierRound {
+		return &barrierRound{
 			barrier: s,
 			last:    round == s.first.GetRounds()-1,
 			callers: set.Set[gorums.ID]{},
 			done:    make(chan struct{}),
 		}
-		s.rounds[round] = r
-	}
-	return r
+	})
 }
 
 // fail ends s with err, unless s has an error already. c.mu must be held.

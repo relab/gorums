@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/relab/gorums/benchkit"
+	"github.com/relab/gorums/benchkit/internal/mapx"
 )
 
 // benchSummary accumulates one benchmark's results across all nodes of a run.
@@ -28,7 +29,7 @@ type benchSummary struct {
 // runs). Missing or unreadable files are skipped with a warning so a partial
 // run still reports what it collected.
 func printRunSummary(outdir, base string, nodes []nodeAssignment, trim time.Duration) {
-	byBench := make(map[string]*benchSummary)
+	byBench := make(mapx.Map[string, *benchSummary])
 	for _, node := range nodes {
 		path := filepath.Join(outdir, resultFilename(base, node, resultExt))
 		data, err := os.ReadFile(path)
@@ -73,7 +74,7 @@ func printRunSummary(outdir, base string, nodes []nodeAssignment, trim time.Dura
 
 // parseBinaryResultFile decodes a binary result file and merges its contents
 // into byBench.
-func parseBinaryResultFile(data []byte, byBench map[string]*benchSummary, trim time.Duration) error {
+func parseBinaryResultFile(data []byte, byBench mapx.Map[string, *benchSummary], trim time.Duration) error {
 	res, err := benchkit.DecodeReport(data)
 	if err != nil {
 		return err
@@ -92,7 +93,7 @@ func parseBinaryResultFile(data []byte, byBench map[string]*benchSummary, trim t
 // this report, so a PBFT primary-client run contributes primary ops/s rather
 // than primary+Σbackup execute rates. When every result is server-measured,
 // thruputs are still summed (symmetric multi-node clients).
-func mergeResults(res *benchkit.Report, byBench map[string]*benchSummary, trim time.Duration) {
+func mergeResults(res *benchkit.Report, byBench mapx.Map[string, *benchSummary], trim time.Duration) {
 	results := res.GetResults()
 	hasClient := false
 	for _, r := range results {
@@ -106,11 +107,7 @@ func mergeResults(res *benchkit.Report, byBench map[string]*benchSummary, trim t
 		if name == "" {
 			continue
 		}
-		s := byBench[name]
-		if s == nil {
-			s = &benchSummary{}
-			byBench[name] = s
-		}
+		s := byBench.GetOrSetFunc(name, func() *benchSummary { return &benchSummary{} })
 		node := benchkit.Summarize(r, trim)
 		clientMeasured := r.GetConfig().GetMeasurementMode() == benchkit.MeasurementMode_CLIENT_MEASURED
 		if !hasClient || clientMeasured {

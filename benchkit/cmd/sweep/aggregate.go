@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/relab/gorums/benchkit"
+	"github.com/relab/gorums/benchkit/internal/mapx"
 	"golang.org/x/exp/collection/set"
 	"golang.org/x/exp/stats"
 )
@@ -113,7 +114,7 @@ func aggregateReps(runs []plotRunRecord, includeDegraded bool) []aggRunRecord {
 		thr, allocs, mem      []float64
 		meanUS, p50, p95, p99 []float64
 		degraded              int
-		metrics               metricBuckets
+		metrics               mapx.Map[metricColumn, *metricBucket]
 	}
 	buckets := make(map[benchkit.Dimensions]*bucket)
 	var order []benchkit.Dimensions
@@ -151,15 +152,10 @@ func aggregateReps(runs []plotRunRecord, includeDegraded bool) []aggRunRecord {
 			if values == nil {
 				continue
 			}
-			if b.metrics == nil {
-				b.metrics = make(metricBuckets)
-			}
 			col := metricColumnOf(m)
-			mb := b.metrics[col]
-			if mb == nil {
-				mb = &metricBucket{unit: m.GetUnit(), values: make([][]float64, len(values))}
-				b.metrics[col] = mb
-			}
+			mb := b.metrics.GetOrSetFunc(col, func() *metricBucket {
+				return &metricBucket{unit: m.GetUnit(), values: make([][]float64, len(values))}
+			})
 			for i, v := range values {
 				mb.values[i] = append(mb.values[i], v)
 			}
@@ -182,7 +178,7 @@ func aggregateReps(runs []plotRunRecord, includeDegraded bool) []aggRunRecord {
 			p50US:       meanSDCI(b.p50),
 			p95US:       meanSDCI(b.p95),
 			p99US:       meanSDCI(b.p99),
-			metrics:     b.metrics.aggregate(),
+			metrics:     aggregateMetrics(b.metrics),
 		})
 	}
 	return out
@@ -195,12 +191,9 @@ type metricBucket struct {
 	values [][]float64
 }
 
-// metricBuckets holds the metric buckets of a configuration by column group.
-type metricBuckets map[metricColumn]*metricBucket
-
-// aggregate summarizes each bucket across its repetitions, or returns nil
-// when there is no bucket.
-func (buckets metricBuckets) aggregate() map[metricColumn]aggMetric {
+// aggregateMetrics summarizes each metric bucket of a configuration across
+// its repetitions, or returns nil when there is no bucket.
+func aggregateMetrics(buckets map[metricColumn]*metricBucket) map[metricColumn]aggMetric {
 	if len(buckets) == 0 {
 		return nil
 	}
@@ -493,7 +486,7 @@ func ratioAxisVaries(rows []comparisonRecord, metric func(aggRunRecord) aggStat,
 	seriesDims := append([]string{facet}, slices.DeleteFunc(axes, func(d string) bool {
 		return d == xcol || d == facet
 	})...)
-	xvalues := map[string]set.Set[string]{}
+	var xvalues mapx.Map[string, set.Set[string]]
 	for _, r := range rows {
 		other, ok := soleOtherMode(slices.Sorted(maps.Keys(r.perMode)), r.baseline)
 		if !ok {
@@ -508,11 +501,9 @@ func ratioAxisVaries(rows []comparisonRecord, metric func(aggRunRecord) aggStat,
 			parts = append(parts, dimensionValue(r.Dimensions, d))
 		}
 		key := strings.Join(parts, "|")
-		if xvalues[key] == nil {
-			xvalues[key] = set.Set[string]{}
-		}
-		xvalues[key].Insert(dimensionValue(r.Dimensions, xcol))
-		if len(xvalues[key]) > 1 {
+		values := xvalues.GetOrSetFunc(key, func() set.Set[string] { return set.Set[string]{} })
+		values.Insert(dimensionValue(r.Dimensions, xcol))
+		if len(values) > 1 {
 			return true
 		}
 	}

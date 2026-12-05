@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/relab/gorums/benchkit/internal/mapx"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -31,11 +32,11 @@ const seriesUnit = "ns"
 type Series struct {
 	mu       sync.Mutex
 	mode     StatsMode
-	store    SampleStore            // samples from Add; nil until the first Add
-	bySender map[uint32]SampleStore // samples from AddBySender, keyed by sender node ID
-	server   bool                   // samples come from AddBySender
-	count    uint64                 // samples since the last reset
-	ticks    []uint64               // count at each tick, exact mode only
+	store    SampleStore                   // samples from Add; nil until the first Add
+	bySender mapx.Map[uint32, SampleStore] // samples from AddBySender, keyed by sender node ID
+	server   bool                          // samples come from AddBySender
+	count    uint64                        // samples since the last reset
+	ticks    []uint64                      // count at each tick, exact mode only
 }
 
 // Add records one duration that this node measured on its own clock. It panics
@@ -65,14 +66,7 @@ func (s *Series) AddBySender(id uint32, d time.Duration) {
 		panic("benchkit: Series.AddBySender on a series that holds samples from Add")
 	}
 	s.server = true
-	if s.bySender == nil {
-		s.bySender = make(map[uint32]SampleStore)
-	}
-	st := s.bySender[id]
-	if st == nil {
-		st = newSampleStore(s.mode)
-		s.bySender[id] = st
-	}
+	st := s.bySender.GetOrSetFunc(id, func() SampleStore { return newSampleStore(s.mode) })
 	st.Add(d.Nanoseconds())
 	s.count++
 }

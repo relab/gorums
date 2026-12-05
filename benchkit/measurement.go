@@ -82,7 +82,6 @@ func (m *Measurement) start() {
 			s.mut.Lock()
 			s.series = &latencySeries{
 				start: m.ticker.start, interval: m.ticker.interval,
-				buckets: make(map[int64]map[uint32]latencyMoments),
 			}
 			s.mut.Unlock()
 		}

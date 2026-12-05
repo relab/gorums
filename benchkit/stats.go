@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"sync"
 	"time"
+
+	"github.com/relab/gorums/benchkit/internal/mapx"
 )
 
 // totalCount sums the counts of a LatencyHistogram.
@@ -90,10 +92,10 @@ type Stats struct {
 	startMs   runtime.MemStats
 	endMs     runtime.MemStats
 
-	mode     StatsMode              // backing store mode for the aggregate and per-sender stores
-	store    SampleStore            // aggregate store; nil → lazily initialized as StatsMode_EXACT
-	bySender map[uint32]SampleStore // per-sender one-way latency stores keyed by sender node ID
-	series   *latencySeries         // optional per-sender receive-time intervals
+	mode     StatsMode                     // backing store mode for the aggregate and per-sender stores
+	store    SampleStore                   // aggregate store; nil → lazily initialized as StatsMode_EXACT
+	bySender mapx.Map[uint32, SampleStore] // per-sender one-way latency stores keyed by sender node ID
+	series   *latencySeries                // optional per-sender receive-time intervals
 
 	// Named metrics, keyed by name; a name is in at most one map.
 	namedSeries map[string]*Series
@@ -211,14 +213,7 @@ func (s *Stats) AddLatencyBySender(id uint32, l time.Duration) {
 	ns := l.Nanoseconds()
 	now := time.Now()
 	s.mut.Lock()
-	if s.bySender == nil {
-		s.bySender = make(map[uint32]SampleStore)
-	}
-	st := s.bySender[id]
-	if st == nil {
-		st = newSampleStore(s.mode)
-		s.bySender[id] = st
-	}
+	st := s.bySender.GetOrSetFunc(id, func() SampleStore { return newSampleStore(s.mode) })
 	st.Add(ns)
 	s.intervalUpdate(ns)
 	if s.series != nil {

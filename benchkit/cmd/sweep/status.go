@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+
+	"github.com/relab/gorums/benchkit/internal/mapx"
 )
 
 // runStatusRecord tallies run outcomes for one node count. completed counts the
@@ -30,14 +32,11 @@ func runStatusRows(outdir string) ([]runStatusRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	byNodes := make(map[int]*runStatusRecord)
+	var byNodes mapx.Map[int, *runStatusRecord]
 	for _, rm := range manifests {
-		n := rm.manifest.Nodes
-		rec := byNodes[n]
-		if rec == nil {
-			rec = &runStatusRecord{nodes: n}
-			byNodes[n] = rec
-		}
+		rec := byNodes.GetOrSetFunc(rm.manifest.Nodes, func() *runStatusRecord {
+			return &runStatusRecord{nodes: rm.manifest.Nodes}
+		})
 		rec.total++
 		switch rm.manifest.Status {
 		case runStatusSucceeded:

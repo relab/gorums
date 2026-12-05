@@ -145,6 +145,7 @@ Logf
 ltnp
 makezero
 Mallocs
+mapx
 markdownlint
 matplotlib
 Mbenchkit
