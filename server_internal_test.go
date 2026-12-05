@@ -479,6 +479,18 @@ func TestConnectedClientsConnects(t *testing.T) {
 	}
 }
 
+// TestConnectedClientsAddExistingID verifies that Add skips an ID that the
+// client configuration already holds. Client nodes have no outbound manager.
+func TestConnectedClientsAddExistingID(t *testing.T) {
+	srv, addrs := testClientServer(t)
+	connectAsPeerClient(t, addrs)
+	mustWaitForClients(t, srv, func(cfg Config) bool { return len(cfg) > 0 })
+
+	cfg := srv.ConnectedClients()
+	id := cfg[0].ID()
+	mock.CheckNodeIDs(t, cfg.Add(id), []uint32{id}, "after Add")
+}
+
 // TestConnectedClientsDisconnects verifies that client peers are removed from
 // ConnectedClients and the dynamic client map when they disconnect.
 func TestConnectedClientsDisconnects(t *testing.T) {

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"golang.org/x/exp/collection/set"
 )
 
 // Config is exported and documented as gorums.Config.
@@ -112,13 +114,13 @@ func (c Config) Add(ids ...ID) Config {
 	}
 	mgr := c.mgr()
 	nodes := slices.Clone(c)
-	// seenIDs is used to filter duplicate IDs and IDs already added
-	seenIDs := newSet(c.NodeIDs()...)
+	// distinctIDs holds the IDs of c and the IDs added so far.
+	distinctIDs := set.Of(c.NodeIDs()...)
 	for _, id := range ids {
-		if !seenIDs.contains(id) {
+		// Check distinctIDs first: c may hold client nodes, which have no manager.
+		if distinctIDs.Insert(id) {
 			if node, found := mgr.Node(id); found {
 				nodes = append(nodes, node)
-				seenIDs.add(id)
 			}
 		}
 	}
@@ -143,10 +145,10 @@ func (c Config) Remove(ids ...ID) Config {
 	if len(c) == 0 {
 		return nil
 	}
-	removeSet := newSet(ids...)
+	removeSet := set.Of(ids...)
 	nodes := make(Config, 0, len(c))
 	for _, n := range c {
-		if !removeSet.contains(n.id) {
+		if !removeSet.Contains(n.id) {
 			nodes = append(nodes, n)
 		}
 	}
@@ -277,16 +279,16 @@ func (c Config) WithoutErrors(err QuorumCallError, errorTypes ...error) Config {
 		return false
 	}
 	// Build a set of node IDs to exclude.
-	excludeSet := newSet[ID]()
+	excludeSet := set.Set[ID]{}
 	for _, ne := range err.errors {
 		if exclude(ne.cause) {
-			excludeSet.add(ne.nodeID)
+			excludeSet.Insert(ne.nodeID)
 		}
 	}
 	// Build configuration with remaining nodes.
 	nodes := make(Config, 0, len(c))
 	for _, node := range c {
-		if !excludeSet.contains(node.id) {
+		if !excludeSet.Contains(node.id) {
 			nodes = append(nodes, node)
 		}
 	}
@@ -324,23 +326,4 @@ func WaitForAllRequired(c Config) (bool, error) {
 		return false, fmt.Errorf("gorums: stream dedup server peer configuration does not contain local node %d", localID)
 	}
 	return true, nil
-}
-
-type set[K comparable] map[K]struct{}
-
-func newSet[K comparable](elems ...K) set[K] {
-	set := make(set[K], len(elems))
-	for _, elem := range elems {
-		set.add(elem)
-	}
-	return set
-}
-
-func (s set[K]) add(k K) {
-	s[k] = struct{}{}
-}
-
-func (s set[K]) contains(k K) bool {
-	_, ok := s[k]
-	return ok
 }

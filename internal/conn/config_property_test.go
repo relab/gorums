@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"golang.org/x/exp/collection/set"
 	"pgregory.net/rapid"
 )
 
@@ -30,36 +31,26 @@ func TestConfigProperties(t *testing.T) {
 			}
 		}
 		beforeA, beforeB := slices.Clone(a), slices.Clone(b)
-		contains := func(c Config, id ID) bool {
-			for _, node := range c {
-				if node.id == id {
-					return true
-				}
-			}
-			return false
-		}
-		checkMembers := func(got Config, want func(ID) bool) {
+		inA, inB := set.Of(a.NodeIDs()...), set.Of(b.NodeIDs()...)
+		checkMembers := func(got Config, want set.Set[ID]) {
 			t.Helper()
-			seen := map[ID]bool{}
+			distinct := set.Set[ID]{}
 			for _, node := range got {
-				if seen[node.id] || mgr.lookup[node.id] != node || !want(node.id) {
+				if !distinct.Insert(node.id) || mgr.lookup[node.id] != node {
 					t.Fatalf("unexpected result member %d", node.id)
 				}
-				seen[node.id] = true
 			}
-			for _, id := range ids {
-				if seen[id] != want(id) {
-					t.Fatalf("membership of %d = %v", id, seen[id])
-				}
+			if !distinct.Equal(want) {
+				t.Fatalf("members = %v, want %v", distinct, want)
 			}
 		}
 		union := a.Union(b)
-		checkMembers(union, func(id ID) bool { return contains(a, id) || contains(b, id) })
+		checkMembers(union, inA.Union(inB))
 		difference := a.Difference(b)
-		checkMembers(difference, func(id ID) bool { return contains(a, id) && !contains(b, id) })
+		checkMembers(difference, inA.Difference(inB))
 		var expected Config
 		for _, node := range a {
-			if !contains(b, node.id) {
+			if !inB.Contains(node.id) {
 				expected = append(expected, node)
 			}
 		}
@@ -68,7 +59,11 @@ func TestConfigProperties(t *testing.T) {
 		}
 		selected := rapid.SliceOfN(rapid.Uint32Range(0, 35), 0, 20).Draw(t, "selectedIDs")
 		added := a.Add(selected...)
-		checkMembers(added, func(id ID) bool { return len(a) > 0 && (contains(a, id) || slices.Contains(selected, id)) })
+		wantAdded := set.Set[ID]{}
+		if len(a) > 0 {
+			wantAdded = inA.Union(set.Of(ids...).Intersection(set.Of(selected...)))
+		}
+		checkMembers(added, wantAdded)
 		if !slices.IsSorted(added.NodeIDs()) {
 			t.Fatal("Add did not sort by ID")
 		}
@@ -105,11 +100,11 @@ func TestConfigProperties(t *testing.T) {
 			}
 		}
 		for id := range ID(36) {
-			if a.Contains(id) != contains(a, id) {
+			if a.Contains(id) != inA.Contains(id) {
 				t.Fatalf("Contains(%d) disagrees with list", id)
 			}
 			want := mgr.lookup[id]
-			if !contains(a, id) {
+			if !inA.Contains(id) {
 				want = nil
 			}
 			if a.Node(id) != want {
