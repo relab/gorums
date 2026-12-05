@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 	"golang.org/x/exp/stats"
 )
 
@@ -197,7 +198,7 @@ func degradedShareRows(runs []plotRunRecord) []degradedShareRecord {
 // its row axis: the cluster size and the stream mode, whose horizontal labels
 // stay readable. Every other varying dimension goes on the column axis, which
 // spreads one long label per configuration over two axes instead of one.
-var degradedShareRowDims = map[string]bool{"benchmark": true, "nodes": true, "stream_mode": true}
+var degradedShareRowDims = set.Of("benchmark", "nodes", "stream_mode")
 
 // writeDegradedShareCSV writes the degraded-fraction rows with the compact row
 // and column labels the heatmap uses as its axes. Both name only the dimensions
@@ -209,14 +210,7 @@ func writeDegradedShareCSV(path string, rows []degradedShareRecord) error {
 		configs[i] = r.Dimensions
 	}
 	varying := varyingDimensions(configs)
-	rowDims, colDims := map[string]bool{}, map[string]bool{}
-	for name := range varying {
-		if degradedShareRowDims[name] {
-			rowDims[name] = true
-		} else {
-			colDims[name] = true
-		}
-	}
+	rowDims, colDims := varying.Intersection(degradedShareRowDims), varying.Difference(degradedShareRowDims)
 	schema := newDimensionSchema(configs)
 	return writeCSV(path,
 		append(schema.columns(), "row", "col", "total", "degraded", "share"),

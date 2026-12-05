@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 )
 
 // dimCounts returns the number of distinct values each axis of the schema of
@@ -666,13 +667,12 @@ func writeReportTyp(path string, header reportHeader, specs []figureSpec) error 
 		fmt.Fprintf(&b, "#align(center)[#emph[#text(%q)]]\n\n", header.experiment)
 	}
 	// Load only the CSVs the planned figures reference.
-	loaded := map[string]bool{}
+	loaded := set.Set[string]{}
 	for _, s := range specs {
 		v := csvVar[s.dataCSV]
-		if v == "" || loaded[v] {
+		if v == "" || !loaded.Insert(v) {
 			continue
 		}
-		loaded[v] = true
 		fmt.Fprintf(&b, "#let %s = csv(%q, row-type: dictionary)\n", v, s.dataCSV)
 	}
 	fmt.Fprintln(&b)

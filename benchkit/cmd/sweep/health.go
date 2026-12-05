@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/relab/iago"
+	"golang.org/x/exp/collection/set"
 )
 
 // Post-incident health probes capture transient host evidence immediately after
@@ -57,17 +58,13 @@ func missingFileHosts(missing []string, base string, nodes []nodeAssignment) []s
 	if len(missing) == 0 {
 		return nil
 	}
-	missingSet := make(map[string]bool, len(missing))
-	for _, m := range missing {
-		missingSet[m] = true
-	}
+	missingSet := set.Of(missing...)
 	var hosts []string
-	seen := make(map[string]bool, len(nodes))
+	distinct := make(set.Set[string], len(nodes))
 	for _, n := range nodes {
-		if !missingSet[resultFilename(base, n, resultExt)] || seen[n.host] {
+		if !missingSet.Contains(resultFilename(base, n, resultExt)) || !distinct.Insert(n.host) {
 			continue
 		}
-		seen[n.host] = true
 		hosts = append(hosts, n.host)
 	}
 	return hosts
@@ -81,13 +78,12 @@ func degradedNodeHosts(degraded []degradedNode) []string {
 		return nil
 	}
 	var hosts []string
-	seen := make(map[string]bool, len(degraded))
+	distinct := make(set.Set[string], len(degraded))
 	for _, d := range degraded {
 		host := hostFromAddr(d.Host)
-		if seen[host] {
+		if !distinct.Insert(host) {
 			continue
 		}
-		seen[host] = true
 		hosts = append(hosts, host)
 	}
 	return hosts
@@ -96,10 +92,10 @@ func degradedNodeHosts(degraded []degradedNode) []string {
 // healthyPingTargets returns up to n peer addresses of hosts not in
 // implicated, for the health probe's ping-ring bonus check. Order follows
 // allHosts, so the choice is deterministic.
-func healthyPingTargets(allHosts []hostAssignment, implicated map[string]bool, n int) []string {
+func healthyPingTargets(allHosts []hostAssignment, implicated set.Set[string], n int) []string {
 	var targets []string
 	for _, h := range allHosts {
-		if implicated[h.alias] {
+		if implicated.Contains(h.alias) {
 			continue
 		}
 		targets = append(targets, cmp.Or(h.peerHost, h.alias))
@@ -140,14 +136,11 @@ func runHealthProbe(g iago.Group, allHosts []hostAssignment, prog remoteProgram,
 	if len(hosts) == 0 {
 		return ""
 	}
-	implicated := make(map[string]bool, len(hosts))
-	for _, h := range hosts {
-		implicated[h] = true
-	}
+	implicated := set.Of(hosts...)
 	sub := g
 	sub.Hosts = nil
 	for _, h := range g.Hosts {
-		if implicated[h.Name()] {
+		if implicated.Contains(h.Name()) {
 			sub.Hosts = append(sub.Hosts, h)
 		}
 	}

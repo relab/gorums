@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/relab/iago"
+	"golang.org/x/exp/collection/set"
 )
 
 // numProbePorts is the number of consecutive ports checked starting at the base
@@ -44,11 +45,7 @@ type hostDiag struct {
 // check reports a since-boot retransmit ratio (RetransSegs/OutSegs) and the
 // setup-loss counter (TCPSynRetrans), so it needs OutSegs as the denominator,
 // which the per-run manifest deltas do not record.
-var checkTCPAllowlist = map[string]bool{
-	"Tcp.RetransSegs":      true,
-	"Tcp.OutSegs":          true,
-	"TcpExt.TCPSynRetrans": true,
-}
+var checkTCPAllowlist = set.Of("Tcp.RetransSegs", "Tcp.OutSegs", "TcpExt.TCPSynRetrans")
 
 // checkConcurrency bounds how many hosts are dialed concurrently; the shared
 // jump connection means this no longer caps TCP connections to the jump host.

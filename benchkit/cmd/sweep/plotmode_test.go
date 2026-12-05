@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -206,10 +207,10 @@ func TestGenerateReportExcludeRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Exclude every dual run by base; only dedup rows should remain.
-	opts := reportOptions{excludeRuns: map[string]bool{}}
+	opts := reportOptions{excludeRuns: set.Set[string]{}}
 	for _, r := range runs {
 		if r.StreamMode == "dual" {
-			opts.excludeRuns[r.base] = true
+			opts.excludeRuns.Insert(r.base)
 		}
 	}
 	kept := filterRuns(runs, opts)
@@ -348,7 +349,7 @@ func TestReadReportNodeCDFCSVSelectsRunsAndReducesHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	opts := reportOptions{excludeRuns: map[string]bool{"run-0": true}}
+	opts := reportOptions{excludeRuns: set.Of("run-0")}
 	cdf, health, err := readReportNodeCDFCSV(path, opts, 3)
 	if err != nil {
 		t.Fatal(err)
