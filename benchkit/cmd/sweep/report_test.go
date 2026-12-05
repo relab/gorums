@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 )
 
 func TestFacetFor(t *testing.T) {
@@ -81,17 +82,17 @@ func TestPlanFiguresQueueDimensions(t *testing.T) {
 					})
 				}
 			}
-			slugs := map[string]bool{}
+			slugs := set.Set[string]{}
 			for _, s := range planFigures(agg, reportInputs{}) {
-				slugs[s.slug] = true
+				slugs.Insert(s.slug)
 			}
 			for _, want := range tt.want {
-				if !slugs[want] {
-					t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(maps.Keys(slugs)))
+				if !slugs.Contains(want) {
+					t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(slugs.All()))
 				}
 			}
 			for _, bad := range tt.notWant {
-				if slugs[bad] {
+				if slugs.Contains(bad) {
 					t.Errorf("unexpected figure %q planned for a queue that does not vary", bad)
 				}
 			}
@@ -112,14 +113,14 @@ func TestPlanFiguresOmitsLatencyWithoutData(t *testing.T) {
 			// No p50US/p95US/p99US set: a server-measured throughput-only run.
 		})
 	}
-	slugs := map[string]bool{}
+	slugs := set.Set[string]{}
 	for _, s := range planFigures(agg, reportInputs{}) {
-		slugs[s.slug] = true
+		slugs.Insert(s.slug)
 	}
-	if !slugs["throughput_vs_workers"] {
+	if !slugs.Contains("throughput_vs_workers") {
 		t.Error("missing throughput_vs_workers")
 	}
-	if slugs["latency_vs_workers"] {
+	if slugs.Contains("latency_vs_workers") {
 		t.Error("latency_vs_workers planned with no latency data in any run")
 	}
 }
@@ -195,18 +196,18 @@ func TestPlanFiguresRatioRequiresVaryingWorkers(t *testing.T) {
 				agg = append(agg, rec(n, 8, m))
 			}
 		}
-		slugs := map[string]bool{}
+		slugs := set.Set[string]{}
 		for _, s := range planFigures(agg, reportInputs{comparison: pivotComparison(agg, "dual")}) {
-			slugs[s.slug] = true
+			slugs.Insert(s.slug)
 		}
 		for _, unwanted := range []string{"throughput_ratio_vs_workers", "latency_ratio_vs_workers"} {
-			if slugs[unwanted] {
+			if slugs.Contains(unwanted) {
 				t.Errorf("unexpected figure %q planned with workers fixed", unwanted)
 			}
 		}
 		for _, want := range []string{"throughput_ratio_vs_nodes", "latency_ratio_vs_nodes"} {
-			if !slugs[want] {
-				t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(maps.Keys(slugs)))
+			if !slugs.Contains(want) {
+				t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(slugs.All()))
 			}
 		}
 	})
@@ -218,13 +219,13 @@ func TestPlanFiguresRatioRequiresVaryingWorkers(t *testing.T) {
 				agg = append(agg, rec(3, w, m))
 			}
 		}
-		slugs := map[string]bool{}
+		slugs := set.Set[string]{}
 		for _, s := range planFigures(agg, reportInputs{comparison: pivotComparison(agg, "dual")}) {
-			slugs[s.slug] = true
+			slugs.Insert(s.slug)
 		}
 		for _, want := range []string{"throughput_ratio_vs_workers", "latency_ratio_vs_workers"} {
-			if !slugs[want] {
-				t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(maps.Keys(slugs)))
+			if !slugs.Contains(want) {
+				t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(slugs.All()))
 			}
 		}
 	})
@@ -280,17 +281,17 @@ func TestPlanFiguresRatioMetricAware(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			slugs := map[string]bool{}
+			slugs := set.Set[string]{}
 			for _, s := range planFigures(test.agg, reportInputs{comparison: pivotComparison(test.agg, "dual")}) {
-				slugs[s.slug] = true
+				slugs.Insert(s.slug)
 			}
 			for _, want := range test.want {
-				if !slugs[want] {
-					t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(maps.Keys(slugs)))
+				if !slugs.Contains(want) {
+					t.Errorf("missing planned figure %q; got %v", want, slices.Sorted(slugs.All()))
 				}
 			}
 			for _, unwanted := range test.unwanted {
-				if slugs[unwanted] {
+				if slugs.Contains(unwanted) {
 					t.Errorf("unexpected figure %q planned", unwanted)
 				}
 			}
@@ -544,11 +545,11 @@ func TestGenerateReportCompiles(t *testing.T) {
 		t.Fatal("no figures planned")
 	}
 	// The full figure set should include a tl-curve and the per-node CDF.
-	kinds := map[figureKind]bool{}
+	kinds := set.Set[figureKind]{}
 	for _, s := range specs {
-		kinds[s.kind] = true
+		kinds.Insert(s.kind)
 	}
-	if !kinds[kindTLCurve] || !kinds[kindPerNodeCDF] {
+	if !kinds.Contains(kindTLCurve) || !kinds.Contains(kindPerNodeCDF) {
 		t.Errorf("expected tl-curve and per-node-cdf figures; kinds=%v", kinds)
 	}
 	if err := writeReportTyp(filepath.Join(dir, "report.typ"), reportHeader{title: "Compile test"}, specs); err != nil {

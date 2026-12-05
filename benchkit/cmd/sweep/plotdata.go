@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -873,10 +874,10 @@ func plotNodeRows(pd *benchkit.PlotData) []plotNodeRow {
 // part of the report render path.
 func writePlotNodesCSV(path string, rows []plotNodeRow) error {
 	schema := schemaOf(rows, func(r plotNodeRow) benchkit.Dimensions { return r.Dimensions })
-	seen := map[metricColumn]bool{}
+	seen := set.Set[metricColumn]{}
 	for _, r := range rows {
 		for _, m := range r.metrics {
-			seen[metricColumnOf(m)] = true
+			seen.Insert(metricColumnOf(m))
 		}
 	}
 	metricCols := sortedMetricColumns(seen)

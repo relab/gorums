@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/exp/collection/set"
 )
 
 func TestRsyncLogWriterPreservesProgress(t *testing.T) {
@@ -696,20 +698,20 @@ func TestDriverRunFinishedProbe(t *testing.T) {
 	const wd = "/tmp/sweep-ci/sweep-driver-1"
 	tests := []struct {
 		name     string
-		paths    map[string]bool // paths that exist
+		paths    set.Set[string] // paths that exist
 		probeErr error
 		want     bool
 		wantErr  error
 	}{
-		{"Finished", map[string]bool{wd: true, wd + "/exit.code": true}, nil, true, nil},
-		{"Running", map[string]bool{wd: true}, nil, false, nil},
-		{"DirectoryGone", map[string]bool{}, nil, false, errRunDirGone},
-		{"ProbeError", map[string]bool{}, errSSH, false, errSSH},
+		{"Finished", set.Of(wd, wd+"/exit.code"), nil, true, nil},
+		{"Running", set.Of(wd), nil, false, nil},
+		{"DirectoryGone", nil, nil, false, errRunDirGone},
+		{"ProbeError", nil, errSSH, false, errSSH},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			exists := func(_ context.Context, path string) (bool, error) {
-				return tt.paths[path], tt.probeErr
+				return tt.paths.Contains(path), tt.probeErr
 			}
 			got, err := runFinishedProbe(wd, exists, exists)(t.Context())
 			if got != tt.want || !errors.Is(err, tt.wantErr) || (tt.wantErr == nil && err != nil) {

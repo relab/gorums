@@ -2,11 +2,11 @@ package main
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"strconv"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 )
 
 // Stat names of the named-metric columns, in column order. A column is the
@@ -54,8 +54,8 @@ func (c metricColumn) header(suffixes ...string) []string {
 
 // sortedMetricColumns returns the column groups of seen, sorted by metric
 // name, series before counters.
-func sortedMetricColumns(seen map[metricColumn]bool) []metricColumn {
-	return slices.SortedFunc(maps.Keys(seen), func(a, b metricColumn) int {
+func sortedMetricColumns(seen set.Set[metricColumn]) []metricColumn {
+	return slices.SortedFunc(seen.All(), func(a, b metricColumn) int {
 		if c := cmp.Compare(a.name, b.name); c != 0 {
 			return c
 		}
