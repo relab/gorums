@@ -159,11 +159,11 @@ func TestServerNodeStreamReplyDoesNotWedgeReceiveLoop(t *testing.T) {
 		t.Fatalf("Deliver() error: %v", err)
 	}
 
-	got := make(map[uint64]bool)
+	got := set.Set[uint64]{}
 	for len(got) < 3 {
 		select {
 		case id := <-dispatched:
-			got[id] = true
+			got.Insert(id)
 		case <-time.After(2 * time.Second):
 			t.Fatalf("dispatched = %v; want all three inbound requests dispatched", got)
 		}

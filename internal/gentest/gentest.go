@@ -11,7 +11,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/relab/gorums/cmd/protoc-gen-gorums/gengorums"
+	"golang.org/x/exp/collection/set"
 	"golang.org/x/tools/go/packages"
 	gengo "google.golang.org/protobuf/cmd/protoc-gen-go/internal_gengo"
 	"google.golang.org/protobuf/compiler/protogen"
@@ -163,7 +163,7 @@ func Compile(t testing.TB, files map[string]string) {
 	t.Helper()
 	root := RootDir(t)
 	overlay := make(map[string][]byte)
-	dirs := make(map[string]bool)
+	dirs := set.Set[string]{}
 	for name, content := range files {
 		rel, ok := strings.CutPrefix(name, modulePath+"/")
 		if !ok {
@@ -171,14 +171,14 @@ func Compile(t testing.TB, files map[string]string) {
 		}
 		path := filepath.Join(root, filepath.FromSlash(rel))
 		overlay[path] = []byte(content)
-		dirs["./"+filepath.ToSlash(filepath.Dir(rel))] = true
+		dirs.Insert("./" + filepath.ToSlash(filepath.Dir(rel)))
 	}
 	cfg := &packages.Config{
 		Mode:    packages.NeedName | packages.NeedTypes,
 		Dir:     root,
 		Overlay: overlay,
 	}
-	pkgs, err := packages.Load(cfg, slices.Collect(maps.Keys(dirs))...)
+	pkgs, err := packages.Load(cfg, slices.Collect(dirs.All())...)
 	if err != nil {
 		t.Fatalf("Compile: %v", err)
 	}

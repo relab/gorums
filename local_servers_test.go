@@ -16,6 +16,7 @@ import (
 	"github.com/relab/gorums"
 	"github.com/relab/gorums/gorumstest"
 	"github.com/relab/gorums/internal/testutils/mock"
+	"golang.org/x/exp/collection/set"
 )
 
 // TestLocalServersMissingDialOptions verifies that NewLocalServers reports an
@@ -194,7 +195,7 @@ func TestLocalServersAppliesPerServerOptions(t *testing.T) {
 	const n = 3
 	var mu sync.Mutex
 	sharedChanges := 0
-	sawOwnNode := make(map[gorums.ID]bool)
+	sawOwnNode := set.Set[gorums.ID]{}
 	var sharedLog, perServerLog bytes.Buffer
 	_, stop, err := gorums.NewLocalServers(n,
 		gorums.WithLocalOptions(gorums.WithPeerChange(func(gorums.Config) {
@@ -207,7 +208,7 @@ func TestLocalServersAppliesPerServerOptions(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				if cfg.Node(id) != nil {
-					sawOwnNode[id] = true
+					sawOwnNode.Insert(id)
 				}
 			})
 		}),
@@ -232,7 +233,7 @@ func TestLocalServersAppliesPerServerOptions(t *testing.T) {
 		t.Errorf("shared logger recorded %q; want nothing", sharedLog.String())
 	}
 	for id := gorums.ID(1); id <= n; id++ {
-		if !sawOwnNode[id] {
+		if !sawOwnNode.Contains(id) {
 			t.Errorf("server %d: per-server WithPeerChange callback did not see its own node", id)
 		}
 		if want := fmt.Sprintf("server %d: ready", id); !strings.Contains(perServerLog.String(), want) {
