@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/relab/gorums"
+	"golang.org/x/exp/collection/set"
 	"google.golang.org/protobuf/compiler/protogen"
 )
 
@@ -75,10 +76,10 @@ var funcMap = template.FuncMap{
 // ref uses itself. Pass every identifier that the code in the scope of the
 // local names refers to, so that no local name hides an imported package.
 func localNames(bases string, refs ...any) map[string]string {
-	taken := make(map[string]bool)
+	taken := set.Set[string]{}
 	use := func(ref string) {
 		name, _, _ := strings.Cut(ref, ".")
-		taken[name] = true
+		taken.Insert(name)
 	}
 	for _, ref := range refs {
 		switch ref := ref.(type) {
@@ -95,10 +96,10 @@ func localNames(bases string, refs ...any) map[string]string {
 	names := make(map[string]string)
 	for base := range strings.FieldsSeq(bases) {
 		name := base
-		for taken[name] {
+		for taken.Contains(name) {
 			name += "_"
 		}
-		taken[name] = true
+		taken.Insert(name)
 		names[base] = name
 	}
 	return names
