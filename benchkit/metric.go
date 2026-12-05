@@ -32,7 +32,7 @@ type Series struct {
 	mu       sync.Mutex
 	mode     StatsMode
 	store    SampleStore            // samples from Add; nil until the first Add
-	bySender map[uint32]SampleStore // samples from AddBySender, keyed by sender node ID
+	bySender senderStores           // samples from AddBySender
 	server   bool                   // samples come from AddBySender
 	count    uint64                 // samples since the last reset
 	ticks    []uint64               // count at each tick, exact mode only
@@ -65,15 +65,7 @@ func (s *Series) AddBySender(id uint32, d time.Duration) {
 		panic("benchkit: Series.AddBySender on a series that holds samples from Add")
 	}
 	s.server = true
-	if s.bySender == nil {
-		s.bySender = make(map[uint32]SampleStore)
-	}
-	st := s.bySender[id]
-	if st == nil {
-		st = newSampleStore(s.mode)
-		s.bySender[id] = st
-	}
-	st.Add(d.Nanoseconds())
+	s.bySender.add(s.mode, id, d.Nanoseconds())
 	s.count++
 }
 
@@ -130,9 +122,9 @@ func (s *Series) snapshot(name string, offsets map[uint32]int64, correct bool) *
 	case !s.server:
 		samples, hist = storeDist(s.store)
 	case correct || s.mode != StatsMode_HDR:
-		samples, hist = correctedDist(s.mode, s.bySender, offsets)
+		samples, hist = s.bySender.corrected(s.mode, offsets)
 	default:
-		// correctedDist clamps negative values to zero, so combine the
+		// senderStores.corrected clamps negative values to zero, so combine the
 		// per-sender stores in a store that keeps the sign.
 		combined := newHDRStore()
 		for _, st := range s.bySender {

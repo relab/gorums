@@ -31,7 +31,7 @@ func checkLatencyInterval(t *testing.T, e *Event, offset time.Duration, samples 
 // the skewed timestamp carried by the sender.
 func TestLatencySeriesCorrectionAndBoundaries(t *testing.T) {
 	start := time.Unix(1, 0)
-	s := &latencySeries{start: start, interval: time.Second, buckets: make(map[int64]map[uint32]latencyMoments)}
+	s := &latencySeries{start: start, interval: time.Second, buckets: make(map[int64]senderMoments)}
 	s.add(start.Add(-time.Nanosecond), 1, 999) // before START
 	s.add(start, 1, -90)
 	s.add(start.Add(time.Second-time.Nanosecond), 1, -70)
@@ -120,11 +120,11 @@ func TestLatencySeriesDisabled(t *testing.T) {
 
 func TestLatencySeriesAggregateAndAttach(t *testing.T) {
 	start := time.Unix(1, 0)
-	first := &latencySeries{start: start, interval: time.Second, buckets: make(map[int64]map[uint32]latencyMoments)}
+	first := &latencySeries{start: start, interval: time.Second, buckets: make(map[int64]senderMoments)}
 	first.add(start, 1, -90)
 	first.add(start, 1, -70)
 	first.add(start, 2, 55)
-	second := &latencySeries{start: start, interval: time.Second, buckets: make(map[int64]map[uint32]latencyMoments)}
+	second := &latencySeries{start: start, interval: time.Second, buckets: make(map[int64]senderMoments)}
 	second.add(start, 7, 0)
 	second.add(start.Add(time.Second), 7, 40)
 	r, err := AggregateServerResults(map[uint32]*Result{
@@ -155,4 +155,26 @@ func TestLatencySeriesAggregateAndAttach(t *testing.T) {
 	}
 	checkLatencyInterval(t, events[2], time.Second, 10, 30, 5, 0)
 	checkLatencyInterval(t, events[4], 2*time.Second, 40)
+}
+
+// TestLatencySeriesSenderMoments verifies that merged shifts each sender's
+// mean by its clock offset, keeps each sender's own variance, and leaves the
+// raw moments unchanged.
+func TestLatencySeriesSenderMoments(t *testing.T) {
+	m := make(senderMoments)
+	m.add(2, 55)
+	m.add(1, -90)
+	m.add(7, -5) // missing clock offset
+	m.add(1, -70)
+
+	offsets := map[uint32]int64{1: 100, 2: -50}
+	for range 2 {
+		checkLatencyInterval(t, m.merged(offsets).event(int64(time.Second)), time.Second, 10, 30, 5, -5)
+	}
+	if got := m[1]; got.count != 2 || got.mean != -80 {
+		t.Errorf("sender 1 moments = %+v, want count 2 and mean -80", got)
+	}
+	if got := make(senderMoments).merged(offsets); got.count != 0 {
+		t.Errorf("empty merged count = %d, want 0", got.count)
+	}
 }

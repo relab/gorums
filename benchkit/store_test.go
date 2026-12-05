@@ -2,6 +2,7 @@ package benchkit
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 )
@@ -66,4 +67,71 @@ func TestMergeHistograms(t *testing.T) {
 	if got := mergeHistograms(nil, hist()); got != nil {
 		t.Errorf("mergeHistograms(all empty) = %v, want nil", got)
 	}
+}
+
+func TestStoreSenderStoresAdd(t *testing.T) {
+	for _, mode := range []StatsMode{StatsMode_EXACT, StatsMode_HDR} {
+		t.Run(mode.String(), func(t *testing.T) {
+			var b senderStores
+			b.add(mode, 3, 10)
+			b.add(mode, 1, 20)
+			b.add(mode, 3, 30)
+			if len(b) != 2 {
+				t.Fatalf("senders = %d, want 2", len(b))
+			}
+			if got := b[3].Count(); got != 2 {
+				t.Errorf("sender 3 count = %d, want 2", got)
+			}
+			if got := b[1].Count(); got != 1 {
+				t.Errorf("sender 1 count = %d, want 1", got)
+			}
+			_, isHDR := b[1].(*hdrStore)
+			if isHDR != (mode == StatsMode_HDR) {
+				t.Errorf("sender 1 store = %T, want a store for mode %v", b[1], mode)
+			}
+		})
+	}
+}
+
+// TestStoreSenderStoresCorrected verifies that corrected combines the senders
+// in node-ID order and adds each sender's clock offset; a sender absent from
+// the offsets has zero offset.
+func TestStoreSenderStoresCorrected(t *testing.T) {
+	offsets := map[uint32]int64{1: 100, 3: -5}
+	add := func(mode StatsMode) senderStores {
+		var b senderStores
+		b.add(mode, 3, 10)
+		b.add(mode, 7, 40)
+		b.add(mode, 1, 20)
+		b.add(mode, 3, 30)
+		return b
+	}
+
+	t.Run("EXACT", func(t *testing.T) {
+		samples, hist := add(StatsMode_EXACT).corrected(StatsMode_EXACT, offsets)
+		if want := []int64{120, 5, 25, 40}; !slices.Equal(samples, want) {
+			t.Errorf("samples = %v, want %v", samples, want)
+		}
+		if hist != nil {
+			t.Errorf("hist = %v, want nil", hist)
+		}
+	})
+	t.Run("HDR", func(t *testing.T) {
+		samples, hist := add(StatsMode_HDR).corrected(StatsMode_HDR, offsets)
+		if samples != nil {
+			t.Errorf("samples = %v, want nil", samples)
+		}
+		if want := []int64{5, 25, 40, 120}; !slices.Equal(hist.GetValue(), want) {
+			t.Errorf("hist values = %v, want %v", hist.GetValue(), want)
+		}
+		if want := []uint64{1, 1, 1, 1}; !slices.Equal(hist.GetCount(), want) {
+			t.Errorf("hist counts = %v, want %v", hist.GetCount(), want)
+		}
+	})
+	t.Run("Empty", func(t *testing.T) {
+		var b senderStores
+		if samples, hist := b.corrected(StatsMode_EXACT, offsets); samples != nil || hist != nil {
+			t.Errorf("corrected = %v, %v, want nil, nil", samples, hist)
+		}
+	})
 }
