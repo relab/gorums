@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/relab/gorums/internal/conn"
+	"golang.org/x/exp/collection/set"
 	pb "google.golang.org/protobuf/types/known/wrapperspb"
 	"pgregory.net/rapid"
 )
@@ -45,11 +46,10 @@ func finiteResponses(rows []NodeResponse[*pb.Int32Value], consumed *int) *Respon
 // terminal implementation. distinct selects first-success-per-node semantics.
 func contributorIndices(rows []NodeResponse[*pb.Int32Value], distinct bool) []int {
 	var indices []int
-	seen := map[ID]bool{}
+	seen := set.Set[ID]{}
 	for i, r := range rows {
-		if r.Err == nil && (!distinct || !seen[r.NodeID]) {
+		if r.Err == nil && (!distinct || seen.Insert(r.NodeID)) {
 			indices = append(indices, i)
-			seen[r.NodeID] = true
 		}
 	}
 	return indices
