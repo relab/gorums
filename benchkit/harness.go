@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/relab/gorums"
+	"golang.org/x/exp/collection/set"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/proto"
 )
@@ -187,12 +188,11 @@ type Bench struct {
 
 // checkUniqueNames returns an error if two of benches have the same name.
 func checkUniqueNames(benches []Bench) error {
-	seen := make(map[string]bool, len(benches))
+	distinct := make(set.Set[string], len(benches))
 	for _, b := range benches {
-		if seen[b.Name] {
+		if !distinct.Insert(b.Name) {
 			return fmt.Errorf("two benchmarks are named %q", b.Name)
 		}
-		seen[b.Name] = true
 	}
 	return nil
 }
