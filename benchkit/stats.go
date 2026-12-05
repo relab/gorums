@@ -92,7 +92,7 @@ type Stats struct {
 
 	mode     StatsMode              // backing store mode for the aggregate and per-sender stores
 	store    SampleStore            // aggregate store; nil → lazily initialized as StatsMode_EXACT
-	bySender map[uint32]SampleStore // per-sender one-way latency stores keyed by sender node ID
+	bySender senderStores           // per-sender one-way latency stores
 	series   *latencySeries         // optional per-sender receive-time intervals
 
 	// Named metrics, keyed by name; a name is in at most one map.
@@ -211,15 +211,7 @@ func (s *Stats) AddLatencyBySender(id uint32, l time.Duration) {
 	ns := l.Nanoseconds()
 	now := time.Now()
 	s.mut.Lock()
-	if s.bySender == nil {
-		s.bySender = make(map[uint32]SampleStore)
-	}
-	st := s.bySender[id]
-	if st == nil {
-		st = newSampleStore(s.mode)
-		s.bySender[id] = st
-	}
-	st.Add(ns)
+	s.bySender.add(s.mode, id, ns)
 	s.intervalUpdate(ns)
 	if s.series != nil {
 		s.series.add(now, id, ns)
@@ -259,7 +251,7 @@ func (s *Stats) GetResult() *Result {
 func (s *Stats) GetResultCorrected(offsets map[uint32]int64) *Result {
 	s.mut.Lock()
 	defer s.mut.Unlock()
-	r := s.resultFromDist(correctedDist(s.mode, s.bySender, offsets))
+	r := s.resultFromDist(s.bySender.corrected(s.mode, offsets))
 	r.SetEvents(s.series.corrected(offsets))
 	r.SetMetrics(s.correctedMetrics(offsets))
 	return r

@@ -189,17 +189,34 @@ func storeDist(st SampleStore) (samples []int64, hist *LatencyHistogram) {
 	return nil, nil
 }
 
-// correctedDist combines the per-sender stores in node-ID order, adding each
-// sender's clock offset (sender clock minus this node's clock, in nanoseconds)
-// to its samples. A sender absent from offsets has zero offset. In
-// StatsMode_HDR the shifted per-sender histograms are re-quantized onto one
-// canonical histogram, so samples is nil; otherwise hist is nil.
-func correctedDist(mode StatsMode, bySender map[uint32]SampleStore, offsets map[uint32]int64) (samples []int64, hist *LatencyHistogram) {
-	ids := slices.Sorted(maps.Keys(bySender))
+// senderStores holds the latency samples of each sender, keyed by node ID.
+type senderStores map[uint32]SampleStore
+
+// add records ns for the sender with node ID id. It creates the map and the
+// sender's store in mode on first use.
+func (b *senderStores) add(mode StatsMode, id uint32, ns int64) {
+	if *b == nil {
+		*b = make(senderStores)
+	}
+	st := (*b)[id]
+	if st == nil {
+		st = newSampleStore(mode)
+		(*b)[id] = st
+	}
+	st.Add(ns)
+}
+
+// corrected combines the stores in node-ID order, adding each sender's clock
+// offset (sender clock minus this node's clock, in nanoseconds) to its
+// samples. A sender absent from offsets has zero offset. In StatsMode_HDR the
+// shifted per-sender histograms are re-quantized onto one canonical
+// histogram, so samples is nil; otherwise hist is nil.
+func (b senderStores) corrected(mode StatsMode, offsets map[uint32]int64) (samples []int64, hist *LatencyHistogram) {
+	ids := slices.Sorted(maps.Keys(b))
 	if mode == StatsMode_HDR {
 		agg := newHDRHistogram()
 		for _, id := range ids {
-			if hs, ok := bySender[id].(*hdrStore); ok {
+			if hs, ok := b[id].(*hdrStore); ok {
 				agg.recordPairs(hs.buckets(), offsets[id])
 			}
 		}
@@ -207,7 +224,7 @@ func correctedDist(mode StatsMode, bySender map[uint32]SampleStore, offsets map[
 	}
 	for _, id := range ids {
 		off := offsets[id]
-		for _, l := range bySender[id].Samples() {
+		for _, l := range b[id].Samples() {
 			samples = append(samples, l+off)
 		}
 	}

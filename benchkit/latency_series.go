@@ -53,6 +53,30 @@ func (m latencyMoments) event(offset int64) *Event {
 	}.Build()
 }
 
+// senderMoments holds the latency moments of each sender in one bucket,
+// keyed by node ID.
+type senderMoments map[uint32]latencyMoments
+
+// add records ns for sender.
+func (m senderMoments) add(sender uint32, ns int64) {
+	moments := m[sender]
+	moments.add(ns)
+	m[sender] = moments
+}
+
+// merged returns the moments of every sender merged in node-ID order, each
+// sender's mean shifted by its clock offset. A sender absent from offsets has
+// zero offset.
+func (m senderMoments) merged(offsets map[uint32]int64) latencyMoments {
+	var merged latencyMoments
+	for _, id := range slices.Sorted(maps.Keys(m)) {
+		moments := m[id]
+		moments.mean += float64(offsets[id])
+		merged.merge(moments)
+	}
+	return merged
+}
+
 // latencySeries keeps per-sender moments in receive-time buckets aligned to
 // the client's START. Bucket keys are their exclusive upper bounds, in
 // nanoseconds since START. Only occupied buckets allocate storage; memory is
@@ -61,7 +85,7 @@ func (m latencyMoments) event(offset int64) *Event {
 type latencySeries struct {
 	start    time.Time
 	interval time.Duration
-	buckets  map[int64]map[uint32]latencyMoments
+	buckets  map[int64]senderMoments
 }
 
 func (s *latencySeries) add(now time.Time, sender uint32, ns int64) {
@@ -73,14 +97,12 @@ func (s *latencySeries) add(now time.Time, sender uint32, ns int64) {
 		return
 	}
 	end := int64(offset.Truncate(s.interval) + s.interval)
-	bySender := s.buckets[end]
-	if bySender == nil {
-		bySender = make(map[uint32]latencyMoments)
-		s.buckets[end] = bySender
+	bucket := s.buckets[end]
+	if bucket == nil {
+		bucket = make(senderMoments)
+		s.buckets[end] = bucket
 	}
-	m := bySender[sender]
-	m.add(ns)
-	bySender[sender] = m
+	bucket.add(sender, ns)
 }
 
 func (s *latencySeries) corrected(offsets map[uint32]int64) []*Event {
@@ -89,14 +111,7 @@ func (s *latencySeries) corrected(offsets map[uint32]int64) []*Event {
 	}
 	events := make([]*Event, 0, len(s.buckets))
 	for _, end := range slices.Sorted(maps.Keys(s.buckets)) {
-		var merged latencyMoments
-		bySender := s.buckets[end]
-		for _, id := range slices.Sorted(maps.Keys(bySender)) {
-			m := bySender[id]
-			m.mean += float64(offsets[id])
-			merged.merge(m)
-		}
-		events = append(events, merged.event(end))
+		events = append(events, s.buckets[end].merged(offsets).event(end))
 	}
 	return events
 }
