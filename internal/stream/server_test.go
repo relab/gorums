@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/relab/gorums/internal/testutils/mock"
+	"golang.org/x/exp/collection/set"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -539,12 +540,11 @@ func TestServerNodeStreamPerStreamOrderUnderChurn(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	latest := make(map[uint64]uint64) // stream -> the ID of its latest started request
-	ran := make(map[uint64]bool)
+	ran := set.Set[uint64]{}
 	for _, s := range starts {
-		if ran[s.id] {
+		if !ran.Insert(s.id) {
 			t.Errorf("request %d ran more than once", s.id)
 		}
-		ran[s.id] = true
 		if prev, ok := latest[s.stream]; ok && s.id < prev {
 			t.Errorf("stream %d: request %d started after request %d", s.stream, s.id, prev)
 		}

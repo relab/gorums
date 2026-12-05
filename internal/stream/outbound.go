@@ -3,12 +3,12 @@ package stream
 import (
 	"context"
 	"log"
-	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/exp/collection/set"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
 )
@@ -88,9 +88,9 @@ type OutboundChannel struct {
 	streamUp       atomic.Bool
 
 	mu       sync.Mutex
-	sessions map[*session]struct{} // sessions still receiving; after a GOAWAY, also the old one until its stream ends
-	live     *session              // the session whose acceptance brings the stream up
-	stopping atomic.Bool           // set by Drain under mu; no new streams open
+	sessions set.Set[*session] // sessions still receiving; after a GOAWAY, also the old one until its stream ends
+	live     *session          // the session whose acceptance brings the stream up
+	stopping atomic.Bool       // set by Drain under mu; no new streams open
 
 	wg        sync.WaitGroup
 	closeOnce func() error
@@ -105,7 +105,7 @@ func NewOutboundChannel(ctx context.Context, id ID, conn *grpc.ClientConn, opts 
 		conn:           conn,
 		eagerReconnect: opts.EagerReconnect,
 		onStreamChange: opts.OnStreamChange,
-		sessions:       make(map[*session]struct{}),
+		sessions:       set.Set[*session]{},
 	}
 	c.unmatchedErrors.logger = opts.Logger
 	c.closeOnce = sync.OnceValue(func() error {
@@ -309,7 +309,7 @@ func (c *OutboundChannel) open(suspect bool) (*session, error) {
 		cancel()
 		return nil, ErrNodeClosed
 	}
-	c.sessions[s] = struct{}{}
+	c.sessions.Insert(s)
 	c.live = s
 	c.mu.Unlock()
 	c.wg.Go(func() {
@@ -321,7 +321,7 @@ func (c *OutboundChannel) open(suspect bool) (*session, error) {
 		}
 		_ = s.receive()
 		c.mu.Lock()
-		delete(c.sessions, s)
+		c.sessions.Delete(s)
 		c.mu.Unlock()
 	})
 	c.wg.Go(func() {
@@ -397,7 +397,7 @@ func (c *OutboundChannel) PendingCount() int {
 func (c *OutboundChannel) Drain() {
 	c.mu.Lock()
 	c.stopping.Store(true)
-	sessions := slices.Collect(maps.Keys(c.sessions))
+	sessions := slices.Collect(c.sessions.All())
 	c.mu.Unlock()
 	// After the server sends a GOAWAY, the channel has two streams for a
 	// while: the old one, which still receives replies, and the new one that
