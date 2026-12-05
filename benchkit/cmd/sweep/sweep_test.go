@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 )
 
 func TestSweepRunSpecsIncludeStreamModes(t *testing.T) {
@@ -134,13 +135,11 @@ func TestSweepRunSpecsQueueAxes(t *testing.T) {
 				t.Errorf("countRuns = %d, want %d", n, tt.want)
 			}
 			// Every combination must produce a distinct output file.
-			names := make(map[string]bool, len(got))
+			names := make(set.Set[string], len(got))
 			for _, p := range got {
-				base := runBase("e1", p)
-				if names[base] {
+				if base := runBase("e1", p); !names.Insert(base) {
 					t.Errorf("duplicate run base %q", base)
 				}
-				names[base] = true
 			}
 			if len(tt.sendQueues) == 0 && got[0].SendQueue != 0 {
 				t.Error("unswept send queue did not select the default")
@@ -199,18 +198,17 @@ func TestSweepRunSpecsCountCustomDimensions(t *testing.T) {
 		},
 		reps: 2,
 	}
-	seen := map[runSpec]bool{}
+	distinct := set.Set[runSpec]{}
 	for spec := range sc.runSpecs() {
-		if seen[spec] {
+		if !distinct.Insert(spec) {
 			t.Errorf("runSpecs yields %+v twice", spec)
 		}
-		seen[spec] = true
 	}
-	if want := 2 * 2 * 3 * 1 * 4 * 2; len(seen) != want {
-		t.Errorf("runSpecs yields %d specs, want %d", len(seen), want)
+	if want := 2 * 2 * 3 * 1 * 4 * 2; len(distinct) != want {
+		t.Errorf("runSpecs yields %d specs, want %d", len(distinct), want)
 	}
-	if n := countRuns(sc); n != len(seen) {
-		t.Errorf("countRuns = %d, want %d", n, len(seen))
+	if n := countRuns(sc); n != len(distinct) {
+		t.Errorf("countRuns = %d, want %d", n, len(distinct))
 	}
 }
 

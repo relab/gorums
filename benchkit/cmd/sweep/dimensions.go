@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 )
 
 func compareDimensions(a, b benchkit.Dimensions) int {
@@ -210,13 +211,13 @@ func (s dimensionSchema) axes() []string {
 // configurations. It is what a compact label must name to identify one of them:
 // a label repeating what every configuration shares says nothing about which
 // one it labels, and what they all share belongs in the report header instead.
-func varyingDimensions(configs []benchkit.Dimensions) map[string]bool {
+func varyingDimensions(configs []benchkit.Dimensions) set.Set[string] {
 	schema := newDimensionSchema(configs)
-	varying := make(map[string]bool, len(schema))
+	varying := make(set.Set[string], len(schema))
 	for _, dim := range schema {
 		for _, config := range configs {
 			if dim.value(config) != dim.value(configs[0]) {
-				varying[dim.name] = true
+				varying.Insert(dim.name)
 				break
 			}
 		}
@@ -230,10 +231,10 @@ func varyingDimensions(configs []benchkit.Dimensions) map[string]bool {
 // name=value. An unset dimension (a built-in value 0, the marker for "not
 // swept", or an absent custom value) is left out. The label is empty when
 // nothing varies, which leaves the caller's own heading to identify the run.
-func configLabel(dims benchkit.Dimensions, varying map[string]bool) string {
+func configLabel(dims benchkit.Dimensions, varying set.Set[string]) string {
 	var parts []string
 	for _, dim := range newDimensionSchema([]benchkit.Dimensions{dims}) {
-		if !varying[dim.name] {
+		if !varying.Contains(dim.name) {
 			continue
 		}
 		value := dim.value(dims)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/relab/iago"
+	"golang.org/x/exp/collection/set"
 )
 
 // Per-run TCP forensics: the kernel's TCP counters are snapshotted on every
@@ -27,15 +28,15 @@ import (
 // SlowStartRetrans mean the connection stalled for a full RTO (the signature
 // of a bad link: throughput pinned near the 200 ms minimum RTO), SynRetrans
 // is loss during connection setup, and AbortOnTimeout is connections given up.
-var tcpCounterAllowlist = map[string]bool{
-	"Tcp.RetransSegs":            true,
-	"TcpExt.TCPTimeouts":         true,
-	"TcpExt.TCPLostRetransmit":   true,
-	"TcpExt.TCPFastRetrans":      true,
-	"TcpExt.TCPSlowStartRetrans": true,
-	"TcpExt.TCPSynRetrans":       true,
-	"TcpExt.TCPAbortOnTimeout":   true,
-}
+var tcpCounterAllowlist = set.Of(
+	"Tcp.RetransSegs",
+	"TcpExt.TCPTimeouts",
+	"TcpExt.TCPLostRetransmit",
+	"TcpExt.TCPFastRetrans",
+	"TcpExt.TCPSlowStartRetrans",
+	"TcpExt.TCPSynRetrans",
+	"TcpExt.TCPAbortOnTimeout",
+)
 
 // tcpStatsCommand reads both counter files in one exec; their formats are
 // identical (paired header/value lines per prefix) so the outputs concatenate.
@@ -54,7 +55,7 @@ func parseProcNetCounters(out string) map[string]uint64 {
 // as "<Prefix>.<Name>" keys. Malformed lines are skipped. Callers pass their own
 // allowlist so the manifest forensics and the -check diagnostics can select
 // different counters from the same input.
-func parseAllowedCounters(out string, allow map[string]bool) map[string]uint64 {
+func parseAllowedCounters(out string, allow set.Set[string]) map[string]uint64 {
 	counters := make(map[string]uint64)
 	headers := make(map[string][]string) // prefix -> column names, awaiting the value line
 	for line := range strings.Lines(out) {
@@ -74,7 +75,7 @@ func parseAllowedCounters(out string, allow map[string]bool) map[string]uint64 {
 		}
 		for i, name := range names {
 			key := prefix + "." + name
-			if !allow[key] {
+			if !allow.Contains(key) {
 				continue
 			}
 			if v, err := strconv.ParseUint(fields[i], 10, 64); err == nil {

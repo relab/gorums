@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 )
 
 func TestDimensionProjections(t *testing.T) {
@@ -49,15 +50,8 @@ func TestConfigLabel(t *testing.T) {
 		{Benchmark: "Q", Nodes: 15, Workers: 32, Payload: 16384, Rate: 1000, SendQueue: 4096, StreamMode: "dual"},
 	}
 	varying := varyingDimensions(configs)
-	for _, name := range []string{"nodes", "payload", "stream_mode"} {
-		if !varying[name] {
-			t.Errorf("varyingDimensions omits %q, which differs between the configurations", name)
-		}
-	}
-	for _, name := range []string{"benchmark", "workers", "rate", "send_queue", "recv_queue"} {
-		if varying[name] {
-			t.Errorf("varyingDimensions includes %q, which every configuration shares", name)
-		}
+	if want := set.Of("nodes", "payload", "stream_mode"); !varying.Equal(want) {
+		t.Errorf("varyingDimensions = %v, want %v", varying, want)
 	}
 	if got, want := configLabel(configs[1], varying), "N15 P16384 dual"; got != want {
 		t.Errorf("configLabel = %q, want %q", got, want)
@@ -120,7 +114,7 @@ func TestConfigLabelCustomDimensions(t *testing.T) {
 		{Benchmark: "Q", Nodes: 5, Custom: custom("t", "1", "ready", "all")},
 	}
 	varying := varyingDimensions(configs)
-	if !varying["t"] || varying["ready"] {
+	if !varying.Contains("t") || varying.Contains("ready") {
 		t.Errorf("varying = %v, want t and not ready", varying)
 	}
 	if got, want := configLabel(configs[0], varying), "N3 t=0"; got != want {

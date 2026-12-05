@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 )
 
 // reportSubdir is the directory, under a sweep output directory, that holds the
@@ -36,19 +37,13 @@ const offsetCDFPoints = 120
 type reportOptions struct {
 	title           string
 	includeDegraded bool
-	excludeRuns     map[string]bool            // run base names to drop entirely
+	excludeRuns     set.Set[string]            // run base names to drop entirely
 	excludes        map[string]map[string]bool // dimension/benchmark -> excluded values
 }
 
 // reportOptionsFromConfig builds the report filters from the sweep flags.
 func reportOptionsFromConfig(cfg *config) reportOptions {
-	opts := reportOptions{includeDegraded: cfg.includeDegraded}
-	if len(cfg.excludeRuns) > 0 {
-		opts.excludeRuns = make(map[string]bool, len(cfg.excludeRuns))
-		for _, name := range cfg.excludeRuns {
-			opts.excludeRuns[name] = true
-		}
-	}
+	opts := reportOptions{includeDegraded: cfg.includeDegraded, excludeRuns: set.Of(cfg.excludeRuns...)}
 	if len(cfg.excludeDims) > 0 {
 		opts.excludes = parseExcludeDims(cfg.excludeDims)
 	}
@@ -270,14 +265,13 @@ func aggConfigs(agg []aggRunRecord) []benchkit.Dimensions {
 // with the compact configuration label its panel carries. The rows were already
 // reduced to the selected runs upstream (see reportCDFReducer), which is where
 // the panel budget is spent.
-func cdfRuns(cdf []plotNodeCDFRecord, varying map[string]bool) []cdfRun {
+func cdfRuns(cdf []plotNodeCDFRecord, varying set.Set[string]) []cdfRun {
 	var runs []cdfRun
-	seen := map[string]bool{}
+	distinct := set.Set[string]{}
 	for _, r := range cdf {
-		if seen[r.base] {
+		if !distinct.Insert(r.base) {
 			continue
 		}
-		seen[r.base] = true
 		runs = append(runs, cdfRun{base: r.base, title: cmp.Or(configLabel(r.Dimensions, varying), r.base)})
 	}
 	return runs
@@ -332,7 +326,7 @@ func sweepSettingsFromManifests(manifests []loadedRunManifest, dir string) sweep
 // nothing, which is expected rather than an error: a sweep measured with
 // interval reporting off records none. Any other failure (a write error) is
 // logged and that run's figures are skipped without failing the report.
-func writeTimeSeriesFigures(dir, out string, manifests []loadedRunManifest, preferred []string, varying map[string]bool, limit int) []timeSeriesRunFigures {
+func writeTimeSeriesFigures(dir, out string, manifests []loadedRunManifest, preferred []string, varying set.Set[string], limit int) []timeSeriesRunFigures {
 	if limit <= 0 {
 		return nil
 	}
@@ -466,7 +460,7 @@ func errorSignature(m runManifest) string {
 // cap drops is logged, so the report's failed-runs section never reads as
 // complete when it is not. A group whose representative has no event data lets
 // the next run in the group stand in.
-func writeFailedTimeSeriesFigures(dir, out string, manifests []loadedRunManifest, varying map[string]bool, limit int) []timeSeriesRunFigures {
+func writeFailedTimeSeriesFigures(dir, out string, manifests []loadedRunManifest, varying set.Set[string], limit int) []timeSeriesRunFigures {
 	if limit <= 0 {
 		return nil
 	}
@@ -586,7 +580,7 @@ func (s *timeSeriesSource) render(out string, rm loadedRunManifest) []string {
 // filterRuns drops runs excluded by base name or by a dimension/benchmark value.
 func filterRuns(runs []plotRunRecord, opts reportOptions) []plotRunRecord {
 	return slices.DeleteFunc(slices.Clone(runs), func(r plotRunRecord) bool {
-		return opts.excludeRuns[r.base] || excludedByDim(opts.excludes, r.Dimensions)
+		return opts.excludeRuns.Contains(r.base) || excludedByDim(opts.excludes, r.Dimensions)
 	})
 }
 
@@ -768,12 +762,12 @@ func csvCustomReader(col map[string]int) func(row []string) benchkit.CustomDimen
 type reportCDFReducer struct {
 	opts        reportOptions
 	limit       int
-	valuesSeen  map[string]bool
-	configsSeen map[benchkit.Dimensions]bool
+	valuesSeen  set.Set[string]
+	configsSeen set.Set[benchkit.Dimensions]
 	spread      []string // bases taken for a dimension value no earlier one took
 	filler      []string // bases held to fill the panel budget the spread leaves
-	retained    map[string]bool
-	healthSeen  map[struct{ base, benchmark, node string }]bool
+	retained    set.Set[string]
+	healthSeen  set.Set[struct{ base, benchmark, node string }]
 	cdf         []plotNodeCDFRecord
 	health      []plotNodeCDFRecord
 }
@@ -782,37 +776,32 @@ func newReportCDFReducer(opts reportOptions, limit int) *reportCDFReducer {
 	return &reportCDFReducer{
 		opts:        opts,
 		limit:       limit,
-		valuesSeen:  make(map[string]bool),
-		configsSeen: make(map[benchkit.Dimensions]bool),
-		retained:    make(map[string]bool),
-		healthSeen:  make(map[struct{ base, benchmark, node string }]bool),
+		valuesSeen:  set.Set[string]{},
+		configsSeen: set.Set[benchkit.Dimensions]{},
+		retained:    set.Set[string]{},
+		healthSeen:  set.Set[struct{ base, benchmark, node string }]{},
 	}
 }
 
 func (r *reportCDFReducer) excluded(base string, dims benchkit.Dimensions) bool {
-	return r.opts.excludeRuns[base] || excludedByDim(r.opts.excludes, dims)
+	return r.opts.excludeRuns.Contains(base) || excludedByDim(r.opts.excludes, dims)
 }
 
 func (r *reportCDFReducer) selectRows(base string, dims benchkit.Dimensions, node string) (keepCDF, keepHealth bool) {
-	if !r.configsSeen[dims] {
-		r.configsSeen[dims] = true
+	if r.configsSeen.Insert(dims) {
 		switch {
 		case r.spreads(dims):
 			if len(r.spread) < r.limit {
 				r.spread = append(r.spread, base)
-				r.retained[base] = true
+				r.retained.Insert(base)
 			}
 		case len(r.filler) < r.limit:
 			r.filler = append(r.filler, base)
-			r.retained[base] = true
+			r.retained.Insert(base)
 		}
 	}
 	key := struct{ base, benchmark, node string }{base, dims.Benchmark, node}
-	if !r.healthSeen[key] {
-		r.healthSeen[key] = true
-		keepHealth = true
-	}
-	return r.retained[base], keepHealth
+	return r.retained.Contains(base), r.healthSeen.Insert(key)
 }
 
 // spreads reports whether a configuration takes a dimension value no already
@@ -821,10 +810,7 @@ func (r *reportCDFReducer) spreads(dims benchkit.Dimensions) bool {
 	novel := false
 	for _, dim := range newDimensionSchema([]benchkit.Dimensions{dims}) {
 		key := dim.name + "=" + dim.value(dims)
-		if !r.valuesSeen[key] {
-			r.valuesSeen[key] = true
-			novel = true
-		}
+		novel = r.valuesSeen.Insert(key) || novel
 	}
 	return novel
 }
@@ -834,17 +820,14 @@ func (r *reportCDFReducer) spreads(dims benchkit.Dimensions) bool {
 // their original order, so the panels follow run order rather than the order the
 // two lists were built in.
 func (r *reportCDFReducer) finish() {
-	chosen := make(map[string]bool, r.limit)
-	for _, base := range r.spread {
-		chosen[base] = true
-	}
+	chosen := set.Of(r.spread...)
 	for _, base := range r.filler {
 		if len(chosen) >= r.limit {
 			break
 		}
-		chosen[base] = true
+		chosen.Insert(base)
 	}
-	r.cdf = slices.DeleteFunc(r.cdf, func(row plotNodeCDFRecord) bool { return !chosen[row.base] })
+	r.cdf = slices.DeleteFunc(r.cdf, func(row plotNodeCDFRecord) bool { return !chosen.Contains(row.base) })
 }
 
 func (r *reportCDFReducer) add(record plotNodeCDFRecord, keepCDF, keepHealth bool) {

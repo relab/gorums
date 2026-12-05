@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"golang.org/x/exp/collection/set"
 )
 
 // TestHealthProbeHosts verifies the host-selection logic that decides which
@@ -101,7 +103,7 @@ func TestHealthyPingTargets(t *testing.T) {
 		{alias: "bb5"},
 	}
 
-	got := healthyPingTargets(allHosts, map[string]bool{"bb2": true}, 2)
+	got := healthyPingTargets(allHosts, set.Of("bb2"), 2)
 	want := []string{"152.94.162.13", "bb4"} // bb3's peer address, then bb4
 	if len(got) != len(want) {
 		t.Fatalf("targets = %v, want %v", got, want)
@@ -112,7 +114,7 @@ func TestHealthyPingTargets(t *testing.T) {
 		}
 	}
 
-	if got := healthyPingTargets(allHosts, map[string]bool{"bb2": true, "bb3": true, "bb4": true, "bb5": true}, 2); got != nil {
+	if got := healthyPingTargets(allHosts, set.Of("bb2", "bb3", "bb4", "bb5"), 2); got != nil {
 		t.Errorf("all hosts implicated: targets = %v, want none", got)
 	}
 
