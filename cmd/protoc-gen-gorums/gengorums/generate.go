@@ -9,6 +9,7 @@ import (
 	"github.com/relab/gorums"
 	"github.com/relab/gorums/internal/version"
 	"github.com/relab/gorums/runtime/gorumsimpl"
+	"golang.org/x/exp/collection/set"
 	"google.golang.org/protobuf/compiler/protogen"
 )
 
@@ -163,7 +164,7 @@ func shouldGenerate(pkg *goPackage, file *protogen.File) (bool, error) {
 // These are only needed for oneway calls (unicast/multicast) because their
 // output type is qualified by the commonVariables template but may be unused.
 func genReferenceImports(g *protogen.GeneratedFile, services []*protogen.Service) {
-	seen := make(map[string]bool)
+	distinct := set.Set[string]{}
 	var idents []string
 	for _, service := range services {
 		for _, method := range service.Methods {
@@ -175,10 +176,9 @@ func genReferenceImports(g *protogen.GeneratedFile, services []*protogen.Service
 				continue
 			}
 			pkg := qualified[:strings.LastIndex(qualified, ".")]
-			if seen[pkg] {
+			if !distinct.Insert(pkg) {
 				continue
 			}
-			seen[pkg] = true
 			idents = append(idents, qualified)
 		}
 	}
