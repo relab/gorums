@@ -32,19 +32,16 @@ type nodeHealthRecord struct {
 func nodeHealthRows(cdf []plotNodeCDFRecord) []nodeHealthRecord {
 	type key struct{ base, benchmark, node string }
 	first := make(map[key]plotNodeCDFRecord)
-	var order []key
 	for _, r := range cdf {
 		k := key{r.base, r.Benchmark, r.node}
 		if _, ok := first[k]; ok {
 			continue
 		}
 		first[k] = r
-		order = append(order, k)
 	}
 	type runKey struct{ base, benchmark string }
 	byRun := make(map[runKey][]float64)
-	for _, k := range order {
-		rec := first[k]
+	for k, rec := range first {
 		rk := runKey{k.base, k.benchmark}
 		byRun[rk] = append(byRun[rk], rec.throughput)
 	}
@@ -64,8 +61,7 @@ func nodeHealthRows(cdf []plotNodeCDFRecord) []nodeHealthRecord {
 		rel        []float64
 	}
 	summaries := make(map[summaryKey]*summary)
-	for _, k := range order {
-		rec := first[k]
+	for _, rec := range first {
 		rk := runKey{rec.base, rec.Benchmark}
 		if len(byRun[rk]) < 2 {
 			continue

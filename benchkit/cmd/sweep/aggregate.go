@@ -116,14 +116,12 @@ func aggregateReps(runs []plotRunRecord, includeDegraded bool) []aggRunRecord {
 		metrics               metricBuckets
 	}
 	buckets := make(map[benchkit.Dimensions]*bucket)
-	var order []benchkit.Dimensions
 	for _, r := range runs {
 		key := r.Dimensions
 		b := buckets[key]
 		if b == nil {
 			b = &bucket{}
 			buckets[key] = b
-			order = append(order, key)
 		}
 		if r.status == runStatusDegraded {
 			b.degraded++
@@ -165,9 +163,8 @@ func aggregateReps(runs []plotRunRecord, includeDegraded bool) []aggRunRecord {
 			}
 		}
 	}
-	slices.SortFunc(order, compareDimensions)
-	out := make([]aggRunRecord, 0, len(order))
-	for _, key := range order {
+	out := make([]aggRunRecord, 0, len(buckets))
+	for _, key := range slices.SortedFunc(maps.Keys(buckets), compareDimensions) {
 		b := buckets[key]
 		if len(b.thr) == 0 {
 			continue // only degraded reps, excluded
@@ -380,7 +377,6 @@ func pivotComparison(agg []aggRunRecord, baseline string) []comparisonRecord {
 	}
 
 	byConfig := make(map[benchkit.Dimensions]*comparisonRecord)
-	var order []benchkit.Dimensions
 	for _, r := range agg {
 		key := comparisonDimensions(r.Dimensions)
 		c := byConfig[key]
@@ -390,13 +386,11 @@ func pivotComparison(agg []aggRunRecord, baseline string) []comparisonRecord {
 				perMode: make(map[string]aggRunRecord),
 			}
 			byConfig[key] = c
-			order = append(order, key)
 		}
 		c.perMode[r.StreamMode] = r
 	}
-	slices.SortFunc(order, compareDimensions)
-	out := make([]comparisonRecord, 0, len(order))
-	for _, key := range order {
+	out := make([]comparisonRecord, 0, len(byConfig))
+	for _, key := range slices.SortedFunc(maps.Keys(byConfig), compareDimensions) {
 		out = append(out, *byConfig[key])
 	}
 	return out
