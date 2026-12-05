@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -873,15 +874,15 @@ func TestPlotDataRoundTripPreservesQueueSizes(t *testing.T) {
 		{base: "s_Q_N3_W1_P0_SQ64_Sdual_r1", Benchmark: "Q", Nodes: 3, Workers: 1, StreamMode: "dual", SendQueue: 64, throughput: 300},
 	}
 	pd := buildPlotData(runs, nil)
-	got := map[[2]int]bool{}
+	got := set.Set[[2]int]{}
 	for _, r := range pd.GetRuns() {
 		for _, b := range r.GetBenchmarks() {
 			c := b.GetConfig()
-			got[[2]int{int(c.GetSendQueue()), int(c.GetRecvQueue())}] = true
+			got.Insert([2]int{int(c.GetSendQueue()), int(c.GetRecvQueue())})
 		}
 	}
 	for _, want := range [][2]int{{0, 0}, {0, 16}, {64, 0}} {
-		if !got[want] {
+		if !got.Contains(want) {
 			t.Errorf("plot data lost queue sizes send=%d recv=%d; got %v", want[0], want[1], got)
 		}
 	}
@@ -942,12 +943,12 @@ func TestCollectPlotDataPreservesQueueSizes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("collectPlotData: %v", err)
 	}
-	got := map[int]bool{}
+	got := set.Set[int]{}
 	for _, r := range runs {
-		got[r.RecvQueue] = true
+		got.Insert(r.RecvQueue)
 	}
 	for _, want := range []int{0, 16, 256} {
-		if !got[want] {
+		if !got.Contains(want) {
 			t.Errorf("reduction lost recv queue %d; got %v", want, got)
 		}
 	}

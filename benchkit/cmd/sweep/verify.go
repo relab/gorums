@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 )
 
 // verifyOptions states what a healthy smoke run looks like for [verifyRun].
@@ -66,10 +67,10 @@ func verifyRun(dir string, opts verifyOptions) (findings []verifyFinding, skippe
 
 	present := 0
 	var measured []runSpec // expected runs, without the skipped ones
-	expected := make(map[string]bool, len(opts.specs))
+	expected := make(set.Set[string], len(opts.specs))
 	for _, spec := range opts.specs {
 		base := runBase(opts.label, spec)
-		expected[base] = true
+		expected.Insert(base)
 		m, ok := manifests[base]
 		if ok && m.Status == runStatusSkipped {
 			present++
@@ -97,7 +98,7 @@ func verifyRun(dir string, opts verifyOptions) (findings []verifyFinding, skippe
 		findings = append(findings, verifyFinding{"runs", "", "every run was skipped"})
 	}
 	for _, base := range slices.Sorted(maps.Keys(manifests)) {
-		if !expected[base] {
+		if !expected.Contains(base) {
 			findings = append(findings, verifyFinding{"runs", base, "unexpected run (status " + manifests[base].Status + ")"})
 		}
 	}
@@ -164,13 +165,13 @@ func distinctHosts(m runManifest) int {
 			addrs = append(addrs, e.Host)
 		}
 	}
-	hosts := map[string]bool{}
+	hosts := set.Set[string]{}
 	for _, addr := range addrs {
 		host, _, err := net.SplitHostPort(addr)
 		if err != nil {
 			host = addr
 		}
-		hosts[host] = true
+		hosts.Insert(host)
 	}
 	return len(hosts)
 }
@@ -228,13 +229,13 @@ func verifyAggCSV(path string, specs []runSpec) ([]verifyFinding, error) {
 	if err != nil {
 		return nil, err
 	}
-	reported := map[string]bool{}
+	reported := set.Set[string]{}
 	for _, spec := range specs {
 		key := strings.Join(schema.values(spec.Dimensions), ",")
-		if reported[key] || slices.ContainsFunc(rows, func(row map[string]string) bool { return aggRowMatches(schema, row, spec) }) {
+		if reported.Contains(key) || slices.ContainsFunc(rows, func(row map[string]string) bool { return aggRowMatches(schema, row, spec) }) {
 			continue
 		}
-		reported[key] = true
+		reported.Insert(key)
 		config := fmt.Sprintf("%s N%d S%s", spec.Benchmark, spec.Nodes, spec.StreamMode)
 		findings = append(findings, verifyFinding{"runs", config, "no agg.csv row"})
 	}

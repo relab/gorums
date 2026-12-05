@@ -1,13 +1,14 @@
 package main
 
 import (
-	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/exp/collection/set"
 )
 
 // csvHeader reads the first line of a CSV written to path.
@@ -205,14 +206,14 @@ func TestWriteDegradedShareCSVAxisLabels(t *testing.T) {
 	if rowCol < 0 || colCol < 0 {
 		t.Fatalf("degraded_share header %q lacks row/col", rows[0])
 	}
-	labels := map[string]bool{}
+	labels := set.Set[string]{}
 	for _, line := range rows[1:] {
 		fields := strings.Split(line, ",")
-		labels[fields[rowCol]+" | "+fields[colCol]] = true
+		labels.Insert(fields[rowCol] + " | " + fields[colCol])
 	}
 	for _, want := range []string{"N9 dedup | R1000", "N15 dual | R2000"} {
-		if !labels[want] {
-			t.Errorf("missing axis labels %q; got %v", want, slices.Sorted(maps.Keys(labels)))
+		if !labels.Contains(want) {
+			t.Errorf("missing axis labels %q; got %v", want, slices.Sorted(labels.All()))
 		}
 	}
 	for label := range labels {

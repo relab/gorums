@@ -2,13 +2,14 @@ package main
 
 import (
 	"bufio"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"golang.org/x/exp/collection/set"
 )
 
 // offsetLineRE matches a per-run clock-offset diagnostic line, e.g.
@@ -138,14 +139,14 @@ func offsetCDFRows(samples []offsetSample, points int) []offsetCDFRecord {
 // offsetGroupOrder returns "all" followed by each distinct node count present,
 // ascending.
 func offsetGroupOrder(samples []offsetSample) []string {
-	seen := map[int]bool{}
+	seen := set.Set[int]{}
 	for _, s := range samples {
 		if s.nodeCount > 0 {
-			seen[s.nodeCount] = true
+			seen.Insert(s.nodeCount)
 		}
 	}
 	groups := []string{"all"}
-	for _, c := range slices.Sorted(maps.Keys(seen)) {
+	for _, c := range slices.Sorted(seen.All()) {
 		groups = append(groups, "N"+strconv.Itoa(c))
 	}
 	return groups

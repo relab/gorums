@@ -20,9 +20,9 @@ func dimCounts(agg []aggRunRecord) map[string]int {
 	out := map[string]int{}
 	for _, name := range schema.axes() {
 		dim, _ := findDimension(name)
-		seen := map[string]bool{}
+		seen := set.Set[string]{}
 		for _, r := range agg {
-			seen[dim.value(r.Dimensions)] = true
+			seen.Insert(dim.value(r.Dimensions))
 		}
 		out[name] = len(seen)
 	}
@@ -529,9 +529,9 @@ func timeSeriesFigures(ts timeSeriesRunFigures, slugStem, section string) []figu
 func figureSubject(agg []aggRunRecord) string {
 	var parts []string
 	for _, dim := range []string{"benchmark", "stream_mode"} {
-		values := map[string]bool{}
+		values := set.Set[string]{}
 		for _, r := range agg {
-			values[dimensionValue(r.Dimensions, dim)] = true
+			values.Insert(dimensionValue(r.Dimensions, dim))
 		}
 		if len(values) != 1 {
 			continue
@@ -577,11 +577,11 @@ func timeSeriesDataNote(base, bench string) string {
 // tlGroups returns the distinct scale-band group numbers present in the
 // throughput-latency points, in ascending order.
 func tlGroups(agg []aggRunRecord, loads []string) []int {
-	seen := map[int]bool{}
+	seen := set.Set[int]{}
 	for _, p := range tlCurveRows(agg, loads) {
-		seen[p.group] = true
+		seen.Insert(p.group)
 	}
-	return slices.Sorted(maps.Keys(seen))
+	return slices.Sorted(seen.All())
 }
 
 // reportHeader is what a report says about itself before its first figure: the
@@ -635,13 +635,13 @@ func experimentSummary(agg []aggRunRecord, settings sweepSettings) string {
 // alphabetical order. The list is empty for a dimension left at its unset
 // marker, since the report describes only the dimensions the sweep configured.
 func dimensionSpread(agg []aggRunRecord, dim dimensionSpec) []string {
-	seen := map[string]bool{}
+	seen := set.Set[string]{}
 	for _, r := range agg {
 		if value := dim.value(r.Dimensions); !dim.unset(value) {
-			seen[value] = true
+			seen.Insert(value)
 		}
 	}
-	return slices.SortedFunc(maps.Keys(seen), compareDimensionValues)
+	return slices.SortedFunc(seen.All(), compareDimensionValues)
 }
 
 // reportPreamble styles the generated report: a large centered title, section

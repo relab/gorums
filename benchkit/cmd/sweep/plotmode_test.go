@@ -229,7 +229,7 @@ func TestFilterRunsExcludeDim(t *testing.T) {
 		{base: "a", Benchmark: "Q", StreamMode: "dual", Nodes: 3, Workers: 8, Payload: 1024},
 		{base: "b", Benchmark: "Q", StreamMode: "dual", Nodes: 3, Workers: 2, Payload: 1024},
 	}
-	opts := reportOptions{excludes: map[string]map[string]bool{"workers": {"8": true}}}
+	opts := reportOptions{excludes: map[string]set.Set[string]{"workers": set.Of("8")}}
 	kept := filterRuns(runs, opts)
 	if len(kept) != 1 || kept[0].Workers != 2 {
 		t.Errorf("kept = %+v, want only workers=2", kept)
@@ -417,10 +417,10 @@ func TestReduceReportCDFSelectsPanelRuns(t *testing.T) {
 	t.Run("SpreadsUnderABudget", func(t *testing.T) {
 		cdf, _ := reduceReportCDF(rows, reportOptions{}, 5)
 		runs := cdfRuns(cdf, varying)
-		nodesSeen, payloadsSeen := map[int]bool{}, map[int]bool{}
+		nodesSeen, payloadsSeen := set.Set[int]{}, set.Set[int]{}
 		for _, r := range cdf {
-			nodesSeen[r.Nodes] = true
-			payloadsSeen[r.Payload] = true
+			nodesSeen.Insert(r.Nodes)
+			payloadsSeen.Insert(r.Payload)
 		}
 		if len(nodesSeen) != 3 || len(payloadsSeen) != 3 {
 			t.Errorf("5 panels cover %d node count(s) and %d payload(s), want 3 and 3; panels = %v",
@@ -930,13 +930,13 @@ func TestGenerateReportSaturationCurveNonRampedCompiles(t *testing.T) {
 
 func TestExcludedByQueueDimension(t *testing.T) {
 	dims := benchkit.Dimensions{SendQueue: 256, RecvQueue: 0}
-	if !excludedByDim(map[string]map[string]bool{"send_queue": {"256": true}}, dims) {
+	if !excludedByDim(map[string]set.Set[string]{"send_queue": set.Of("256")}, dims) {
 		t.Error("send_queue=256 did not exclude matching dimensions")
 	}
-	if !excludedByDim(map[string]map[string]bool{"recv_queue": {"0": true}}, dims) {
+	if !excludedByDim(map[string]set.Set[string]{"recv_queue": set.Of("0")}, dims) {
 		t.Error("recv_queue=0 did not exclude matching dimensions")
 	}
-	if excludedByDim(map[string]map[string]bool{"send_queue": {"64": true}}, dims) {
+	if excludedByDim(map[string]set.Set[string]{"send_queue": set.Of("64")}, dims) {
 		t.Error("send_queue=64 excluded non-matching dimensions")
 	}
 }

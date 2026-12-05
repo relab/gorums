@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/relab/gorums/benchkit"
+	"golang.org/x/exp/collection/set"
 	"golang.org/x/exp/stats"
 )
 
@@ -324,10 +325,10 @@ func writeAggRunsCSV(path string, rows []aggRunRecord) error {
 // aggMetricColumns returns the column groups of the named metrics that any of
 // rows recorded, sorted by name.
 func aggMetricColumns(rows []aggRunRecord) []metricColumn {
-	seen := map[metricColumn]bool{}
+	seen := set.Set[metricColumn]{}
 	for _, r := range rows {
 		for col := range r.metrics {
-			seen[col] = true
+			seen.Insert(col)
 		}
 	}
 	return sortedMetricColumns(seen)
@@ -363,18 +364,18 @@ type comparisonRecord struct {
 // denominator mode for ratios; when empty or absent it defaults to "dual" if
 // present, else the lexically first mode.
 func pivotComparison(agg []aggRunRecord, baseline string) []comparisonRecord {
-	modes := make(map[string]bool)
+	modes := set.Set[string]{}
 	for _, r := range agg {
-		modes[r.StreamMode] = true
+		modes.Insert(r.StreamMode)
 	}
 	if len(modes) < 2 {
 		return nil
 	}
-	if !modes[baseline] {
-		if modes["dual"] {
+	if !modes.Contains(baseline) {
+		if modes.Contains("dual") {
 			baseline = "dual"
 		} else {
-			baseline = slices.Min(slices.Collect(maps.Keys(modes)))
+			baseline = slices.Min(slices.Collect(modes.All()))
 		}
 	}
 
@@ -422,13 +423,13 @@ func ratioStat(x, y aggStat) (aggStat, bool) {
 // by the non-baseline/baseline ratio (and its propagated _sd) for the metrics
 // of configurations that hold exactly the baseline plus one other mode.
 func writeComparisonCSV(path string, rows []comparisonRecord) error {
-	modeSet := make(map[string]bool)
+	modeSet := set.Set[string]{}
 	for _, r := range rows {
 		for m := range r.perMode {
-			modeSet[m] = true
+			modeSet.Insert(m)
 		}
 	}
-	allModes := slices.Sorted(maps.Keys(modeSet))
+	allModes := slices.Sorted(modeSet.All())
 
 	schema := schemaOf(rows, func(r comparisonRecord) benchkit.Dimensions { return r.Dimensions })
 	header := append(schema.columns("stream_mode"), "baseline", "modes")
@@ -492,7 +493,7 @@ func ratioAxisVaries(rows []comparisonRecord, metric func(aggRunRecord) aggStat,
 	seriesDims := append([]string{facet}, slices.DeleteFunc(axes, func(d string) bool {
 		return d == xcol || d == facet
 	})...)
-	xvalues := map[string]map[string]bool{}
+	xvalues := map[string]set.Set[string]{}
 	for _, r := range rows {
 		other, ok := soleOtherMode(slices.Sorted(maps.Keys(r.perMode)), r.baseline)
 		if !ok {
@@ -508,9 +509,9 @@ func ratioAxisVaries(rows []comparisonRecord, metric func(aggRunRecord) aggStat,
 		}
 		key := strings.Join(parts, "|")
 		if xvalues[key] == nil {
-			xvalues[key] = map[string]bool{}
+			xvalues[key] = set.Set[string]{}
 		}
-		xvalues[key][dimensionValue(r.Dimensions, xcol)] = true
+		xvalues[key].Insert(dimensionValue(r.Dimensions, xcol))
 		if len(xvalues[key]) > 1 {
 			return true
 		}

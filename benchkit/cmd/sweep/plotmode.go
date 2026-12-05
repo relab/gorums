@@ -38,7 +38,7 @@ type reportOptions struct {
 	title           string
 	includeDegraded bool
 	excludeRuns     set.Set[string]            // run base names to drop entirely
-	excludes        map[string]map[string]bool // dimension/benchmark -> excluded values
+	excludes        map[string]set.Set[string] // dimension/benchmark -> excluded values
 }
 
 // reportOptionsFromConfig builds the report filters from the sweep flags.
@@ -52,8 +52,8 @@ func reportOptionsFromConfig(cfg *config) reportOptions {
 
 // parseExcludeDims turns DIM=VALUE tokens into a column→values exclusion set,
 // warning on tokens that are not in that form.
-func parseExcludeDims(tokens []string) map[string]map[string]bool {
-	out := map[string]map[string]bool{}
+func parseExcludeDims(tokens []string) map[string]set.Set[string] {
+	out := map[string]set.Set[string]{}
 	for _, tok := range tokens {
 		col, val, ok := strings.Cut(tok, "=")
 		if !ok || col == "" || val == "" {
@@ -61,9 +61,9 @@ func parseExcludeDims(tokens []string) map[string]map[string]bool {
 			continue
 		}
 		if out[col] == nil {
-			out[col] = map[string]bool{}
+			out[col] = set.Set[string]{}
 		}
-		out[col][val] = true
+		out[col].Insert(val)
 	}
 	return out
 }
@@ -472,7 +472,7 @@ func writeFailedTimeSeriesFigures(dir, out string, manifests []loadedRunManifest
 	}
 
 	source := newTimeSeriesSource(dir)
-	rendered := map[failedRunGroup]bool{}
+	rendered := set.Set[failedRunGroup]{}
 	var figures []timeSeriesRunFigures
 	var dropped int
 	for _, rm := range manifests {
@@ -480,11 +480,11 @@ func writeFailedTimeSeriesFigures(dir, out string, manifests []loadedRunManifest
 			continue
 		}
 		group := failedRunGroup{rm.manifest.Dimensions, errorSignature(rm.manifest)}
-		if rendered[group] {
+		if rendered.Contains(group) {
 			continue
 		}
 		if len(figures) >= limit {
-			rendered[group] = true // count each dropped group once
+			rendered.Insert(group) // count each dropped group once
 			dropped++
 			continue
 		}
@@ -492,7 +492,7 @@ func writeFailedTimeSeriesFigures(dir, out string, manifests []loadedRunManifest
 		if len(benches) == 0 {
 			continue // no event data for this run; try another of its group
 		}
-		rendered[group] = true
+		rendered.Insert(group)
 		figures = append(figures, timeSeriesRunFigures{
 			base:    rm.base,
 			title:   configLabel(rm.manifest.Dimensions, varying),
@@ -586,13 +586,13 @@ func filterRuns(runs []plotRunRecord, opts reportOptions) []plotRunRecord {
 
 // excludedByDim reports whether a record matches any --exclude filter. It
 // iterates the (small) filter set rather than building a per-record column map.
-func excludedByDim(ex map[string]map[string]bool, dims benchkit.Dimensions) bool {
+func excludedByDim(ex map[string]set.Set[string], dims benchkit.Dimensions) bool {
 	for col, vals := range ex {
 		dim, ok := findDimension(col)
 		if !ok {
 			continue
 		}
-		if vals[dim.value(dims)] {
+		if vals.Contains(dim.value(dims)) {
 			return true
 		}
 	}
