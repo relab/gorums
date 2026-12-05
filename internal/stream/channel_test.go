@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/relab/gorums/internal/testutils/mock"
+	"golang.org/x/exp/collection/set"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/connectivity"
@@ -2608,7 +2609,7 @@ func TestChannelDrain(t *testing.T) {
 func TestChannelDrainSignalsEverySession(t *testing.T) {
 	c := &OutboundChannel{
 		endpoint: newEndpoint(t.Context(), 1, 1, testRecvQueueSize, nil, nil),
-		sessions: make(map[*session]struct{}),
+		sessions: set.Set[*session]{},
 	}
 	t.Cleanup(c.cancel)
 	sessions := make([]*session, 2)

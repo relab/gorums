@@ -10,8 +10,10 @@ package mock
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	"golang.org/x/exp/collection/set"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -93,7 +95,7 @@ func registerServices(services []service) error {
 
 	for pkg, svcDescriptors := range packages {
 		// Collect dependencies
-		deps := make(map[string]struct{})
+		deps := set.Set[string]{}
 
 		// Iterate over the original services to find dependencies for this package.
 		for _, s := range services {
@@ -104,10 +106,10 @@ func registerServices(services []service) error {
 
 			for _, m := range s.Methods {
 				if d := m.Input.ProtoReflect().Descriptor().ParentFile(); d != nil {
-					deps[d.Path()] = struct{}{}
+					deps.Insert(d.Path())
 				}
 				if d := m.Output.ProtoReflect().Descriptor().ParentFile(); d != nil {
-					deps[d.Path()] = struct{}{}
+					deps.Insert(d.Path())
 				}
 			}
 		}
@@ -118,9 +120,7 @@ func registerServices(services []service) error {
 			Service: svcDescriptors,
 		}
 
-		for dep := range deps {
-			fd.Dependency = append(fd.Dependency, dep)
-		}
+		fd.Dependency = slices.Collect(deps.All())
 
 		// Check if already registered
 		if _, err := protoregistry.GlobalFiles.FindFileByPath(fd.GetName()); err == nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/relab/gorums"
 	"github.com/relab/gorums/gorumstest"
 	"github.com/relab/gorums/internal/testutils/servers"
+	"golang.org/x/exp/collection/set"
 )
 
 // fatalRecorder is a [testing.TB] that records Fatalf instead of stopping
@@ -117,9 +118,9 @@ func TestGorumstestListenFunc(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	addrs := make(map[string]bool)
+	addrs := set.Set[string]{}
 	for _, srv := range srvs {
-		addrs[srv.Addr()] = true
+		addrs.Insert(srv.Addr())
 		go srv.ListenAndServe()
 	}
 	if len(addrs) != n {

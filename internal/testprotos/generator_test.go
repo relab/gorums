@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/relab/gorums/internal/gentest"
+	"golang.org/x/exp/collection/set"
 )
 
 // fixtureDir is the path of this package relative to the repository root.
@@ -84,7 +85,7 @@ func TestGoldenProtoFiles(t *testing.T) {
 	}
 	// Each Go package of the fixtures gets one gorums.pb.go file, with the
 	// golden file testdata/<package directory>/gorums.pb.go.golden.
-	goldens := make(map[string]bool)
+	goldens := set.Set[string]{}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if path.Base(name) != packageFile {
 			continue
@@ -95,13 +96,13 @@ func TestGoldenProtoFiles(t *testing.T) {
 			continue
 		}
 		golden := filepath.Join("testdata", filepath.FromSlash(rel), packageFile+".golden")
-		goldens[golden] = true
+		goldens.Insert(golden)
 		t.Run(path.Join(rel, packageFile), func(t *testing.T) {
 			gentest.Golden(t, golden, files[name])
 		})
 	}
 	err := filepath.WalkDir("testdata", func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.Name() == packageFile+".golden" && !goldens[p] {
+		if err == nil && d.Name() == packageFile+".golden" && !goldens.Contains(p) {
 			t.Errorf("no %s output for %s, but %s exists", packageFile, filepath.Dir(p), p)
 		}
 		return err
