@@ -14,10 +14,10 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/google/go-cmp/cmp"
+	"golang.org/x/exp/collection/set"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -157,7 +157,7 @@ func formatLoadErrors(dir string, errs []packages.Error) error {
 // cannot be used in proto files. The returned map is used by the Gorums protoc
 // plugin to generate import statements.
 func findIdentifiers(pkgInfo *packages.Package) (map[string]string, []string) {
-	pkgIdents := make(map[string][]string)
+	pkgIdents := make(map[string]set.Set[string])
 
 	// Use Defs to find exported package-level identifiers defined in the dev package.
 	// These become reservedIdents: proto message names that match these identifiers
@@ -226,21 +226,20 @@ func findIdentifiers(pkgInfo *packages.Package) (map[string]string, []string) {
 	pkgIdent := make(map[string]string, len(pkgIdents))
 	var reservedIdents []string
 	for path, idents := range pkgIdents {
-		sort.Strings(idents)
 		if path == pkgInfo.PkgPath {
-			reservedIdents = idents
+			reservedIdents = slices.Sorted(idents.All())
 			continue
 		}
-		pkgIdent[path] = idents[0]
+		pkgIdent[path] = slices.Min(slices.Collect(idents.All()))
 	}
 	return pkgIdent, reservedIdents
 }
 
-func addUniqueIdentifier(pkgIdents map[string][]string, path, name string) {
-	if slices.Contains(pkgIdents[path], name) {
-		return
+func addUniqueIdentifier(pkgIdents map[string]set.Set[string], path, name string) {
+	if pkgIdents[path] == nil {
+		pkgIdents[path] = set.Set[string]{}
 	}
-	pkgIdents[path] = append(pkgIdents[path], name)
+	pkgIdents[path].Insert(name)
 }
 
 // printFiles returns the source files of pkg without package and import statements.
