@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/relab/gorums"
+	"golang.org/x/exp/collection/set"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -51,9 +52,9 @@ type barrierState struct {
 // barrierRound holds the Barrier calls of one round of a barrier.
 type barrierRound struct {
 	barrier *barrierState
-	last    bool                   // the round is the last one of the barrier
-	callers map[gorums.ID]struct{} // the peers that have called the round
-	done    chan struct{}          // closes when every peer has called the round
+	last    bool               // the round is the last one of the barrier
+	callers set.Set[gorums.ID] // the peers that have called the round
+	done    chan struct{}      // closes when every peer has called the round
 }
 
 // round returns the state of round of s. The first call of a round allocates
@@ -65,7 +66,7 @@ func (s *barrierState) round(round uint32) *barrierRound {
 		r = &barrierRound{
 			barrier: s,
 			last:    round == s.first.GetRounds()-1,
-			callers: make(map[gorums.ID]struct{}),
+			callers: set.Set[gorums.ID]{},
 			done:    make(chan struct{}),
 		}
 		s.rounds[round] = r
@@ -100,10 +101,9 @@ func (c *Control) join(req *BarrierRequest, caller gorums.ID, peers int) (*barri
 		return nil, false, s.err
 	}
 	r := s.round(req.GetRound())
-	if _, seen := r.callers[caller]; seen {
+	if !r.callers.Insert(caller) {
 		return r, false, nil
 	}
-	r.callers[caller] = struct{}{}
 	return r, len(r.callers) == peers, nil
 }
 
@@ -146,18 +146,11 @@ func (c *Control) missingCallers(num, round uint32, peers Config) []uint32 {
 	if s != nil && (s.first.GetBarrier() > num || s.first.GetBarrier() == num && s.err != nil) {
 		return nil
 	}
-	var callers map[gorums.ID]struct{}
+	var callers set.Set[gorums.ID]
 	if s != nil && s.first.GetBarrier() == num && s.rounds[round] != nil {
 		callers = s.rounds[round].callers
 	}
-	var missing []uint32
-	for _, id := range peers.NodeIDs() {
-		if _, seen := callers[id]; !seen {
-			missing = append(missing, id)
-		}
-	}
-	slices.Sort(missing)
-	return missing
+	return slices.Sorted(set.Of(peers.NodeIDs()...).Difference(callers).All())
 }
 
 // FinishedPeers returns the number of peers that have reached the final

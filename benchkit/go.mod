@@ -7,6 +7,7 @@ require (
 	github.com/relab/gorums v0.14.0
 	github.com/relab/iago v0.0.0-20260715045113-2b8915a614a8
 	golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920
+	golang.org/x/exp/collection v0.0.0-20261204235906-32bfc6760be1
 	golang.org/x/sync v0.25.0
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
