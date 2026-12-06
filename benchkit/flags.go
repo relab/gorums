@@ -73,7 +73,7 @@ func RegisterFlags(fs *flag.FlagSet) *StandardFlags {
 	fs.StringVar(&f.Trace, "trace", "", "A `file` to write trace to.")
 	fs.DurationVar(&f.FaultKillAfter, "fault-kill-after", 0, "Fault injection: exit cleanly after this duration; 0 = disabled (see ArmFaultInjection).")
 	fs.DurationVar(&f.CallTimeout, "call-timeout", 0, "Per-call deadline for quorum-call workloads; a call stalled behind an unresponsive peer fails with DeadlineExceeded instead of hanging until run end. 0 = disabled.")
-	fs.BoolVar(&f.RequestTiming, "request-timing", false, "Record the server-side receive-queue and handler time of each request as the series server_recv_queue and server_work; distributed mode only.")
+	fs.BoolVar(&f.RequestTiming, "request-timing", false, "Record the server-side receive-queue and handler time of each request as the series server_recv_queue_<method> and server_work_<method>; distributed mode only.")
 	fs.Func("stats-mode", "Aggregate latency backing store: `exact` (default) or hdr.", func(v string) error {
 		switch v {
 		case "exact":
