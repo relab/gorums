@@ -74,7 +74,7 @@ func TestStatsGetResultCorrected(t *testing.T) {
 	s.AddLatencyBySender(3, 40*time.Nanosecond)
 	s.End()
 
-	offsets := map[uint32]int64{1: 100, 2: -50, 3: 0}
+	offsets := map[ID]int64{1: 100, 2: -50, 3: 0}
 	r := s.GetResultCorrected(offsets)
 
 	// Buckets are visited in sorted node-ID order: 1, 1, 2, 3.
@@ -94,7 +94,7 @@ func TestStatsGetResultCorrectedMissingOffset(t *testing.T) {
 	s.AddLatencyBySender(7, 123*time.Nanosecond)
 	s.End()
 
-	r := s.GetResultCorrected(map[uint32]int64{})
+	r := s.GetResultCorrected(map[ID]int64{})
 	if got, want := r.GetLatencies(), []int64{123}; !slices.Equal(got, want) {
 		t.Errorf("corrected latencies = %v, want %v", got, want)
 	}
@@ -115,7 +115,7 @@ func TestStatsGetResultCorrectedHDR(t *testing.T) {
 	s.AddLatencyBySender(3, 40*time.Nanosecond)
 	s.End()
 
-	r := s.GetResultCorrected(map[uint32]int64{1: 100, 2: -50, 3: 0})
+	r := s.GetResultCorrected(map[ID]int64{1: 100, 2: -50, 3: 0})
 	if got := r.GetLatencies(); got != nil {
 		t.Errorf("Latencies in HDR mode = %v, want nil", got)
 	}
@@ -156,7 +156,7 @@ func TestStatsCorrectedNegativeSamples(t *testing.T) {
 			s.AddLatencyBySender(1, transit-ahead)
 			s.End()
 
-			r := s.GetResultCorrected(map[uint32]int64{1: int64(ahead)})
+			r := s.GetResultCorrected(map[ID]int64{1: int64(ahead)})
 			if got := r.GetTotalOps(); got != 1 {
 				t.Errorf("TotalOps = %d, want 1", got)
 			}
@@ -206,7 +206,7 @@ func TestStatsResetClearsBySender(t *testing.T) {
 	s.AddLatencyBySender(1, 5*time.Nanosecond)
 	s.AddLatencyBySender(2, 7*time.Nanosecond)
 	s.Reset(StatsMode_EXACT)
-	if got := s.GetResultCorrected(map[uint32]int64{1: 1, 2: 1}).GetLatencies(); len(got) != 0 {
+	if got := s.GetResultCorrected(map[ID]int64{1: 1, 2: 1}).GetLatencies(); len(got) != 0 {
 		t.Errorf("bySender latencies after Reset = %v, want empty", got)
 	}
 }
@@ -367,7 +367,7 @@ func TestStatsResetClearsIntervalState(t *testing.T) {
 // sender's clock offset to the samples of a server-measured series, as for the
 // primary series, and leaves client-measured series and counters unchanged.
 func TestStatsGetResultCorrectedMetrics(t *testing.T) {
-	offsets := map[uint32]int64{1: 100, 2: -50}
+	offsets := map[ID]int64{1: 100, 2: -50}
 	t.Run("Exact", func(t *testing.T) {
 		s := &Stats{}
 		deliver := s.Series("deliver")
@@ -393,7 +393,7 @@ func TestStatsGetResultCorrectedMetrics(t *testing.T) {
 		deliver.AddBySender(1, -100*time.Microsecond)
 		deliver.AddBySender(2, 200*time.Microsecond)
 
-		r := s.GetResultCorrected(map[uint32]int64{1: int64(300 * time.Microsecond), 2: 0})
+		r := s.GetResultCorrected(map[ID]int64{1: int64(300 * time.Microsecond), 2: 0})
 		d := &LatencyDist{}
 		d.addHistogram(metricByName(r, "deliver").GetDistribution().GetHistogram())
 		if got := d.Quantiles(0)[0]; math.Abs(got-200_000) > 500 {

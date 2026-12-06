@@ -36,26 +36,26 @@ func TestClockOffset(t *testing.T) {
 func TestAverageOffsets(t *testing.T) {
 	tests := []struct {
 		name string
-		a, b map[uint32]int64
-		want map[uint32]int64
+		a, b map[ID]int64
+		want map[ID]int64
 	}{
 		{
 			name: "SharedKeys",
-			a:    map[uint32]int64{1: 100, 2: -40},
-			b:    map[uint32]int64{1: 200, 2: 0},
-			want: map[uint32]int64{1: 150, 2: -20},
+			a:    map[ID]int64{1: 100, 2: -40},
+			b:    map[ID]int64{1: 200, 2: 0},
+			want: map[ID]int64{1: 150, 2: -20},
 		},
 		{
 			name: "KeyOnlyInA",
-			a:    map[uint32]int64{1: 100, 3: 50},
-			b:    map[uint32]int64{1: 100},
-			want: map[uint32]int64{1: 100, 3: 50},
+			a:    map[ID]int64{1: 100, 3: 50},
+			b:    map[ID]int64{1: 100},
+			want: map[ID]int64{1: 100, 3: 50},
 		},
 		{
 			name: "KeyOnlyInB",
-			a:    map[uint32]int64{1: 100},
-			b:    map[uint32]int64{1: 100, 4: 80},
-			want: map[uint32]int64{1: 100, 4: 80},
+			a:    map[ID]int64{1: 100},
+			b:    map[ID]int64{1: 100, 4: 80},
+			want: map[ID]int64{1: 100, 4: 80},
 		},
 	}
 	for _, tt := range tests {
@@ -174,8 +174,8 @@ func captureStderr(t *testing.T, f func()) string {
 // switch from the -verbose Logf to the unconditional benchkit.Printf.
 func TestLogOffsetsAlwaysEmits(t *testing.T) {
 	SetVerbose(false)
-	before := map[uint32]int64{5: 1_000_000, 2: -2_000_000}
-	after := map[uint32]int64{5: 1_500_000, 2: -2_000_000}
+	before := map[ID]int64{5: 1_000_000, 2: -2_000_000}
+	after := map[ID]int64{5: 1_500_000, 2: -2_000_000}
 	out := captureStderr(t, func() { LogOffsets("servers", before, after) })
 
 	for _, want := range []string{

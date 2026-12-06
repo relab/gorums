@@ -275,7 +275,7 @@ func TestMetricConcurrentAdd(t *testing.T) {
 			sent := s.Counter("sent", "B")
 			for i := range adds {
 				encode.Add(time.Duration(i))
-				s.Series(fmt.Sprintf("deliver_%d", w%2)).AddBySender(uint32(w), 1)
+				s.Series(fmt.Sprintf("deliver_%d", w%2)).AddBySender(ID(w), 1)
 				sent.Add(2)
 			}
 		})

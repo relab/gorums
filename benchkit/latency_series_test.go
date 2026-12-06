@@ -39,7 +39,7 @@ func TestLatencySeriesCorrectionAndBoundaries(t *testing.T) {
 	s.add(start.Add(time.Second), 7, -5)    // exact boundary, missing clock offset
 	s.add(start.Add(3*time.Second), 1, -60) // leave an empty bucket
 
-	offsets := map[uint32]int64{1: 100, 2: -50}
+	offsets := map[ID]int64{1: 100, 2: -50}
 	for range 2 { // correction must not mutate the raw interval accumulators
 		events := s.corrected(offsets)
 		if len(events) != 3 {
@@ -65,7 +65,7 @@ func TestLatencySeriesStatsModesAndReset(t *testing.T) {
 			m.stop()
 			s.AddLatencyBySender(2, 55) // a trailing receive after the send window
 			s.End()
-			r := s.GetResultCorrected(map[uint32]int64{1: 100, 2: -50})
+			r := s.GetResultCorrected(map[ID]int64{1: 100, 2: -50})
 			if len(r.GetEvents()) != 1 {
 				t.Fatalf("intervals = %d, want 1", len(r.GetEvents()))
 			}
@@ -127,9 +127,9 @@ func TestLatencySeriesAggregateAndAttach(t *testing.T) {
 	second := &latencySeries{start: start, interval: time.Second, buckets: make(map[int64]senderMoments)}
 	second.add(start, 7, 0)
 	second.add(start.Add(time.Second), 7, 40)
-	r, err := AggregateServerResults(map[uint32]*Result{
+	r, err := AggregateServerResults(map[ID]*Result{
 		2: Result_builder{Events: second.corrected(nil)}.Build(),
-		1: Result_builder{Events: first.corrected(map[uint32]int64{1: 100, 2: -50})}.Build(),
+		1: Result_builder{Events: first.corrected(map[ID]int64{1: 100, 2: -50})}.Build(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestLatencySeriesSenderMoments(t *testing.T) {
 	m.add(7, -5) // missing clock offset
 	m.add(1, -70)
 
-	offsets := map[uint32]int64{1: 100, 2: -50}
+	offsets := map[ID]int64{1: 100, 2: -50}
 	for range 2 {
 		checkLatencyInterval(t, m.merged(offsets).event(int64(time.Second)), time.Second, 10, 30, 5, -5)
 	}

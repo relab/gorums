@@ -69,9 +69,9 @@ type barrierState struct {
 // barrierRound holds the Barrier calls of one round of a barrier.
 type barrierRound struct {
 	barrier *barrierState
-	last    bool               // the round is the last one of the barrier
-	callers set.Set[gorums.ID] // the peers that have called the round
-	done    chan struct{}      // closes when every peer has called the round
+	last    bool          // the round is the last one of the barrier
+	callers set.Set[ID]   // the peers that have called the round
+	done    chan struct{} // closes when every peer has called the round
 }
 
 // round returns the state of round of s. The first call of a round allocates
@@ -83,7 +83,7 @@ func (s *barrierState) round(round uint32) *barrierRound {
 		r = &barrierRound{
 			barrier: s,
 			last:    round == s.first.GetRounds()-1,
-			callers: set.Set[gorums.ID]{},
+			callers: set.Set[ID]{},
 			done:    make(chan struct{}),
 		}
 		s.rounds[round] = r
@@ -156,14 +156,14 @@ func (c *Control) abandon(num uint32, err error) {
 // nil when a later barrier has started on c, because c then holds no record
 // of the calls of barrier num. It also returns nil when barrier num has
 // failed on c, because c records no call of a failed barrier.
-func (c *Control) missingCallers(num, round uint32, peers Config) []uint32 {
+func (c *Control) missingCallers(num, round uint32, peers Config) []ID {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.barrier
 	if s != nil && (s.first.GetBarrier() > num || s.first.GetBarrier() == num && s.err != nil) {
 		return nil
 	}
-	var callers set.Set[gorums.ID]
+	var callers set.Set[ID]
 	if s != nil && s.first.GetBarrier() == num && s.rounds[round] != nil {
 		callers = s.rounds[round].callers
 	}

@@ -142,20 +142,20 @@ func TestControlMissingCallers(t *testing.T) {
 			t.Fatalf("join(barrier %d, node %d): %v", barrier, caller, err)
 		}
 	}
-	check := func(barrier uint32, want []uint32) {
+	check := func(barrier uint32, want []ID) {
 		t.Helper()
 		if got := ctrl.missingCallers(barrier, 0, cfg); !slices.Equal(got, want) {
 			t.Errorf("missingCallers(barrier %d) = %v, want %v", barrier, got, want)
 		}
 	}
-	check(0, []uint32{1, 2})
+	check(0, []ID{1, 2})
 	join(0, 1)
-	check(0, []uint32{2})
+	check(0, []ID{2})
 	join(0, 2)
 	check(0, nil)
 	join(1, 1) // node 1 has left barrier 0; the server now holds barrier 1
 	check(0, nil)
-	check(1, []uint32{2})
+	check(1, []ID{2})
 }
 
 // TestControlJoinCopiesFirstRequest verifies that the barrier keeps its own

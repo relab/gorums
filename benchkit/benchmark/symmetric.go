@@ -91,8 +91,8 @@ func anyPeerFinished(peers peerConfig) bool {
 
 // estimateAllOffsets runs benchkit.EstimateOffsets from each server to its outbound peers.
 // The returned offset maps follow the order of peers.
-func estimateAllOffsets(ctx context.Context, peers peerConfig) ([]map[uint32]int64, error) {
-	offsets := make([]map[uint32]int64, len(peers))
+func estimateAllOffsets(ctx context.Context, peers peerConfig) ([]map[ID]int64, error) {
+	offsets := make([]map[ID]int64, len(peers))
 	for i, p := range peers {
 		off, err := benchkit.EstimateOffsets(ctx, p.Server().PeerConfig())
 		if err != nil {
@@ -245,7 +245,7 @@ func runSymmetricMulticast(ctx context.Context, peers peerConfig, opts benchkit.
 	}
 	m.TrackLatency(latencyStats...)
 
-	estimate := func() ([]map[uint32]int64, error) {
+	estimate := func() ([]map[ID]int64, error) {
 		off, err := estimateAllOffsets(ctx, peers)
 		if err != nil && anyPeerFinished(peers) {
 			// Peers finished and exited before this straggler could sync clocks;
@@ -254,7 +254,7 @@ func runSymmetricMulticast(ctx context.Context, peers peerConfig, opts benchkit.
 			// empty offset map per server to keep buildReplies' per-server
 			// indexing in bounds; AverageOffsets tolerates the empty side, so
 			// the samples are left uncorrected rather than failing the run.
-			return make([]map[uint32]int64, len(peers)), nil
+			return make([]map[ID]int64, len(peers)), nil
 		}
 		return off, err
 	}
@@ -271,17 +271,17 @@ func runSymmetricMulticast(ctx context.Context, peers peerConfig, opts benchkit.
 		}
 		return nil
 	}
-	buildReplies := func(before, after []map[uint32]int64) (map[uint32]*benchkit.Result, error) {
+	buildReplies := func(before, after []map[ID]int64) (map[ID]*benchkit.Result, error) {
 		for _, p := range peers {
 			p.Control().Stats().End()
 		}
 		// Aggregate server-side latency samples across all local servers,
 		// correcting each sample by its sender's averaged clock offset.
-		replies := make(map[uint32]*benchkit.Result, len(peers))
+		replies := make(map[ID]*benchkit.Result, len(peers))
 		for i, p := range peers {
 			benchkit.LogOffsets(p.String(), before[i], after[i])
 			offsets := benchkit.AverageOffsets(before[i], after[i])
-			replies[uint32(i+1)] = p.Control().Stats().GetResultCorrected(offsets)
+			replies[ID(i+1)] = p.Control().Stats().GetResultCorrected(offsets)
 		}
 		return replies, nil
 	}

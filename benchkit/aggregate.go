@@ -22,7 +22,7 @@ import (
 // offset corrects it. It also returns an error when a reply's node has no
 // offset, when the servers' metrics do not merge, or when the client and a
 // server record a metric of the same name.
-func (x *Result) addServerStats(replies map[uint32]*Result, offsets map[uint32]int64) error {
+func (x *Result) addServerStats(replies map[ID]*Result, offsets map[ID]int64) error {
 	var servers metricMerger
 	for _, id := range slices.Sorted(maps.Keys(replies)) {
 		x.SetServerStats(append(x.GetServerStats(), serverMemoryStat(replies[id])))
@@ -80,7 +80,7 @@ func serverMemoryStat(reply *Result) *MemoryStat {
 // histograms, and counters add their sums and node counts and keep the larger
 // max. It returns an error naming the node and the metric when a metric's
 // unit, kind, measurement mode, or stats mode differs between replies.
-func AggregateServerResults(replies map[uint32]*Result) (*Result, error) {
+func AggregateServerResults(replies map[ID]*Result) (*Result, error) {
 	if len(replies) == 0 {
 		return nil, gorums.ErrIncomplete
 	}

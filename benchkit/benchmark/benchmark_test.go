@@ -605,7 +605,7 @@ func TestServerMeasuredVerify(t *testing.T) {
 
 	var gotNodes int
 	run := benchkit.ServerMeasured(target[0].Server().PeerConfig(), setup,
-		benchkit.WithVerify(func(replies map[uint32]*benchkit.Result) error {
+		benchkit.WithVerify(func(replies map[ID]*benchkit.Result) error {
 			gotNodes = len(replies)
 			return nil
 		}))
@@ -618,7 +618,7 @@ func TestServerMeasuredVerify(t *testing.T) {
 
 	errVerify := errors.New("per-server ops diverged")
 	failing := benchkit.ServerMeasured(target[0].Server().PeerConfig(), setup,
-		benchkit.WithVerify(func(map[uint32]*benchkit.Result) error { return errVerify }))
+		benchkit.WithVerify(func(map[ID]*benchkit.Result) error { return errVerify }))
 	if _, err := failing(t.Context(), benchkit.Options{Workers: 1, Duration: 20 * time.Millisecond}); !errors.Is(err, errVerify) {
 		t.Errorf("run with failing verify = %v, want %v", err, errVerify)
 	}

@@ -228,8 +228,8 @@ func benchBound(opts Options) time.Duration {
 // the joined errors observed from any node so that a single failing server is
 // not silently dropped and so the caller sees every failure, not just the
 // first.
-func CollectReplies[T proto.Message](seq gorums.ResponseSeq[T]) (map[uint32]T, error) {
-	replies := make(map[uint32]T)
+func CollectReplies[T proto.Message](seq gorums.ResponseSeq[T]) (map[ID]T, error) {
+	replies := make(map[ID]T)
 	var errs []error
 	for r := range seq {
 		if r.Err != nil {
@@ -303,7 +303,7 @@ func RunPhase(ctx context.Context, numG, rate int, start, endTime time.Time, doO
 func RunOffsetCorrected[O any](
 	estimate func() (O, error),
 	measure func() error,
-	buildReplies func(before, after O) (map[uint32]*Result, error),
+	buildReplies func(before, after O) (map[ID]*Result, error),
 ) (*Result, error) {
 	// Estimate offsets just before the measurement window; servers measure
 	// one-way latency against their own clock, so samples carry this offset.
@@ -494,7 +494,7 @@ func StartRemote(ctx context.Context, cfg Config, opts Options) error {
 // returns the per-server Stop replies keyed by node ID so callers can verify
 // them (see [WithVerify]). It is the counterpart to [StartRemote] and is
 // likewise a no-op in local mode, where it returns a nil map.
-func StopRemote(ctx context.Context, cfg Config, opts Options, result *Result) (map[uint32]*Result, error) {
+func StopRemote(ctx context.Context, cfg Config, opts Options, result *Result) (map[ID]*Result, error) {
 	if !opts.Remote {
 		return nil, nil
 	}
@@ -514,7 +514,7 @@ func StopRemote(ctx context.Context, cfg Config, opts Options, result *Result) (
 // average of the before offsets and the new estimate. It returns the corrected
 // replies keyed by node ID. The estimate runs after Control.Stop, so its
 // ClockSync rounds are not part of the servers' statistics.
-func stopRemoteCorrected(ctx context.Context, cfg Config, result *Result, before map[uint32]int64) (map[uint32]*Result, error) {
+func stopRemoteCorrected(ctx context.Context, cfg Config, result *Result, before map[ID]int64) (map[ID]*Result, error) {
 	replies, err := CollectReplies(NewControlClient(cfg).Stop(ctx, &StopRequest{}).Results())
 	if err != nil {
 		return nil, err
@@ -629,7 +629,7 @@ type LifecycleOption func(*lifecycleHooks)
 // disables every hook.
 type lifecycleHooks struct {
 	quiesce   func(context.Context) error
-	verify    func(map[uint32]*Result) error
+	verify    func(map[ID]*Result) error
 	clockSync bool
 }
 
@@ -659,7 +659,7 @@ func WithQuiesce(f func(context.Context) error) LifecycleOption {
 }
 
 // runVerify invokes the verify hook when one is registered.
-func (h lifecycleHooks) runVerify(replies map[uint32]*Result) error {
+func (h lifecycleHooks) runVerify(replies map[ID]*Result) error {
 	if h.verify == nil {
 		return nil
 	}
@@ -673,7 +673,7 @@ func (h lifecycleHooks) runVerify(replies map[uint32]*Result) error {
 // tolerance). The server-measured series in the replies are already corrected
 // for each server's clock offset. In a local client-measured run there are no
 // remote replies and the hook receives a nil map.
-func WithVerify(f func(map[uint32]*Result) error) LifecycleOption {
+func WithVerify(f func(map[ID]*Result) error) LifecycleOption {
 	return func(h *lifecycleHooks) { h.verify = f }
 }
 
@@ -701,7 +701,7 @@ func ClientMeasured(cfg Config, setup SetupFunc, lifecycleOpts ...LifecycleOptio
 		ctx, cancel := BenchContext(ctx, opts)
 		defer cancel()
 		syncClocks := hooks.clockSync && opts.Remote
-		var before map[uint32]int64
+		var before map[ID]int64
 		if syncClocks {
 			var err error
 			if before, err = EstimateOffsets(ctx, cfg); err != nil {
@@ -718,7 +718,7 @@ func ClientMeasured(cfg Config, setup SetupFunc, lifecycleOpts ...LifecycleOptio
 		if err := hooks.runQuiesce(ctx); err != nil {
 			return nil, err
 		}
-		var replies map[uint32]*Result
+		var replies map[ID]*Result
 		if syncClocks {
 			replies, err = stopRemoteCorrected(ctx, cfg, result, before)
 		} else {
@@ -749,7 +749,7 @@ func ServerMeasured(cfg Config, setup SetupFunc, lifecycleOpts ...LifecycleOptio
 		m := newMeasurement(opts)
 		window := m.oneWayWindow(ctx, opts, setup(ctx, cfg, opts, m.Stats))
 		var startMem, endMem memSnapshot
-		var replies map[uint32]*Result
+		var replies map[ID]*Result
 
 		measure := func() error {
 			// Start, the memory snapshots, and Stop are issued here, inside the
@@ -771,10 +771,10 @@ func ServerMeasured(cfg Config, setup SetupFunc, lifecycleOpts ...LifecycleOptio
 			replies, err = CollectReplies(control.Stop(ctx, &StopRequest{}).Results())
 			return err
 		}
-		estimate := func() (map[uint32]int64, error) {
+		estimate := func() (map[ID]int64, error) {
 			return EstimateOffsets(ctx, cfg)
 		}
-		buildReplies := func(before, after map[uint32]int64) (map[uint32]*Result, error) {
+		buildReplies := func(before, after map[ID]int64) (map[ID]*Result, error) {
 			LogOffsets("servers", before, after)
 			offsets := AverageOffsets(before, after)
 			for id, reply := range replies {

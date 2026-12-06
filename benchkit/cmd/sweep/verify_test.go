@@ -55,7 +55,7 @@ func newLabeledVerifyFixture(label, benchmark string) *verifyFixture {
 	for _, spec := range f.specs {
 		m := &runManifest{runSpec: spec, Label: f.label, Status: runStatusSucceeded, Hosts: f.hosts}
 		for i, h := range f.hosts {
-			m.NodeMap = append(m.NodeMap, nodeMapEntry{ID: uint32(i + 1), Host: h})
+			m.NodeMap = append(m.NodeMap, nodeMapEntry{ID: ID(i + 1), Host: h})
 		}
 		f.manifests[runBase(f.label, spec)] = m
 		f.agg = append(f.agg, aggRunRecord{
@@ -416,7 +416,7 @@ func TestVerifyRunCustomDimensions(t *testing.T) {
 	for _, spec := range f.specs {
 		m := &runManifest{runSpec: spec, Label: f.label, Status: runStatusSucceeded, Hosts: f.hosts}
 		for i, h := range f.hosts {
-			m.NodeMap = append(m.NodeMap, nodeMapEntry{ID: uint32(i + 1), Host: h})
+			m.NodeMap = append(m.NodeMap, nodeMapEntry{ID: ID(i + 1), Host: h})
 		}
 		f.manifests[runBase(f.label, spec)] = m
 		f.agg = append(f.agg, aggRunRecord{

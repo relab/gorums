@@ -23,10 +23,10 @@ var (
 
 // peerView is one node's answer to a PeerView call in [AwaitMesh].
 type peerView struct {
-	id      uint32
+	id      ID
 	addr    string
-	missing []uint32 // configured peers that the node has no stream to
-	err     error    // the error of the call; nil if the node answered
+	missing []ID  // configured peers that the node has no stream to
+	err     error // the error of the call; nil if the node answered
 }
 
 // complete reports whether the node answered with a complete view.

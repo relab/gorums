@@ -12,7 +12,12 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/relab/gorums"
 )
+
+// ID identifies a Gorums node.
+type ID = gorums.ID
 
 // manifestSuffix is the filename suffix of per-run manifests, appended to the
 // run base. The report generator discovers runs by this suffix.
@@ -117,7 +122,7 @@ func readBinaryBuild(path string) *binaryBuild {
 }
 
 type nodeMapEntry struct {
-	ID          uint32 `json:"id"`           // Gorums node ID after peer-address sorting
+	ID          ID     `json:"id"`           // Gorums node ID after peer-address sorting
 	Host        string `json:"host"`         // SSH-alias host:port used for artifacts
 	PeerAddress string `json:"peer_address"` // advertised benchmark peer address
 	File        string `json:"file"`         // expected result file basename
@@ -271,15 +276,15 @@ func countResultFiles(outdir, base string, nodes []nodeAssignment) (collected in
 	return collected, missing
 }
 
-func gorumsNodeIDs(nodes []nodeAssignment) map[string]uint32 {
+func gorumsNodeIDs(nodes []nodeAssignment) map[string]ID {
 	peers := make([]string, len(nodes))
 	for i, n := range nodes {
 		peers[i] = n.peerAddr()
 	}
 	slices.Sort(peers)
-	ids := make(map[string]uint32, len(peers))
+	ids := make(map[string]ID, len(peers))
 	for i, peer := range peers {
-		ids[peer] = uint32(i + 1)
+		ids[peer] = ID(i + 1)
 	}
 	return ids
 }

@@ -190,11 +190,11 @@ func storeDist(st SampleStore) (samples []int64, hist *LatencyHistogram) {
 }
 
 // senderStores holds the latency samples of each sender, keyed by node ID.
-type senderStores map[uint32]SampleStore
+type senderStores map[ID]SampleStore
 
 // add records ns for the sender with node ID id. It creates the map and the
 // sender's store in mode on first use.
-func (b *senderStores) add(mode StatsMode, id uint32, ns int64) {
+func (b *senderStores) add(mode StatsMode, id ID, ns int64) {
 	if *b == nil {
 		*b = make(senderStores)
 	}
@@ -211,7 +211,7 @@ func (b *senderStores) add(mode StatsMode, id uint32, ns int64) {
 // samples. A sender absent from offsets has zero offset. In StatsMode_HDR the
 // shifted per-sender histograms are re-quantized onto one canonical
 // histogram, so samples is nil; otherwise hist is nil.
-func (b senderStores) corrected(mode StatsMode, offsets map[uint32]int64) (samples []int64, hist *LatencyHistogram) {
+func (b senderStores) corrected(mode StatsMode, offsets map[ID]int64) (samples []int64, hist *LatencyHistogram) {
 	ids := slices.Sorted(maps.Keys(b))
 	if mode == StatsMode_HDR {
 		agg := newHDRHistogram()

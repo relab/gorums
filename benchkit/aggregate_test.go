@@ -25,8 +25,8 @@ func TestAggregateServerResults(t *testing.T) {
 		allocsPO uint64
 		memPO    uint64
 	}
-	newReplies := func(in map[uint32]reply) map[uint32]*Result {
-		out := make(map[uint32]*Result, len(in))
+	newReplies := func(in map[ID]reply) map[ID]*Result {
+		out := make(map[ID]*Result, len(in))
 		for id, r := range in {
 			out[id] = Result_builder{
 				TotalOps:    uint64(len(r.samples)),
@@ -42,7 +42,7 @@ func TestAggregateServerResults(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		replies map[uint32]reply
+		replies map[ID]reply
 		wantErr error
 		// For non-error cases, the expected aggregate values.
 		wantTotalOps      uint64
@@ -59,7 +59,7 @@ func TestAggregateServerResults(t *testing.T) {
 		},
 		{
 			name: "SingleReplyPassesThrough",
-			replies: map[uint32]reply{
+			replies: map[ID]reply{
 				1: {tTime: 1_000_000, tput: 100, samples: []int64{10, 20, 30, 40}, allocsPO: 3, memPO: 64},
 			},
 			wantTotalOps:      4,
@@ -71,7 +71,7 @@ func TestAggregateServerResults(t *testing.T) {
 		},
 		{
 			name: "ThreeRepliesConcatenateSamples",
-			replies: map[uint32]reply{
+			replies: map[ID]reply{
 				1: {tTime: 1, tput: 10, samples: []int64{10, 12}, allocsPO: 2, memPO: 8},
 				2: {tTime: 2, tput: 20, samples: []int64{20, 22, 24}, allocsPO: 3, memPO: 16},
 				3: {tTime: 3, tput: 30, samples: []int64{30, 32, 34, 36}, allocsPO: 5, memPO: 32},
@@ -85,7 +85,7 @@ func TestAggregateServerResults(t *testing.T) {
 		},
 		{
 			name: "UnsortedIDsProduceSortedServerStats",
-			replies: map[uint32]reply{
+			replies: map[ID]reply{
 				// Insertion order does not matter; sorted ID order determines ServerStats[i].
 				7: {tTime: 1, tput: 1, samples: []int64{5, 5, 5}, allocsPO: 1, memPO: 1},
 				3: {tTime: 1, tput: 1, samples: []int64{5, 5, 5}, allocsPO: 2, memPO: 2},
@@ -156,7 +156,7 @@ func TestAggregateServerResults(t *testing.T) {
 // merges the per-server histograms (Latencies nil, Histogram set) with counts
 // summed across servers, and that TotalOps and Throughput still sum as usual.
 func TestAggregateServerResultsHistogram(t *testing.T) {
-	replies := map[uint32]*Result{
+	replies := map[ID]*Result{
 		1: Result_builder{TotalOps: 3, TotalTime: 2, Throughput: 30, Histogram: hist(1_000, 1_000, 1_000)}.Build(),
 		2: Result_builder{TotalOps: 2, TotalTime: 1, Throughput: 20, Histogram: hist(1_000, 2_000)}.Build(),
 	}
@@ -192,7 +192,7 @@ func TestAggregateServerResultsHistogram(t *testing.T) {
 // counts, counters add sum and node count and keep the larger max, and a
 // metric of one server passes through.
 func TestAggregateServerResultsMetrics(t *testing.T) {
-	replies := map[uint32]*Result{
+	replies := map[ID]*Result{
 		2: Result_builder{Metrics: []*Metric{
 			counterMetric("uploaded", "B", 70),
 			seriesMetric("deliver", MeasurementMode_SERVER_MEASURED, 3),
@@ -251,7 +251,7 @@ func TestAggregateServerResultsMetricMismatch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := AggregateServerResults(map[uint32]*Result{
+			_, err := AggregateServerResults(map[ID]*Result{
 				1: Result_builder{Metrics: []*Metric{tt.a}}.Build(),
 				2: Result_builder{Metrics: []*Metric{tt.b}}.Build(),
 			})
@@ -272,9 +272,9 @@ func TestAggregateServerResultsMetricMismatch(t *testing.T) {
 // samples concatenate, histograms sum their counts, and counters add up.
 func TestAggregateServerResultsManyMetrics(t *testing.T) {
 	const nodes = 50
-	replies := make(map[uint32]*Result, nodes)
+	replies := make(map[ID]*Result, nodes)
 	var wantSamples []int64
-	for id := range uint32(nodes) {
+	for id := range ID(nodes) {
 		v := int64(id)
 		replies[id] = Result_builder{Metrics: []*Metric{
 			seriesMetric("deliver", MeasurementMode_CLIENT_MEASURED, v, v),
@@ -325,16 +325,16 @@ func TestAddServerStatsCorrectsServerMeasured(t *testing.T) {
 	}
 	tests := []struct {
 		name        string
-		replies     map[uint32]*Result
-		offsets     map[uint32]int64
+		replies     map[ID]*Result
+		offsets     map[ID]int64
 		wantErr     string
 		wantSamples []int64
 	}{
 		// Samples merge in node order, so each node's sample shows which offset corrected it.
-		{name: "Corrected", replies: map[uint32]*Result{1: deliver(10 * ms), 2: deliver(20 * ms)}, offsets: map[uint32]int64{1: 4 * ms, 2: 3 * ms}, wantSamples: []int64{6 * ms, 17 * ms}},
-		{name: "MissingOffset", replies: map[uint32]*Result{1: deliver(10 * ms), 2: deliver(20 * ms)}, offsets: map[uint32]int64{1: 4 * ms}, wantErr: "node 2"},
-		{name: "NoOffsets", replies: map[uint32]*Result{1: deliver(10 * ms), 2: deliver(20 * ms)}, wantErr: `"deliver"`},
-		{name: "NoOffsetsCounter", replies: map[uint32]*Result{1: relayed(), 2: relayed()}},
+		{name: "Corrected", replies: map[ID]*Result{1: deliver(10 * ms), 2: deliver(20 * ms)}, offsets: map[ID]int64{1: 4 * ms, 2: 3 * ms}, wantSamples: []int64{6 * ms, 17 * ms}},
+		{name: "MissingOffset", replies: map[ID]*Result{1: deliver(10 * ms), 2: deliver(20 * ms)}, offsets: map[ID]int64{1: 4 * ms}, wantErr: "node 2"},
+		{name: "NoOffsets", replies: map[ID]*Result{1: deliver(10 * ms), 2: deliver(20 * ms)}, wantErr: `"deliver"`},
+		{name: "NoOffsetsCounter", replies: map[ID]*Result{1: relayed(), 2: relayed()}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -14,11 +14,11 @@ import (
 // from a sender with ID 0 records into the flat samples instead.
 func TestServerMulticastBucketsBySender(t *testing.T) {
 	const offset = int64(time.Hour) // far above any real latency
-	offsets := map[uint32]int64{2: offset}
+	offsets := map[ID]int64{2: offset}
 
 	tests := []struct {
 		name          string
-		senderID      uint32
+		senderID      ID
 		wantCorrected int // samples that GetResultCorrected returns
 		wantFlat      int // samples that GetResult returns
 	}{

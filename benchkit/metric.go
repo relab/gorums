@@ -31,11 +31,11 @@ const seriesUnit = "ns"
 type Series struct {
 	mu       sync.Mutex
 	mode     StatsMode
-	store    SampleStore            // samples from Add; nil until the first Add
-	bySender senderStores           // samples from AddBySender
-	server   bool                   // samples come from AddBySender
-	count    uint64                 // samples since the last reset
-	ticks    []uint64               // count at each tick, exact mode only
+	store    SampleStore  // samples from Add; nil until the first Add
+	bySender senderStores // samples from AddBySender
+	server   bool         // samples come from AddBySender
+	count    uint64       // samples since the last reset
+	ticks    []uint64     // count at each tick, exact mode only
 }
 
 // Add records one duration that this node measured on its own clock. It panics
@@ -58,7 +58,7 @@ func (s *Series) Add(d time.Duration) {
 // each sender's clock offset to its samples, and [Result.CorrectLatencies] corrects
 // the samples of a server's reply, as for the primary series. It panics when
 // the series holds samples from [Series.Add] since the last reset.
-func (s *Series) AddBySender(id uint32, d time.Duration) {
+func (s *Series) AddBySender(id ID, d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.server && s.count > 0 {
@@ -103,14 +103,14 @@ func (s *Series) metric(name string) *Metric {
 // each sender's clock offset (sender clock minus this node's clock, in
 // nanoseconds) added to the samples of a server-measured series, as
 // [Stats.GetResultCorrected] does for the primary series.
-func (s *Series) correctedMetric(name string, offsets map[uint32]int64) *Metric {
+func (s *Series) correctedMetric(name string, offsets map[ID]int64) *Metric {
 	return s.snapshot(name, offsets, true)
 }
 
 // snapshot returns the series as a Metric with the given name, or nil when it
 // holds no samples. When correct is true, it adds each sender's offset to the
 // samples of a server-measured series.
-func (s *Series) snapshot(name string, offsets map[uint32]int64, correct bool) *Metric {
+func (s *Series) snapshot(name string, offsets map[ID]int64, correct bool) *Metric {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.count == 0 {
@@ -319,7 +319,7 @@ func (s *Stats) resetMetrics(mode StatsMode) {
 
 // correctedMetrics returns the metrics like [Stats.metrics], with the
 // server-measured series corrected by offsets. The caller must hold s.mut.
-func (s *Stats) correctedMetrics(offsets map[uint32]int64) []*Metric {
+func (s *Stats) correctedMetrics(offsets map[ID]int64) []*Metric {
 	return s.collectMetrics(func(name string, ser *Series) *Metric { return ser.correctedMetric(name, offsets) })
 }
 

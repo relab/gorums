@@ -55,10 +55,10 @@ func (m latencyMoments) event(offset int64) *Event {
 
 // senderMoments holds the latency moments of each sender in one bucket,
 // keyed by node ID.
-type senderMoments map[uint32]latencyMoments
+type senderMoments map[ID]latencyMoments
 
 // add records ns for sender.
-func (m senderMoments) add(sender uint32, ns int64) {
+func (m senderMoments) add(sender ID, ns int64) {
 	moments := m[sender]
 	moments.add(ns)
 	m[sender] = moments
@@ -67,7 +67,7 @@ func (m senderMoments) add(sender uint32, ns int64) {
 // merged returns the moments of every sender merged in node-ID order, each
 // sender's mean shifted by its clock offset. A sender absent from offsets has
 // zero offset.
-func (m senderMoments) merged(offsets map[uint32]int64) latencyMoments {
+func (m senderMoments) merged(offsets map[ID]int64) latencyMoments {
 	var merged latencyMoments
 	for _, id := range slices.Sorted(maps.Keys(m)) {
 		moments := m[id]
@@ -88,7 +88,7 @@ type latencySeries struct {
 	buckets  map[int64]senderMoments
 }
 
-func (s *latencySeries) add(now time.Time, sender uint32, ns int64) {
+func (s *latencySeries) add(now time.Time, sender ID, ns int64) {
 	if s == nil {
 		return
 	}
@@ -105,7 +105,7 @@ func (s *latencySeries) add(now time.Time, sender uint32, ns int64) {
 	bucket.add(sender, ns)
 }
 
-func (s *latencySeries) corrected(offsets map[uint32]int64) []*Event {
+func (s *latencySeries) corrected(offsets map[ID]int64) []*Event {
 	if s == nil {
 		return nil
 	}

@@ -66,7 +66,7 @@ func ListenPeer(self string, remotes []string, opts Options, dialOpts ...gorums.
 	}
 	srv := gorums.NewServer(append([]gorums.ServerOption{
 		gorums.WithAddr(net.JoinHostPort("", port)),
-		gorums.WithPeers(uint32(idx+1), gorums.NodeList(sorted), dialOpts...),
+		gorums.WithPeers(ID(idx+1), gorums.NodeList(sorted), dialOpts...),
 	}, serverOpts...)...)
 	return newPeer(srv, ctrl), nil
 }

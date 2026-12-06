@@ -90,10 +90,10 @@ type Stats struct {
 	startMs   runtime.MemStats
 	endMs     runtime.MemStats
 
-	mode     StatsMode              // backing store mode for the aggregate and per-sender stores
-	store    SampleStore            // aggregate store; nil → lazily initialized as StatsMode_EXACT
-	bySender senderStores           // per-sender one-way latency stores
-	series   *latencySeries         // optional per-sender receive-time intervals
+	mode     StatsMode      // backing store mode for the aggregate and per-sender stores
+	store    SampleStore    // aggregate store; nil → lazily initialized as StatsMode_EXACT
+	bySender senderStores   // per-sender one-way latency stores
+	series   *latencySeries // optional per-sender receive-time intervals
 
 	// Named metrics, keyed by name; a name is in at most one map.
 	namedSeries map[string]*Series
@@ -207,7 +207,7 @@ func (s *Stats) TickInterval() (mean, stddev float64, count, opDelta uint64) {
 // (see [Stats.GetResultCorrected]). It also updates the per-interval Welford
 // accumulator. [Measurement.TrackLatency] enables per-sender receive-time
 // buckets whose moments can be corrected after the run.
-func (s *Stats) AddLatencyBySender(id uint32, l time.Duration) {
+func (s *Stats) AddLatencyBySender(id ID, l time.Duration) {
 	ns := l.Nanoseconds()
 	now := time.Now()
 	s.mut.Lock()
@@ -248,7 +248,7 @@ func (s *Stats) GetResult() *Result {
 // carries corrected receive-time latency intervals, in bucket order. Metrics
 // holds the named metrics as in [Stats.GetResult], with the same per-sender
 // correction applied to each server-measured series.
-func (s *Stats) GetResultCorrected(offsets map[uint32]int64) *Result {
+func (s *Stats) GetResultCorrected(offsets map[ID]int64) *Result {
 	s.mut.Lock()
 	defer s.mut.Unlock()
 	r := s.resultFromDist(s.bySender.corrected(s.mode, offsets))

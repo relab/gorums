@@ -97,7 +97,7 @@ func TestStoreSenderStoresAdd(t *testing.T) {
 // in node-ID order and adds each sender's clock offset; a sender absent from
 // the offsets has zero offset.
 func TestStoreSenderStoresCorrected(t *testing.T) {
-	offsets := map[uint32]int64{1: 100, 3: -5}
+	offsets := map[ID]int64{1: 100, 3: -5}
 	add := func(mode StatsMode) senderStores {
 		var b senderStores
 		b.add(mode, 3, 10)

@@ -243,8 +243,8 @@ func TestRunOffsetCorrected(t *testing.T) {
 
 	// validReplies yields a single non-empty reply so AggregateServerResults
 	// succeeds on the happy path.
-	validReplies := func() map[uint32]*Result {
-		return map[uint32]*Result{1: Result_builder{TotalOps: 4, Latencies: []int64{1, 2, 3, 4}}.Build()}
+	validReplies := func() map[ID]*Result {
+		return map[ID]*Result{1: Result_builder{TotalOps: 4, Latencies: []int64{1, 2, 3, 4}}.Build()}
 	}
 
 	tests := []struct {
@@ -284,7 +284,7 @@ func TestRunOffsetCorrected(t *testing.T) {
 				}
 				return nil
 			}
-			buildReplies := func(before, after int) (map[uint32]*Result, error) {
+			buildReplies := func(before, after int) (map[ID]*Result, error) {
 				repliesCalls++
 				if tt.failReplies {
 					return nil, errReplies
@@ -870,10 +870,10 @@ func TestClientMeasuredQuiesce(t *testing.T) {
 // verify error fails the run.
 func TestClientMeasuredVerify(t *testing.T) {
 	verifyCalls := 0
-	var gotReplies map[uint32]*Result
+	var gotReplies map[ID]*Result
 	setup := setupOp(func() error { return nil })
 	run := ClientMeasured(gorumstest.UnreachableConfig(t), setup,
-		WithVerify(func(replies map[uint32]*Result) error {
+		WithVerify(func(replies map[ID]*Result) error {
 			verifyCalls++
 			gotReplies = replies
 			return nil
@@ -890,7 +890,7 @@ func TestClientMeasuredVerify(t *testing.T) {
 
 	errVerify := errors.New("ops diverged")
 	failing := ClientMeasured(gorumstest.UnreachableConfig(t), setup,
-		WithVerify(func(map[uint32]*Result) error { return errVerify }))
+		WithVerify(func(map[ID]*Result) error { return errVerify }))
 	if _, err := failing(t.Context(), Options{Workers: 1, Duration: time.Millisecond}); !errors.Is(err, errVerify) {
 		t.Errorf("run with failing verify = %v, want %v", err, errVerify)
 	}
@@ -1110,8 +1110,8 @@ func TestClientMeasuredClockSync(t *testing.T) {
 				}
 				return nil
 			})
-			var verified map[uint32]*Result
-			opts := append(slices.Clone(tt.opts), WithVerify(func(replies map[uint32]*Result) error {
+			var verified map[ID]*Result
+			opts := append(slices.Clone(tt.opts), WithVerify(func(replies map[ID]*Result) error {
 				verified = replies
 				return nil
 			}))

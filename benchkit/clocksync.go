@@ -37,11 +37,11 @@ func clockOffset(t1, serverTime, t4 int64) (offset, delay int64) {
 // (assuming a symmetric path). The offset from the round with the smallest delay
 // is kept for each peer. The returned offset of a node relative to itself
 // (loopback) is approximately zero.
-func EstimateOffsets(ctx context.Context, cfg Config) (map[uint32]int64, error) {
+func EstimateOffsets(ctx context.Context, cfg Config) (map[ID]int64, error) {
 	control := NewControlClient(cfg)
 	n := cfg.Size()
-	bestDelay := make(map[uint32]int64, n)
-	offsets := make(map[uint32]int64, n)
+	bestDelay := make(map[ID]int64, n)
+	offsets := make(map[ID]int64, n)
 	for range clockSyncRounds {
 		t1 := time.Now().UnixNano()
 		for r := range control.ClockSync(ctx, &ClockSyncRequest{}).Results() {
@@ -93,7 +93,7 @@ func (x *Result) CorrectLatencies(offset int64) {
 // server-measured latency was corrected: recording them in every run's collected
 // log lets a corrected result — including one whose smallest samples land below
 // zero from residual estimation error — be audited after the fact.
-func LogOffsets(label string, before, after map[uint32]int64) {
+func LogOffsets(label string, before, after map[ID]int64) {
 	for _, id := range slices.Sorted(maps.Keys(before)) {
 		b, a := before[id], after[id]
 		Printf("[offsets %s] peer %d: before=%v after=%v drift=%v\n",
@@ -104,8 +104,8 @@ func LogOffsets(label string, before, after map[uint32]int64) {
 // AverageOffsets returns the per-key mean of two offset maps. A key present in
 // only one map is carried through unchanged, so a transient gap in one sample
 // does not drop a peer's correction entirely.
-func AverageOffsets(a, b map[uint32]int64) map[uint32]int64 {
-	out := make(map[uint32]int64, len(a))
+func AverageOffsets(a, b map[ID]int64) map[ID]int64 {
+	out := make(map[ID]int64, len(a))
 	for id, va := range a {
 		if vb, ok := b[id]; ok {
 			out[id] = (va + vb) / 2
