@@ -42,6 +42,17 @@ func (x *Result) SetPerOpMemoryFromServerStats(sent uint64) {
 	x.SetMemPerOp(mem / sent)
 }
 
+// AddMetrics adds metrics, such as those of another [Stats], to the named
+// metrics of x. It returns an error if x has a metric of the same name.
+func (x *Result) AddMetrics(metrics []*Metric) error {
+	set := newMetricSet(x.GetMetrics())
+	if err := set.union(metrics); err != nil {
+		return err
+	}
+	x.SetMetrics(set.sorted())
+	return nil
+}
+
 // Row returns the result's display cells in column order: Name, Throughput,
 // Latency, Std.dev, p50, p95, p99, B/op, allocs/op. [PrintResults]
 // consumes these cells directly, rather than parsing Format's joined string,

@@ -76,6 +76,10 @@ type Options struct {
 	// Zero keeps the Gorums default for that queue.
 	SendQueue uint
 	RecvQueue uint
+	// RequestTiming makes a peer of a distributed run record the server-side
+	// receive-queue and handler time of each workload request as named
+	// series; see [Control.TimingInterceptor]. [ListenPeer] reads it.
+	RequestTiming bool
 }
 
 // rampEnabled reports whether rate ramping is active: both ramp options

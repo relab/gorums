@@ -39,6 +39,7 @@ type StandardFlags struct {
 	MemProfile     string         // -memprofile: heap profile output path; empty = disabled
 	Trace          string         // -trace: execution trace output path; empty = disabled
 	FaultKillAfter time.Duration  // -fault-kill-after: exit cleanly after this duration; 0 = disabled
+	RequestTiming  bool           // -request-timing: record server request timing series (distributed mode)
 	CallTimeout    time.Duration  // -call-timeout: per-call deadline for quorum-call workloads; 0 = disabled
 }
 
@@ -72,6 +73,7 @@ func RegisterFlags(fs *flag.FlagSet) *StandardFlags {
 	fs.StringVar(&f.Trace, "trace", "", "A `file` to write trace to.")
 	fs.DurationVar(&f.FaultKillAfter, "fault-kill-after", 0, "Fault injection: exit cleanly after this duration; 0 = disabled (see ArmFaultInjection).")
 	fs.DurationVar(&f.CallTimeout, "call-timeout", 0, "Per-call deadline for quorum-call workloads; a call stalled behind an unresponsive peer fails with DeadlineExceeded instead of hanging until run end. 0 = disabled.")
+	fs.BoolVar(&f.RequestTiming, "request-timing", false, "Record the server-side receive-queue and handler time of each request as the series server_recv_queue and server_work; distributed mode only.")
 	fs.Func("stats-mode", "Aggregate latency backing store: `exact` (default) or hdr.", func(v string) error {
 		switch v {
 		case "exact":
@@ -91,15 +93,16 @@ func RegisterFlags(fs *flag.FlagSet) *StandardFlags {
 // to set from the run topology.
 func (f *StandardFlags) Options() Options {
 	return Options{
-		Workers:     f.Workers,
-		Payload:     f.Payload,
-		Rate:        f.Rate,
-		Duration:    f.Duration,
-		StatsMode:   f.StatsMode,
-		Interval:    f.Interval,
-		RateStep:    f.RateStep,
-		RateStepMax: f.RateStepMax,
-		StreamMode:  f.StreamMode,
-		CallTimeout: f.CallTimeout,
+		Workers:       f.Workers,
+		Payload:       f.Payload,
+		Rate:          f.Rate,
+		Duration:      f.Duration,
+		StatsMode:     f.StatsMode,
+		Interval:      f.Interval,
+		RateStep:      f.RateStep,
+		RateStepMax:   f.RateStepMax,
+		StreamMode:    f.StreamMode,
+		CallTimeout:   f.CallTimeout,
+		RequestTiming: f.RequestTiming,
 	}
 }

@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/relab/gorums"
 	"golang.org/x/exp/collection/set"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -40,6 +42,21 @@ func NewControl() *Control {
 // workload handlers record server-measured latencies here so the Stop reply and
 // the handlers observe the same samples.
 func (c *Control) Stats() *Stats { return c.stats }
+
+// TimingInterceptor records the receive-queue and handler time of each
+// workload request as the series server_recv_queue and server_work. It
+// ignores the calls of the control plane itself. Pass it to
+// [gorums.WithServerInterceptors].
+func (c *Control) TimingInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+	if strings.HasPrefix(in.GetMethod(), "benchkit.Control.") {
+		return next(ctx, in, send)
+	}
+	start := time.Now()
+	err := next(ctx, in, send)
+	c.stats.Series("server_recv_queue").Add(start.Sub(ctx.ReceivedAt()))
+	c.stats.Series("server_work").Add(time.Since(start))
+	return err
+}
 
 // barrierState holds the Barrier calls of one barrier on a server.
 type barrierState struct {
