@@ -142,8 +142,8 @@ func TestConvertBinaryFileMetrics(t *testing.T) {
 	if got := metrics[0].GetDistribution().GetSamples(); len(got) != 2 || got[1] != 2000 {
 		t.Errorf("deliver samples = %v, want [1000 2000]", got)
 	}
-	if got := metrics[0].GetMeasurementMode(); got != benchkit.MeasurementMode_SERVER_MEASURED {
-		t.Errorf("deliver measurement mode = %v, want SERVER_MEASURED", got)
+	if !metrics[0].IsServerMeasured() {
+		t.Errorf("deliver measurement mode = %v, want SERVER_MEASURED", metrics[0].GetMeasurementMode())
 	}
 	if c := metrics[1].GetCounter(); c.GetSum() != 70 || c.GetMax() != 70 || c.GetNodes() != 1 || metrics[1].GetUnit() != "B" {
 		t.Errorf("uploaded = %v, want sum and max 70 in \"B\" on 1 node", metrics[1])

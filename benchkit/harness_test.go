@@ -170,8 +170,8 @@ func TestMeasureLatencyNamedSeries(t *testing.T) {
 	if got, want := len(metric.GetDistribution().GetSamples()), int(recorded.Load()); got != want || got == 0 {
 		t.Errorf("admit_first samples = %d, want %d > 0", got, want)
 	}
-	if got := metric.GetMeasurementMode(); got != MeasurementMode_CLIENT_MEASURED {
-		t.Errorf("admit_first mode = %v, want %v", got, MeasurementMode_CLIENT_MEASURED)
+	if !metric.IsClientMeasured() {
+		t.Errorf("admit_first mode = %v, want CLIENT_MEASURED", metric.GetMeasurementMode())
 	}
 }
 
@@ -1127,8 +1127,8 @@ func TestClientMeasuredClockSync(t *testing.T) {
 			if err != nil {
 				t.Fatalf("run: %v", err)
 			}
-			if got := result.GetConfig().GetMeasurementMode(); got != MeasurementMode_CLIENT_MEASURED {
-				t.Errorf("measurement mode = %v, want CLIENT_MEASURED", got)
+			if !result.GetConfig().IsClientMeasured() {
+				t.Errorf("measurement mode = %v, want CLIENT_MEASURED", result.GetConfig().GetMeasurementMode())
 			}
 			m := metricByName(result, "deliver")
 			if !tt.wantDeliver {
@@ -1137,7 +1137,7 @@ func TestClientMeasuredClockSync(t *testing.T) {
 				}
 				return
 			}
-			if m.GetMeasurementMode() != MeasurementMode_SERVER_MEASURED {
+			if !m.IsServerMeasured() {
 				t.Errorf("deliver mode = %v, want SERVER_MEASURED", m.GetMeasurementMode())
 			}
 			samples := m.GetDistribution().GetSamples()

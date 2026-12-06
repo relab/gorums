@@ -1123,8 +1123,8 @@ func TestPeerRunLocalNamedMetrics(t *testing.T) {
 		t.Fatal("node 1: Server recorded no operations")
 	}
 	deliver := metricByName(server, "deliver")
-	if got := deliver.GetMeasurementMode(); got != MeasurementMode_SERVER_MEASURED {
-		t.Errorf("deliver measurement mode = %v, want SERVER_MEASURED", got)
+	if !deliver.IsServerMeasured() {
+		t.Errorf("deliver measurement mode = %v, want SERVER_MEASURED", deliver.GetMeasurementMode())
 	}
 	if got := uint64(len(deliver.GetDistribution().GetSamples())); got != ops {
 		t.Errorf("deliver samples = %d, want %d, one per received request", got, ops)

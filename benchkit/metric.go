@@ -328,7 +328,7 @@ func (s *Stats) correctedMetrics(offsets map[ID]int64) []*Metric {
 func correctMetrics(metrics []*Metric, offset int64) {
 	for _, m := range metrics {
 		d := m.GetDistribution()
-		if d == nil || m.GetMeasurementMode() != MeasurementMode_SERVER_MEASURED {
+		if d == nil || !m.IsServerMeasured() {
 			continue
 		}
 		samples := d.GetSamples()
@@ -354,7 +354,7 @@ func metricDescription(series, hdr bool, mode MeasurementMode, unit string) stri
 	if series {
 		kind = "series"
 	}
-	if mode == MeasurementMode_SERVER_MEASURED {
+	if mode.IsServerMeasured() {
 		kind = "server-measured " + kind
 	}
 	desc := fmt.Sprintf("%s in %q", kind, unit)
@@ -486,7 +486,7 @@ func newMetricSet(metrics []*Metric) metricSet {
 // metrics, whose lifecycle has no clock offsets to correct the series.
 func serverMeasuredMetric(metrics []*Metric, where string) error {
 	for _, m := range metrics {
-		if m.GetDistribution() != nil && m.GetMeasurementMode() == MeasurementMode_SERVER_MEASURED {
+		if m.GetDistribution() != nil && m.IsServerMeasured() {
 			return fmt.Errorf("metric %q is a server-measured series in %s, which has no clock offsets to correct it", m.GetName(), where)
 		}
 	}

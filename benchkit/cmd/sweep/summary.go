@@ -96,7 +96,7 @@ func mergeResults(res *benchkit.Report, byBench map[string]*benchSummary, trim t
 	results := res.GetResults()
 	hasClient := false
 	for _, r := range results {
-		if r.GetConfig().GetMeasurementMode() == benchkit.MeasurementMode_CLIENT_MEASURED {
+		if r.GetConfig().IsClientMeasured() {
 			hasClient = true
 			break
 		}
@@ -112,7 +112,7 @@ func mergeResults(res *benchkit.Report, byBench map[string]*benchSummary, trim t
 			byBench[name] = s
 		}
 		node := benchkit.Summarize(r, trim)
-		clientMeasured := r.GetConfig().GetMeasurementMode() == benchkit.MeasurementMode_CLIENT_MEASURED
+		clientMeasured := r.GetConfig().IsClientMeasured()
 		if !hasClient || clientMeasured {
 			s.throughput += node.Throughput
 		}

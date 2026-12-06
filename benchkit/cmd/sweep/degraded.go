@@ -129,10 +129,10 @@ func collectNodeMeasurements(outdir, base string, nodes []nodeAssignment, trim t
 			if entry.measurement.p50US == 0 {
 				entry.measurement.p50US = medianUS(summary.Dist())
 			}
-			switch r.GetConfig().GetMeasurementMode() {
-			case benchkit.MeasurementMode_SERVER_MEASURED:
+			switch {
+			case r.GetConfig().IsServerMeasured():
 				entry.server = true
-			case benchkit.MeasurementMode_CLIENT_MEASURED:
+			case r.GetConfig().IsClientMeasured():
 				entry.client = true
 			}
 		}

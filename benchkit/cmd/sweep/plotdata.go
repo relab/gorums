@@ -657,13 +657,13 @@ func aggregatePlotRun(base string, m runManifest, bench string, entries []plotNo
 	// client-measured ones).
 	hasClient := false
 	for _, entry := range entries {
-		if entry.measurementMode == benchkit.MeasurementMode_CLIENT_MEASURED {
+		if entry.measurementMode.IsClientMeasured() {
 			hasClient = true
 			break
 		}
 	}
 	for _, entry := range entries {
-		clientMeasured := entry.measurementMode == benchkit.MeasurementMode_CLIENT_MEASURED
+		clientMeasured := entry.measurementMode.IsClientMeasured()
 		if !hasClient || clientMeasured {
 			row.throughput += entry.throughput
 		}

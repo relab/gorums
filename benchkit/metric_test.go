@@ -33,8 +33,8 @@ func TestMetricSeriesExact(t *testing.T) {
 	if got, want := m.GetUnit(), "ns"; got != want {
 		t.Errorf("unit = %q, want %q", got, want)
 	}
-	if got := m.GetMeasurementMode(); got != MeasurementMode_CLIENT_MEASURED {
-		t.Errorf("measurement mode = %v, want CLIENT_MEASURED", got)
+	if !m.IsClientMeasured() {
+		t.Errorf("measurement mode = %v, want CLIENT_MEASURED", m.GetMeasurementMode())
 	}
 	if got, want := m.GetDistribution().GetSamples(), []int64{3000, 1000}; !slices.Equal(got, want) {
 		t.Errorf("samples = %v, want %v", got, want)
@@ -96,8 +96,8 @@ func TestMetricSeriesBySender(t *testing.T) {
 		deliver.AddBySender(1, 20)
 
 		m := metricByName(s.GetResult(), "deliver")
-		if got := m.GetMeasurementMode(); got != MeasurementMode_SERVER_MEASURED {
-			t.Errorf("measurement mode = %v, want SERVER_MEASURED", got)
+		if !m.IsServerMeasured() {
+			t.Errorf("measurement mode = %v, want SERVER_MEASURED", m.GetMeasurementMode())
 		}
 		if got, want := m.GetDistribution().GetSamples(), []int64{10, 20, 50}; !slices.Equal(got, want) {
 			t.Errorf("samples = %v, want %v", got, want)

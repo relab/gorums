@@ -353,7 +353,7 @@ func TestAddServerStatsCorrectsServerMeasured(t *testing.T) {
 				return
 			}
 			m := metricByName(result, "deliver")
-			if m.GetMeasurementMode() != MeasurementMode_SERVER_MEASURED {
+			if !m.IsServerMeasured() {
 				t.Errorf("deliver mode = %v, want SERVER_MEASURED", m.GetMeasurementMode())
 			}
 			if got := m.GetDistribution().GetSamples(); !slices.Equal(got, tt.wantSamples) {

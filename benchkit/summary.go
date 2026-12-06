@@ -150,7 +150,7 @@ func (m SummaryMetric) description() string {
 func Summarize(r *Result, trim time.Duration) Summary {
 	cfg := r.GetConfig()
 	exact := cfg.GetStatsMode() == StatsMode_EXACT
-	clientMeasured := cfg.GetMeasurementMode() == MeasurementMode_CLIENT_MEASURED
+	clientMeasured := cfg.IsClientMeasured()
 	latencies := r.GetLatencies()
 	events := r.GetEvents()
 	if len(events) == 0 {
@@ -230,7 +230,7 @@ func (x *Metric) summary(cutTicks int) SummaryMetric {
 	}
 	samples := d.GetSamples()
 	ticks := d.GetTickCounts()
-	if x.GetMeasurementMode() == MeasurementMode_CLIENT_MEASURED && cutTicks > 0 && cutTicks <= len(ticks) {
+	if x.IsClientMeasured() && cutTicks > 0 && cutTicks <= len(ticks) {
 		// Compare in uint64, as for the primary cut.
 		if cut := ticks[cutTicks-1]; cut <= uint64(len(samples)) {
 			samples = samples[cut:]
