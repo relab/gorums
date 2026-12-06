@@ -196,3 +196,20 @@ func TestResultPercentilesMalformedHistogram(t *testing.T) {
 		t.Errorf("Percentiles(malformed histogram) = %v, want %v", got, want)
 	}
 }
+
+// TestResultAddMetrics verifies that added metrics join the metrics of a
+// result, and that a repeated name is an error.
+func TestResultAddMetrics(t *testing.T) {
+	s := NewStats(StatsMode_EXACT)
+	s.Series("work").Add(7)
+	r := new(Result)
+	if err := r.AddMetrics(s.GetResult().GetMetrics()); err != nil {
+		t.Fatal(err)
+	}
+	if got := metricByName(r, "work").GetDistribution().GetSamples(); !slices.Equal(got, []int64{7}) {
+		t.Errorf("work samples = %v, want [7]", got)
+	}
+	if err := r.AddMetrics(s.GetResult().GetMetrics()); err == nil {
+		t.Error("AddMetrics of a repeated name = nil error")
+	}
+}

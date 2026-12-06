@@ -55,6 +55,10 @@ func parseFlags() *flags {
 		os.Exit(2)
 	}
 	f.StreamMode = mode
+	if f.RequestTiming && f.Self == "" {
+		fmt.Fprintln(os.Stderr, "-request-timing requires distributed mode (-self)")
+		os.Exit(2)
+	}
 	if err := f.checkQueueSizes(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)

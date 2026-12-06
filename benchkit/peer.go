@@ -29,7 +29,11 @@ type Peer struct {
 // NewPeer returns a Peer for srv, which must have peers ([gorums.WithPeers])
 // and must not serve yet. NewPeer registers a new [Control] on srv.
 func NewPeer(srv *gorums.Server) *Peer {
-	ctrl := NewControl()
+	return newPeer(srv, NewControl())
+}
+
+// newPeer returns a Peer for srv with ctrl registered on it.
+func newPeer(srv *gorums.Server, ctrl *Control) *Peer {
 	RegisterControlServer(srv, ctrl)
 	return &Peer{srv: srv, ctrl: ctrl}
 }
@@ -55,11 +59,16 @@ func ListenPeer(self string, remotes []string, opts Options, dialOpts ...gorums.
 	if err != nil {
 		return nil, fmt.Errorf("invalid self address %q: %w", self, err)
 	}
+	ctrl := NewControl()
+	serverOpts := opts.ServerOptions()
+	if opts.RequestTiming {
+		serverOpts = append(serverOpts, gorums.WithServerInterceptors(ctrl.TimingInterceptor))
+	}
 	srv := gorums.NewServer(append([]gorums.ServerOption{
 		gorums.WithAddr(net.JoinHostPort("", port)),
 		gorums.WithPeers(uint32(idx+1), gorums.NodeList(sorted), dialOpts...),
-	}, opts.ServerOptions()...)...)
-	return NewPeer(srv), nil
+	}, serverOpts...)...)
+	return newPeer(srv, ctrl), nil
 }
 
 // Server returns the gorums server of p.

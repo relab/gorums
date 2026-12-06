@@ -9,6 +9,10 @@ import (
 
 	"github.com/relab/gorums"
 	"github.com/relab/gorums/gorumstest"
+	"github.com/relab/gorums/internal/testutils/mock"
+	"github.com/relab/gorums/internal/testutils/mockcall"
+	"google.golang.org/protobuf/proto"
+	pb "google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 // TestControlStartHonorsStatsMode verifies that the Start RPC builds the server's
@@ -168,5 +172,56 @@ func TestControlJoinCopiesFirstRequest(t *testing.T) {
 	second := BarrierRequest_builder{Barrier: 0, Round: 1, Rounds: 2, Schedule: []string{"A"}}.Build()
 	if _, _, err := ctrl.join(second, 2, 2); err != nil {
 		t.Errorf("join second call after the first request changed: %v", err)
+	}
+}
+
+// TestControlTimingInterceptor verifies that the interceptor records the
+// receive-queue and handler time of workload requests, and ignores a call of
+// the control plane. The handler sleeps, so the request that waits behind the
+// other has a receive-queue time of about one sleep.
+func TestControlTimingInterceptor(t *testing.T) {
+	const sleep = 30 * time.Millisecond
+	ctrl := NewControl()
+	ctrl.Reset(StatsMode_EXACT)
+	node := gorumstest.Node(t, func(int) gorumstest.ServerIface {
+		srv := gorums.NewServer(gorums.WithServerInterceptors(ctrl.TimingInterceptor))
+		RegisterControlServer(srv, ctrl)
+		srv.RegisterHandler(mock.TestMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
+			time.Sleep(sleep)
+			send(gorums.AsProto[*pb.StringValue](in))
+			return nil
+		})
+		return srv
+	})
+	ctx := gorumstest.Context(t, 5*time.Second)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() { mockcall.RemoteCall(ctx, node, "x") })
+	}
+	wg.Wait()
+	if _, err := NewControlClient(gorums.Config{node}).ClockSync(ctx, &ClockSyncRequest{}).All(); err != nil {
+		t.Fatal(err)
+	}
+	r := ctrl.Stats().GetResult()
+	samples := func(name string) []int64 {
+		m := metricByName(r, name)
+		if m == nil {
+			t.Fatalf("no metric %q", name)
+		}
+		got := slices.Clone(m.GetDistribution().GetSamples())
+		slices.Sort(got)
+		if len(got) != 2 {
+			t.Fatalf("%s has %d samples, want 2", name, len(got))
+		}
+		return got
+	}
+	for _, w := range samples("server_work") {
+		if w < sleep.Nanoseconds() {
+			t.Errorf("server_work = %v, want at least %v", time.Duration(w), sleep)
+		}
+	}
+	recv := samples("server_recv_queue")
+	if recv[0] >= sleep.Nanoseconds()/2 || recv[1] < sleep.Nanoseconds()*2/3 {
+		t.Errorf("server_recv_queue = %v, want one short wait and one of about %v", recv, sleep)
 	}
 }
