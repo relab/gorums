@@ -1,6 +1,8 @@
 package benchmark
 
 import (
+	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -163,5 +165,27 @@ func TestSetupTargetCoordinatorNumNodes(t *testing.T) {
 				t.Errorf("config size = %d, want %d", got, tt.wantNodes)
 			}
 		})
+	}
+}
+
+// TestTargetWorkloadRequestTiming verifies that a result of a symmetric
+// benchmark under [benchkit.Peer.Run] holds each request timing series once.
+func TestTargetWorkloadRequestTiming(t *testing.T) {
+	const n = 3
+	opts := benchkit.Options{Workers: 1, Duration: 50 * time.Millisecond, QuorumSize: 2, NumNodes: n, Remote: true, RequestTiming: true}
+	results, err := benchkit.RunLocal(gorumstest.Context(t, 30*time.Second), n, regexp.MustCompile("^SymmetricQuorumCall$"), Workload(), opts,
+		gorums.WithLocalOptions(gorumstest.InsecureDialOptions(t)))
+	if err != nil {
+		t.Fatalf("RunLocal: %v", err)
+	}
+	for id, rs := range results {
+		var names []string
+		for _, m := range rs[0].GetMetrics() {
+			names = append(names, m.GetName())
+		}
+		want := []string{"server_recv_queue_quorumcall", "server_work_quorumcall"}
+		if !slices.Equal(names, want) {
+			t.Errorf("node %d: metrics = %v, want %v", id+1, names, want)
+		}
 	}
 }

@@ -162,25 +162,7 @@ func runSymmetricQuorumCall(ctx context.Context, peers peerConfig, opts benchkit
 			return call(callCtx)
 		}
 	}
-	if !opts.RequestTiming {
-		return benchkit.MeasureLatency(ctx, opts, configs, setup)
-	}
-	// The peers' series cover the whole call, including its warm-up.
-	for _, p := range peers {
-		p.Control().Reset(opts.StatsMode)
-	}
-	r, err := benchkit.MeasureLatency(ctx, opts, configs, setup)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range peers {
-		p.Control().Stats().End()
-		metrics := p.Control().Stats().GetResult().GetMetrics()
-		if err := r.AddMetrics(metrics); err != nil {
-			return nil, err
-		}
-	}
-	return r, nil
+	return benchkit.MeasureLatency(ctx, opts, configs, setup)
 }
 
 // runSymmetricMulticast benchmarks multicast throughput and server-side

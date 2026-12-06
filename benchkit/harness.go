@@ -76,9 +76,8 @@ type Options struct {
 	// Zero keeps the Gorums default for that queue.
 	SendQueue uint
 	RecvQueue uint
-	// RequestTiming makes a peer of a distributed run record the server-side
-	// receive-queue and handler time of each workload method as named
-	// series; see [Control.TimingInterceptor]. [ListenPeer] reads it.
+	// RequestTiming installs [Control.TimingInterceptor] on the peers of
+	// [ListenPeer] and [RunLocal].
 	RequestTiming bool
 }
 
