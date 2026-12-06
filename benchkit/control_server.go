@@ -61,6 +61,12 @@ func (c *Control) TimingInterceptor(ctx gorums.ServerContext, in *gorums.Message
 	return err
 }
 
+// Names of the timing series, before the method name.
+const (
+	recvQueuePrefix = "server_recv_queue_"
+	workPrefix      = "server_work_"
+)
+
 // timingSeries holds the series of one method for [Control.TimingInterceptor].
 type timingSeries struct {
 	recvQueue, work *Series
@@ -72,12 +78,20 @@ func (c *Control) timingSeries(method string) *timingSeries {
 	if !ok {
 		name := strings.ToLower(method[strings.LastIndexByte(method, '.')+1:])
 		v, _ = c.timing.LoadOrStore(method, &timingSeries{
-			recvQueue: c.stats.Series("server_recv_queue_" + name),
-			work:      c.stats.Series("server_work_" + name),
+			recvQueue: c.stats.Series(recvQueuePrefix + name),
+			work:      c.stats.Series(workPrefix + name),
 		})
 	}
 	ts, _ := v.(*timingSeries)
 	return ts
+}
+
+// cutTiming returns the series of [Control.TimingInterceptor] since the last
+// cut and clears them.
+func (c *Control) cutTiming() []*Metric {
+	return c.stats.cutSeries(func(name string) bool {
+		return strings.HasPrefix(name, recvQueuePrefix) || strings.HasPrefix(name, workPrefix)
+	})
 }
 
 // barrierState holds the Barrier calls of one barrier on a server.

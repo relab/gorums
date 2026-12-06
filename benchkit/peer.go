@@ -258,6 +258,9 @@ func (w Workload) barrierRequest(selected []Bench) (*BarrierRequest, error) {
 // the bound of [BenchContext]. So a peer that only serves in a benchmark waits
 // for the peers that measure.
 //
+// With opts.RequestTiming, each result holds the request timing series that
+// the peer recorded between the barriers around its benchmark.
+//
 // The first barrier returns an error on every peer when the peers disagree on
 // the names of the selected benchmarks, on their order, or on Rounds. A
 // barrier before a benchmark also returns an error when a peer is late or has
@@ -281,8 +284,28 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", p, err)
 	}
-	if w.Quiesced != nil {
-		p.ctrl.quiesced = func(next string) { w.Quiesced(p, next) }
+	// timing[i] holds the series cut at barrier i, so timing[i+1] belongs to
+	// selected[i].
+	var (
+		timingMu sync.Mutex
+		timing   [][]*Metric
+	)
+	if opts.RequestTiming {
+		// A series registered during the run takes the mode of the Stats.
+		p.ctrl.stats.Reset(opts.StatsMode)
+	}
+	if w.Quiesced != nil || opts.RequestTiming {
+		p.ctrl.quiesced = func(next string) {
+			if opts.RequestTiming {
+				cut := p.ctrl.cutTiming()
+				timingMu.Lock()
+				timing = append(timing, cut)
+				timingMu.Unlock()
+			}
+			if w.Quiesced != nil {
+				w.Quiesced(p, next)
+			}
+		}
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- p.srv.ListenAndServe() }()
@@ -299,8 +322,8 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 		}
 	}
 
-	var results []*Result
-	var benchEnd time.Time // the latest end of the benchmark before the next barrier
+	results := make([]*Result, 0, len(selected)) // results[i] belongs to selected[i]
+	var benchEnd time.Time                       // the latest end of the benchmark before the next barrier
 	for i, b := range selected {
 		req.SetBarrier(uint32(i))
 		if err := p.runBarrier(ctx, req, benchEnd); err != nil {
@@ -313,13 +336,25 @@ func (p *Peer) Run(ctx context.Context, sel *regexp.Regexp, w Workload, opts Opt
 		}
 		results = append(results, result...)
 	}
-	slices.SortStableFunc(results, func(a, b *Result) int {
-		return strings.Compare(a.GetConfig().GetName(), b.GetConfig().GetName())
-	})
 	req.SetBarrier(uint32(len(selected)))
 	if err := p.runBarrier(ctx, req, benchEnd); err != nil {
 		return nil, err
 	}
+
+	timingMu.Lock()
+	cuts := timing
+	timingMu.Unlock()
+	for i, r := range results {
+		if i+1 >= len(cuts) {
+			break
+		}
+		if err := r.AddMetrics(cuts[i+1]); err != nil {
+			return nil, fmt.Errorf("%s: %s: %w", p, r.GetConfig().GetName(), err)
+		}
+	}
+	slices.SortStableFunc(results, func(a, b *Result) int {
+		return strings.Compare(a.GetConfig().GetName(), b.GetConfig().GetName())
+	})
 
 	if w.Final != nil {
 		if err := w.Final(p, results); err != nil {
@@ -364,8 +399,17 @@ func RunLocal(ctx context.Context, n int, sel *regexp.Regexp, w Workload, opts O
 	if n < 2 {
 		return nil, fmt.Errorf("RunLocal needs at least 2 peers, got %d", n)
 	}
-	servers, stop, err := gorums.NewLocalServers(n,
-		append([]gorums.LocalServerOption{gorums.WithLocalOptions(opts.ServerOptions()...)}, localOpts...)...)
+	ctrls := make([]*Control, n)
+	for i := range ctrls {
+		ctrls[i] = NewControl()
+	}
+	localServerOpts := []gorums.LocalServerOption{gorums.WithLocalOptions(opts.ServerOptions()...)}
+	if opts.RequestTiming {
+		localServerOpts = append(localServerOpts, gorums.WithLocalOptionFunc(func(id gorums.ID) gorums.ServerOption {
+			return gorums.WithServerInterceptors(ctrls[id-1].TimingInterceptor)
+		}))
+	}
+	servers, stop, err := gorums.NewLocalServers(n, append(localServerOpts, localOpts...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +421,7 @@ func RunLocal(ctx context.Context, n int, sel *regexp.Regexp, w Workload, opts O
 	errs := make([]error, n)
 	var wg sync.WaitGroup
 	for i, srv := range servers {
-		p := NewPeer(srv)
+		p := newPeer(srv, ctrls[i])
 		wg.Go(func() {
 			results[i], errs[i] = p.Run(ctx, sel, w, opts)
 			if errs[i] != nil {

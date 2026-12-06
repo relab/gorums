@@ -298,6 +298,25 @@ func (s *Stats) collectMetrics(seriesMetric func(string, *Series) *Metric) []*Me
 	return out
 }
 
+// cutSeries returns the metrics of the matching series that hold samples,
+// sorted by name, and clears the matching series.
+func (s *Stats) cutSeries(match func(name string) bool) []*Metric {
+	s.mut.Lock()
+	defer s.mut.Unlock()
+	var out []*Metric
+	for _, name := range slices.Sorted(maps.Keys(s.namedSeries)) {
+		if !match(name) {
+			continue
+		}
+		ser := s.namedSeries[name]
+		if m := ser.metric(name); m != nil {
+			out = append(out, m)
+		}
+		ser.reset(s.mode)
+	}
+	return out
+}
+
 // tickMetrics records the cumulative sample count of every series. The caller
 // must hold s.mut.
 func (s *Stats) tickMetrics() {

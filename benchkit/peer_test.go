@@ -1349,3 +1349,80 @@ func TestPeerRunLocalCancelsRunningBenchmarks(t *testing.T) {
 		t.Errorf("RunLocal error = %v, want the other peers to return %v", err, context.Canceled)
 	}
 }
+
+// TestPeerRunLocalRequestTiming verifies that each result of [Peer.Run] holds
+// the request timing series of its own benchmark, in the stats mode of the
+// run. Node 1 sends a different number of requests to node 2 in A and B, and
+// Setup lists B before A, so the run order differs from the result order.
+func TestPeerRunLocalRequestTiming(t *testing.T) {
+	const n = 3
+	sends := map[string]int{"A": 30, "B": 70}
+	for _, tt := range []struct {
+		name   string
+		mode   StatsMode
+		timing bool
+	}{
+		{"exact", StatsMode_EXACT, true},
+		{"hdr", StatsMode_HDR, true},
+		{"off", StatsMode_EXACT, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := Workload{
+				Setup: func(p *Peer) ([]Bench, error) {
+					p.Server().RegisterHandler(mock.TestMethod, func(gorums.ServerContext, *gorums.Message, func(proto.Message)) error {
+						return nil
+					})
+					bench := func(name string) Bench {
+						run := func(ctx context.Context, _ Options) (*Result, error) {
+							if p.Server().NodeID() == 1 {
+								node2 := p.Server().PeerConfig().Node(2)
+								for range sends[name] {
+									if err := mockcall.Unicast(ctx, node2, "ping").Async().Wait(); err != nil {
+										return nil, err
+									}
+								}
+							}
+							return &Result{}, nil
+						}
+						return Bench{Name: name, Run: run}
+					}
+					return []Bench{bench("B"), bench("A")}, nil
+				},
+			}
+			opts := Options{Workers: 1, Duration: 10 * time.Millisecond, StatsMode: tt.mode, RequestTiming: tt.timing}
+			results, err := RunLocal(gorumstest.Context(t, 30*time.Second), n, regexp.MustCompile(".*"), w, opts, localOpts(t, nil)...)
+			if err != nil {
+				t.Fatalf("RunLocal: %v", err)
+			}
+			for i, name := range []string{"A", "B"} {
+				for id, rs := range results {
+					r := rs[i]
+					if got := r.GetConfig().GetName(); got != name {
+						t.Fatalf("node %d: results[%d] name = %q, want %q", id+1, i, got, name)
+					}
+					m := metricByName(r, "server_work_test")
+					switch {
+					case !tt.timing:
+						if len(r.GetMetrics()) != 0 {
+							t.Errorf("node %d, %s: metrics = %v, want none", id+1, name, r.GetMetrics())
+						}
+					case id != 1:
+						if m != nil {
+							t.Errorf("node %d, %s: has server_work_test, want none", id+1, name)
+						}
+					case m == nil:
+						t.Errorf("node 2, %s: no server_work_test", name)
+					default:
+						d := m.GetDistribution()
+						if got := len(d.GetSamples()) + int(totalCount(d.GetHistogram())); got != sends[name] {
+							t.Errorf("node 2, %s: server_work_test has %d samples, want %d", name, got, sends[name])
+						}
+						if hist := d.GetHistogram() != nil; hist != (tt.mode == StatsMode_HDR) {
+							t.Errorf("node 2, %s: histogram = %t, want %t", name, hist, tt.mode == StatsMode_HDR)
+						}
+					}
+				}
+			}
+		})
+	}
+}
