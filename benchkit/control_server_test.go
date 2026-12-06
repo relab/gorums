@@ -11,6 +11,7 @@ import (
 	"github.com/relab/gorums/gorumstest"
 	"github.com/relab/gorums/internal/testutils/mock"
 	"github.com/relab/gorums/internal/testutils/mockcall"
+	"github.com/relab/gorums/runtime/gorumsimpl"
 	"google.golang.org/protobuf/proto"
 	pb "google.golang.org/protobuf/types/known/wrapperspb"
 )
@@ -175,10 +176,10 @@ func TestControlJoinCopiesFirstRequest(t *testing.T) {
 	}
 }
 
-// TestControlTimingInterceptor verifies that the interceptor records the
-// receive-queue and handler time of workload requests, and ignores a call of
-// the control plane. The handler sleeps, so the request that waits behind the
-// other has a receive-queue time of about one sleep.
+// TestControlTimingInterceptor verifies that the interceptor records a pair of
+// series for each workload method, named by the lowercase method name, and
+// skips control-plane calls. The two Test requests sleep one after the other,
+// so one of them waits about one sleep in the receive queue.
 func TestControlTimingInterceptor(t *testing.T) {
 	const sleep = 30 * time.Millisecond
 	ctrl := NewControl()
@@ -191,6 +192,10 @@ func TestControlTimingInterceptor(t *testing.T) {
 			send(gorums.AsProto[*pb.StringValue](in))
 			return nil
 		})
+		srv.RegisterHandler(mock.GetValueMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
+			send(gorums.AsProto[*pb.Int32Value](in))
+			return nil
+		})
 		return srv
 	})
 	ctx := gorumstest.Context(t, 5*time.Second)
@@ -199,29 +204,40 @@ func TestControlTimingInterceptor(t *testing.T) {
 		wg.Go(func() { mockcall.RemoteCall(ctx, node, "x") })
 	}
 	wg.Wait()
+	if _, err := gorumsimpl.RemoteCall[*pb.Int32Value, *pb.Int32Value](ctx, node, pb.Int32(1), mock.GetValueMethod); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := NewControlClient(gorums.Config{node}).ClockSync(ctx, &ClockSyncRequest{}).All(); err != nil {
 		t.Fatal(err)
 	}
 	r := ctrl.Stats().GetResult()
-	samples := func(name string) []int64 {
-		m := metricByName(r, name)
-		if m == nil {
-			t.Fatalf("no metric %q", name)
-		}
-		got := slices.Clone(m.GetDistribution().GetSamples())
+	var names []string
+	for _, m := range r.GetMetrics() {
+		names = append(names, m.GetName())
+	}
+	wantNames := []string{"server_recv_queue_getvalue", "server_recv_queue_test", "server_work_getvalue", "server_work_test"}
+	if !slices.Equal(names, wantNames) {
+		t.Fatalf("metrics = %v, want %v", names, wantNames)
+	}
+	samples := func(name string, n int) []int64 {
+		got := slices.Clone(metricByName(r, name).GetDistribution().GetSamples())
 		slices.Sort(got)
-		if len(got) != 2 {
-			t.Fatalf("%s has %d samples, want 2", name, len(got))
+		if len(got) != n {
+			t.Fatalf("%s has %d samples, want %d", name, len(got), n)
 		}
 		return got
 	}
-	for _, w := range samples("server_work") {
+	for _, w := range samples("server_work_test", 2) {
 		if w < sleep.Nanoseconds() {
-			t.Errorf("server_work = %v, want at least %v", time.Duration(w), sleep)
+			t.Errorf("server_work_test = %v, want at least %v", time.Duration(w), sleep)
 		}
 	}
-	recv := samples("server_recv_queue")
+	if w := samples("server_work_getvalue", 1)[0]; w >= sleep.Nanoseconds() {
+		t.Errorf("server_work_getvalue = %v, want less than %v", time.Duration(w), sleep)
+	}
+	samples("server_recv_queue_getvalue", 1)
+	recv := samples("server_recv_queue_test", 2)
 	if recv[0] >= sleep.Nanoseconds()/2 || recv[1] < sleep.Nanoseconds()*2/3 {
-		t.Errorf("server_recv_queue = %v, want one short wait and one of about %v", recv, sleep)
+		t.Errorf("server_recv_queue_test = %v, want one short wait and one of about %v", recv, sleep)
 	}
 }

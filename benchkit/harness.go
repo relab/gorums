@@ -77,7 +77,7 @@ type Options struct {
 	SendQueue uint
 	RecvQueue uint
 	// RequestTiming makes a peer of a distributed run record the server-side
-	// receive-queue and handler time of each workload request as named
+	// receive-queue and handler time of each workload method as named
 	// series; see [Control.TimingInterceptor]. [ListenPeer] reads it.
 	RequestTiming bool
 }

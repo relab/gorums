@@ -22,8 +22,9 @@ import (
 // record into the same Stats instance via [Control.Stats] and
 // [Control.RecordOp] so the Stop reply observes their work.
 type Control struct {
-	stats *Stats
-	ops   atomic.Uint64
+	stats  *Stats
+	ops    atomic.Uint64
+	timing sync.Map // method name → *timingSeries of TimingInterceptor
 
 	mu      sync.Mutex    // guards barrier
 	barrier *barrierState // the barrier with the highest number that a call has named
@@ -44,18 +45,39 @@ func NewControl() *Control {
 func (c *Control) Stats() *Stats { return c.stats }
 
 // TimingInterceptor records the receive-queue and handler time of each
-// workload request as the series server_recv_queue and server_work. It
-// ignores the calls of the control plane itself. Pass it to
+// workload request in the series server_recv_queue_<method> and
+// server_work_<method>, where <method> is the lowercase method name, such as
+// server_work_fragment. It skips the calls of the control plane. Pass it to
 // [gorums.WithServerInterceptors].
 func (c *Control) TimingInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
 	if strings.HasPrefix(in.GetMethod(), "benchkit.Control.") {
 		return next(ctx, in, send)
 	}
+	ts := c.timingSeries(in.GetMethod())
 	start := time.Now()
 	err := next(ctx, in, send)
-	c.stats.Series("server_recv_queue").Add(start.Sub(ctx.ReceivedAt()))
-	c.stats.Series("server_work").Add(time.Since(start))
+	ts.recvQueue.Add(start.Sub(ctx.ReceivedAt()))
+	ts.work.Add(time.Since(start))
 	return err
+}
+
+// timingSeries holds the series of one method for [Control.TimingInterceptor].
+type timingSeries struct {
+	recvQueue, work *Series
+}
+
+// timingSeries returns the series of method, registering them on first use.
+func (c *Control) timingSeries(method string) *timingSeries {
+	v, ok := c.timing.Load(method)
+	if !ok {
+		name := strings.ToLower(method[strings.LastIndexByte(method, '.')+1:])
+		v, _ = c.timing.LoadOrStore(method, &timingSeries{
+			recvQueue: c.stats.Series("server_recv_queue_" + name),
+			work:      c.stats.Series("server_work_" + name),
+		})
+	}
+	ts, _ := v.(*timingSeries)
+	return ts
 }
 
 // barrierState holds the Barrier calls of one barrier on a server.
