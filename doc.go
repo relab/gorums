@@ -26,15 +26,15 @@
 //
 // A quorum call sends its request on a terminal method, on Async, on
 // Correctable, or on a range over Results. Correctable returns
-// progressively better results. A one-way call sends its request on Send or
-// on Async.
+// progressively better results. A one-way call dispatches on Send or Async.
 //
 // A quorum call's terminal method sends the request and returns the replies.
-// A one-way call's Send method queues the request on each destination node's
-// send queue and returns the admission errors. A node with a full send queue
-// returns [ErrSendQueueFull] at once. Async sends the request and returns a
-// handle: [Responses] returns the quorum replies, and [OnewayAsync.Wait]
-// returns the admission errors and the stream-write errors.
+// For a one-way call, Send and Async dispatch the call for each destination.
+// A destination whose send queue is full rejects the call with
+// [ErrSendQueueFull]. Send reports errors up to and including queue admission.
+// Async returns an [OnewayAsync] handle. Its Wait method reports any errors
+// from queue admission or from writing queued calls to the local stream.
+// The call's context bounds the wait.
 //
 // # Service clients
 //

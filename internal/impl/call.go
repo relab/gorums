@@ -112,27 +112,26 @@ func (c *OnewayCall[Req]) Intercept(ics ...ClientInterceptor[Req, *emptypb.Empty
 	return c
 }
 
-// Send queues the request on each destination node's send queue and returns
-// any admission errors. A node that rejects the request does not affect the
-// other destinations: they may still receive the request. Success means every
-// destination node queued the request; it does not confirm transmission or
-// remote processing.
+// Send tries to dispatch the one-way call for each destination. A destination
+// whose send queue is full rejects the call with [stream.ErrSendQueueFull],
+// and Send continues with the remaining destinations. Queued calls may still
+// be waiting to be dispatched when Send returns.
 //
 // Send returns:
-//   - nil, if every destination queued the request;
+//   - nil, if every destination that was not skipped accepted the call;
 //   - the context's error, if the context had already ended; nothing is sent;
-//   - [ErrNoNode], [ErrEmptyConfig], or [ErrScatterCount], if the call cannot
-//     be sent;
-//   - for unicast, the node's error, such as [stream.ErrSendQueueFull] or
-//     [stream.ErrNodeClosed];
+//   - [ErrNoNode] for a missing unicast node, [ErrEmptyConfig] for an empty
+//     multicast configuration, or [ErrScatterCount] if the scatter request
+//     count differs from the number of nodes;
+//   - for unicast, the node's dispatch error, such as [stream.ErrNodeClosed];
 //   - for multicast, a [conn.QuorumCallError] with cause [ErrSendFailure] that
 //     holds one error per failing node.
 //
-// The context is only checked before dispatch. Accepted requests stay queued
-// when the context ends, so the caller may cancel it as soon as Send returns.
-// Later transport failures are available through [Node.LastErr].
+// Send checks the context before dispatch. Queued calls stay queued when the
+// context ends, so the caller may cancel it as soon as Send returns.
+// [Node.LastErr] reports the node's stream health.
 //
-// Send dispatches the call; calling Send or Async again panics.
+// Calling Send or [OnewayCall.Async] again on the same call panics.
 func (c *OnewayCall[Req]) Send() error {
 	if err := c.dispatch(); err != nil {
 		return err
@@ -140,25 +139,24 @@ func (c *OnewayCall[Req]) Send() error {
 	return c.result(c.ctx.admit(context.WithoutCancel(c.ctx.Context)))
 }
 
-// Async queues the request on each destination node's send queue and returns
-// a handle without waiting for the stream writes. Because it does not block,
-// one goroutine can start several one-way calls and then wait for them:
+// Async tries to dispatch the one-way call for each destination and returns
+// a handle for waiting until dispatch finishes. A destination whose send queue
+// is full rejects the call with [stream.ErrSendQueueFull], and Async continues
+// with the remaining destinations. Queued calls may still be waiting to be dispatched when Async
+// returns, so a goroutine can start several calls before waiting for them:
 //
 //	h := client.WriteMulticast(ctx, msg).Async()
 //	// ... dispatch more calls ...
 //	err := h.Wait()
 //
-// [OnewayAsync.Wait] returns the admission errors and the errors from writing
-// the queued requests to the stream, in the same form as [OnewayCall.Send].
-// The handle may be dropped without calling Wait, but the errors are then lost.
+// The handle's [OnewayAsync.Wait] method reports dispatch errors. Keep the
+// handle if the caller needs those errors.
 //
-// The context bounds the call until every stream write completes. If the call
-// cannot be sent or the context has already ended, nothing is sent and Wait
-// returns that error. A request still in the send queue when the context ends
-// is discarded.
+// The call's context bounds the wait for dispatch. When the context ends,
+// Gorums discards calls still in a send queue. Some calls may still reach
+// their handlers after cancellation.
 //
-// Async dispatches the call; calling Send or Async on the same handle after
-// dispatch panics.
+// Calling [OnewayCall.Send] or Async again on the same call panics.
 func (c *OnewayCall[Req]) Async() *OnewayAsync {
 	if err := c.dispatch(); err != nil {
 		return &OnewayAsync{collect: func() error { return err }}
@@ -259,24 +257,17 @@ type OnewayAsync struct {
 	err     error
 }
 
-// Wait blocks until each destination node has written its queued request to the
-// stream or failed, or until the call's context ends. Success does not confirm
-// remote processing.
+// Wait waits for a one-way call to finish dispatching to each destination.
+// The call's context bounds the wait. One-way calls have no application reply.
 //
-// Wait returns:
-//   - nil, if every destination wrote the request;
-//   - for unicast, the node's admission or write error;
-//   - for multicast, a [conn.QuorumCallError] with cause [ErrSendFailure] that
-//     holds one error per failing node.
+// Wait returns any dispatch errors. If the context ends during the wait, Wait
+// reports the context error for each destination whose dispatch is still
+// pending, alongside any known errors.
 //
-// If the context ends first, a unicast returns the context error, and a
-// multicast adds the context error for each node that has not yet written the
-// request.
-//
-// A stalled destination can block Wait until the context ends, so do not call
-// Wait while holding a lock that protocol progress needs. In a server handler,
-// call Async before ServerContext.Release and Wait after it, so that the
-// sends keep the request order and the next request does not wait for them.
+// A stalled destination can block Wait until the context ends. Release locks
+// needed for protocol progress before calling Wait. A server handler that
+// relays requests in FIFO order calls Async before ServerContext.Release
+// and Wait afterwards.
 //
 // Wait may be called more than once, also concurrently, and returns the same
 // result each time.

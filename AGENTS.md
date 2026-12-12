@@ -70,7 +70,10 @@ A `synctest` test that waits on fake time calls `gorumstest.SkipIntegration(t)`,
 
 ## Code Style
 
-- Match the surrounding code; preserve comments unless they are wrong.
+- Match the surrounding code.
+  Keep comments that state a contract, an invariant, or a reason the code cannot readily show.
+  Correct inaccurate comments.
+  Remove comments that only repeat the code or over-explain.
 - Use current Go and the standard library (`slices`, `maps`, `rand/v2`, iterators, generics).
 - Name by type, consistently: the same name for the same type everywhere (`nodes NodeSource`, `callCtx *CallContext[...]`).
   Reserve `opt`/`opts` for functional options.
@@ -91,8 +94,11 @@ A `synctest` test that waits on fake time calls `gorumstest.SkipIntegration(t)`,
 - Say each fact once; do not restate what another sentence already implies.
 - A doc comment on an interface method states the contract that every implementation meets.
   A doc comment on an implementation adds the specifics of that implementation.
+- Internal comments explain non-obvious invariants and design reasons.
+  Test comments explain why a case, fixture, or assertion matters.
 - Name the cause of each error beside the error, and write "error", not "failure" or "outcome".
 - Link other declarations with `[Identifier]`, `[Type.Method]`, or `[pkg.Identifier]`.
+- Write the first sentence of a doc comment without links; it is the summary that go doc and pkg.go.dev show in listings.
 - Go source never references repository Markdown paths; state the constraint inline.
 - Update `doc/` whenever public APIs or behavior change.
 - Markdown: one sentence per line.

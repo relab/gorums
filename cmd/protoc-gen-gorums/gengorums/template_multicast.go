@@ -18,25 +18,23 @@ var multicastComment = `
 {{$comments -}}
 {{else}}
 // {{$method}} returns a one-way call handle for the client's configuration.
+// The call has no application reply.
 {{- if isScatter .Method}}
-// No reply is returned. Use {{$scatterName}} to send a different message to
-// each node.
-{{- else}}
-// No reply is returned. Use gorums.MapRequest to send a different message to
-// each node.
+// Use {{$scatterName}} to send a different message to each node.
 {{- end}}
 //
-// Send queues the request for every node and returns the admission errors;
-// it does not wait for queue space or for the stream writes. Async queues the
-// request the same way and returns a handle; Wait on the handle returns the
-// admission errors and the stream-write errors.
+// To dispatch the call, use Send or Async. If a destination rejects the call,
+// Gorums continues with the remaining destinations. Send reports errors up to
+// and including queue admission. Async returns a handle whose Wait method
+// reports any errors from queue admission or from writing queued calls to the
+// local stream.
 {{end -}}
 //
 // Example:
 //
 //	err := client.{{$method}}(ctx, in).Send()
 //
-// To wait for the stream writes:
+// To wait for dispatch to finish:
 //
 //	h := client.{{$method}}(ctx, in).Async()
 //	err = h.Wait()
