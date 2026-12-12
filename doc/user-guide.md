@@ -882,7 +882,6 @@ The call completes when the level reaches `n`.
 If the responses end before that, for example because the context ends, the call completes with a `gorums.ErrIncomplete` error.
 
 `Get` does not wait: it returns the latest response, the current level, and the error.
-Before the first response, the level is `gorums.LevelNotSet`.
 `Watch(level)` returns a channel that is closed when the call reaches that level or completes, including when it completes with an error.
 If the call has already completed, `Watch` returns a closed channel.
 `Done` returns a channel that is closed when the call completes.
