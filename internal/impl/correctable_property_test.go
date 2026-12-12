@@ -43,7 +43,7 @@ func TestCorrectableProperties(t *testing.T) {
 				ch    <-chan struct{}
 			}
 			var watches []watch
-			level := LevelNotSet
+			level := 0
 			var latest *pb.Int32Value
 			complete := false
 			check := func() {

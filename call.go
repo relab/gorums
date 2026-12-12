@@ -53,10 +53,6 @@ type Responses[Resp proto.Message] = impl.Responses[Resp]
 // [Responses.Matching] returns an Agreement.
 type Agreement[Resp proto.Message] = impl.Agreement[Resp]
 
-// LevelNotSet is the zero value level used to indicate that no level
-// (and thereby no reply) has been set for a correctable quorum call.
-const LevelNotSet = impl.LevelNotSet
-
 // Correctable represents the progressive result of a correctable quorum call.
 type Correctable[Resp any] = impl.Correctable[Resp]
 

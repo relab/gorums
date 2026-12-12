@@ -7,9 +7,6 @@ import (
 	"github.com/relab/gorums/internal/conn"
 )
 
-// LevelNotSet is exported and documented as gorums.LevelNotSet.
-const LevelNotSet = -1
-
 type watcher struct {
 	level int
 	ch    chan struct{}
@@ -65,12 +62,11 @@ func (r *Responses[Resp]) Correctable(threshold int) *Correctable[Resp] {
 	r.markDispatched()
 
 	corr := &Correctable[Resp]{
-		level:  LevelNotSet,
 		donech: make(chan struct{}, 1),
 	}
 	if r.err != nil {
 		var zero Resp
-		corr.update(zero, LevelNotSet, true, r.err)
+		corr.update(zero, 0, true, r.err)
 		return corr
 	}
 

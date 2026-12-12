@@ -76,8 +76,8 @@ func TestCallEmptyConfig(t *testing.T) {
 			corr := c.Correctable(1)
 			<-corr.Done()
 			_, level, err := corr.Get()
-			if level != LevelNotSet {
-				t.Errorf("Correctable level = %d, want %d", level, LevelNotSet)
+			if level != 0 {
+				t.Errorf("Correctable level = %d, want 0", level)
 			}
 			return err
 		}},
@@ -429,8 +429,8 @@ func TestCallScatterCountMismatch(t *testing.T) {
 				corr := kind.new(ctx, c, r).Correctable(1)
 				<-corr.Done()
 				_, level, err := corr.Get()
-				if level != LevelNotSet {
-					t.Errorf("Correctable level = %d, want %d", level, LevelNotSet)
+				if level != 0 {
+					t.Errorf("Correctable level = %d, want 0", level)
 				}
 				return err
 			}},
