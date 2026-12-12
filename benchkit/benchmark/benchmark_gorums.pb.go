@@ -44,7 +44,7 @@ type BenchmarkClient interface {
 	//
 	//	err := client.Multicast(ctx, in).Send()
 	//
-	// To wait for the stream writes:
+	// To wait for dispatch to finish:
 	//
 	//	h := client.Multicast(ctx, in).Async()
 	//	err = h.Wait()

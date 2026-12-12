@@ -29,19 +29,19 @@ var _ emptypb.Empty
 // message is sent and the call fails with [gorums.ErrEmptyConfig].
 type OnewayTestClient interface {
 	// Multicast returns a one-way call handle for the client's configuration.
-	// No reply is returned. Use gorums.MapRequest to send a different message to
-	// each node.
+	// The call has no application reply.
 	//
-	// Send queues the request for every node and returns the admission errors;
-	// it does not wait for queue space or for the stream writes. Async queues the
-	// request the same way and returns a handle; Wait on the handle returns the
-	// admission errors and the stream-write errors.
+	// To dispatch the call, use Send or Async. If a destination rejects the call,
+	// Gorums continues with the remaining destinations. Send reports errors up to
+	// and including queue admission. Async returns a handle whose Wait method
+	// reports any errors from queue admission or from writing queued calls to the
+	// local stream.
 	//
 	// Example:
 	//
 	//	err := client.Multicast(ctx, in).Send()
 	//
-	// To wait for the stream writes:
+	// To wait for dispatch to finish:
 	//
 	//	h := client.Multicast(ctx, in).Async()
 	//	err = h.Wait()
@@ -63,18 +63,18 @@ type onewayTestClient struct {
 // call fails with [gorums.ErrNoNode].
 type OnewayTestNodeClient interface {
 	// Unicast returns a one-way call handle for the client's node.
-	// No reply is returned.
+	// The call has no application reply.
 	//
-	// Send queues the request and returns the admission error; it does not wait
-	// for queue space or for the stream write. Async queues the request the same
-	// way and returns a handle; Wait on the handle returns the admission error or
-	// the stream-write error.
+	// To dispatch the call, use Send or Async. Send reports errors up to and
+	// including queue admission. Async returns a handle whose Wait method reports
+	// any error from queue admission or from writing the queued call to the local
+	// stream.
 	//
 	// Example:
 	//
 	//	err := nodeClient.Unicast(ctx, in).Send()
 	//
-	// To wait for the stream write:
+	// To wait for dispatch to finish:
 	//
 	//	h := nodeClient.Unicast(ctx, in).Async()
 	//	err = h.Wait()
