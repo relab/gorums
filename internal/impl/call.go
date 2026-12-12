@@ -211,14 +211,13 @@ func (c *OnewayCall[Req]) collect(failed []NodeResponse[*stream.Message]) error 
 }
 
 // result returns the error of a one-way call whose failed responses hold one
-// error per failed node. Unicast returns its single error. Multicast returns
-// the errors in a [conn.QuorumCallError] with cause [ErrSendFailure]. A
-// skipped node ([ErrSkipNode]) is left out of it, since the sends to the other
-// nodes still went out; a skipped unicast sent nothing at all, so its
-// [ErrSkipNode] is returned.
+// error per failed node. A skipped node ([ErrSkipNode]) is left out, so that
+// unicast and multicast treat a skip the same way. Unicast returns its single
+// error. Multicast returns the errors in a [conn.QuorumCallError] with cause
+// [ErrSendFailure].
 func (c *OnewayCall[Req]) result(failed []NodeResponse[*stream.Message]) error {
 	if c.unicast {
-		if len(failed) == 0 {
+		if len(failed) == 0 || errors.Is(failed[0].Err, ErrSkipNode) {
 			return nil
 		}
 		return failed[0].Err

@@ -195,10 +195,9 @@ func TestCallNilNode(t *testing.T) {
 	}
 }
 
-// TestCallOnewaySkipNode verifies how a one-way call reports a node that a
-// request transform skips with [ErrSkipNode]: multicast drops the skipped node
-// from its send errors, while unicast returns ErrSkipNode, since nothing was
-// sent at all.
+// TestCallOnewaySkipNode verifies that a one-way call leaves a node that a
+// request transform skips with [ErrSkipNode] out of its error, for multicast
+// and unicast alike.
 func TestCallOnewaySkipNode(t *testing.T) {
 	const skipID = 2
 	skipNode := MapRequest[*pb.StringValue, *emptypb.Empty](func(req *pb.StringValue, n *Node) *pb.StringValue {
@@ -263,11 +262,11 @@ func TestCallOnewaySkipNode(t *testing.T) {
 		}
 	})
 
-	t.Run("Unicast/SkippedNodeIsAnError", func(t *testing.T) {
+	t.Run("Unicast/SkippedNodeIsNotAnError", func(t *testing.T) {
 		config, recorders := newConfig(0, skipID)
 		err := Unicast(t.Context(), config[0], pb.String("hello"), "test.Method").Intercept(skipNode).Send()
-		if !errors.Is(err, ErrSkipNode) {
-			t.Fatalf("Send() = %v, want %v", err, ErrSkipNode)
+		if err != nil {
+			t.Fatalf("Send() = %v, want nil", err)
 		}
 		if got := received(recorders[skipID]); got != 0 {
 			t.Errorf("skipped node %d received %d requests, want 0", skipID, got)
