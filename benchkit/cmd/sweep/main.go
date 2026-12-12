@@ -1,157 +1,12 @@
 // Command sweep runs a distributed parameter sweep of the gorums benchmark
 // across a cluster of machines reachable via SSH.
 //
-// Usage:
-//
-//	sweep [flags]
-//
-// Host selection:
-//
-// The -hosts flag is required. It accepts a comma-separated list of SSH host
-// aliases where each token may be:
-//
-//   - A PREFIX[lo-hi]SUFFIX numeric range expanded to one alias per integer,
-//     e.g. "bb[1-30]" → bb1, bb2, …, bb30.
-//   - A glob pattern (*, ?) matched against non-wildcard Host entries in the
-//     SSH config, e.g. "bb*" enumerates explicit bb1, bb2, … entries.
-//   - A literal alias returned verbatim.
-//
-// For example:
-//
-//	-hosts 'bb[1-30]'         bb1, bb2, ..., bb30
-//	-hosts 'bb[1-7],nebula'   bb1..bb7 plus nebula
-//	-hosts 'rack[1-2]-node'   rack1-node, rack2-node
-//	-hosts 'bb*'              all explicit bb* entries in SSH config
-//
-// Quote the value so the shell does not interpret the brackets.
-//
-// The -check diagnostic mode operates on the selected hosts and then exits:
-//
-//	-check      report reachability, host info, busy benchmark ports, lingering
-//	            benchmark processes, and clock skew, using the sweep's SSH path
-//	-strict     with -check, also fail on busy benchmark ports, lingering
-//	            benchmark processes, and port or process probes that could
-//	            not run, not only on unreachable hosts
-//
-// The -verify mode checks a collected run directory and exits non-zero when a
-// smoke criterion fails. It needs no hosts, but takes the same sweep flags
-// that launched the run, so it knows which runs to expect:
-//
-//	sweep -verify out/release-smoke -sweep release-smoke -test 9 \
-//	      -benchmarks SymmetricQuorumCall -stream-mode dual,dedup -summary verdict.md
-//
-// Every expected run must have succeeded on N distinct hosts (-test N) or been
-// skipped by the binary, at least one run must have succeeded, every agg.csv
-// row must have throughput and a p50 latency, and the clock drift in the node
-// logs must be at most -max-drift. -summary writes the verdict as
-// Markdown: a table of the failed criteria, with the error of a failed run and
-// the degraded nodes of a degraded run.
-//
-// Any binary deployed via -binary must support these flags:
-//
-//	-self=host:port           this node's listen address (distributed mode)
-//	-remotes=addr,...         comma-separated peer addresses
-//	-benchmarks=name,...      comma-separated exact benchmark names to run
-//	-workers=N                concurrent goroutines
-//	-payload=N                payload size in bytes
-//	-time=duration            measurement duration
-//	-output=path              write result file to this path
-//	-rate=N                   target sends/sec per node; 0 = unlimited (optional)
-//	-stream-mode=dual|dedup   symmetric stream topology (optional; default dual)
-//	-verbose                  verbose logging (optional)
-//	-<name>=value             one flag per -dim custom dimension (only when -dim is given)
-//
-// Custom dimensions:
-//
-// A protocol binary sweeps its own parameters with the repeatable -dim flag:
-//
-//	sweep ... -benchmarks Baseline,Idea0 -dim d=20,22 -dim t=1,2,3 -dim ready=all,tree
-//
-// Each -dim joins the Cartesian product of the built-in dimensions. Sweep passes
-// each value to every node as -<name>=<value>, before -extra-args; the binary
-// registers the flag itself. A name is lowercase letters, digits, and dashes,
-// starting with a letter, and differs from the built-in dimensions, the flags
-// that sweep forwards, and the columns of the CSV files that sweep writes. A
-// value is letters, digits, '.', '+', and '-', and the values of one dimension
-// differ in more than case. The values appear in the file names of each run's
-// output (..._d=20_ready=tree_...), in the manifests, and as columns in the
-// report's CSV files.
-//
-// For example, with
-//
-//	sweep ... -workers 8 -payload 1024 -dim d=20,22 -dim ready=all,tree -extra-args '-fault'
-//
-// each node of the run with d=20 and ready=tree starts as
-//
-//	benchmark -self=... -remotes=... -benchmarks='^Idea0$' -workers=8 -payload=1024 \
-//	    -time=10s -output=... -d=20 -ready=tree -fault
-//
-// The built-in dimensions become fixed flags, each -dim becomes -name=value in
-// name order, and -extra-args comes last. Use -extra-args for constant flags
-// that are not swept, such as a flag without a value.
-//
-// A binary that rejects a combination of values exits with status
-// benchkit.ExitSkip (77) on every node, before it dials its peers. Sweep then
-// records the run as skipped instead of failed. A run where only some nodes
-// exit with 77 is failed.
-//
-// Sweep builds for linux/amd64 hosts. To target other hosts, set GOARCH in
-// sweep's environment, e.g. GOARCH=arm64; GOOS is always linux.
-//
-// For a foreign protocol, pass a prebuilt Linux binary for the hosts via
-// -binary; sweep uploads and runs it unchanged. When -binary is omitted, sweep
-// builds the binary itself: it uses the -build command if set, substituting
-// the chosen output path for the {{output}} token, and otherwise builds the
-// benchkit benchmark command at the version that the current module requires.
-// Builds run from the current directory, so sweep runs from any module that
-// requires benchkit; the -build command is run via "sh -c".
-// With the built-in binary, -benchmarks accepts only symmetric benchmark names
-// because every host runs as a peer rather than as a coordinator.
-//
-// Cluster-local driver:
-//
-// -detach moves orchestration onto a cluster-local host so per-run SSH stays
-// on the LAN and the benchmark binary crosses the WAN only once:
-//
-//	-detach          use the first -hosts entry as the driver
-//	-detach <host>   use this SSH host as the driver
-//
-// The driver is excluded from the benchmark pool when it appears in -hosts.
-// A dedicated head node outside -hosts leaves the pool unchanged. The laptop
-// cross-builds the binaries, uploads them and the generated SSH config, and
-// starts sweep with -driven on the driver. The launcher forwards its SSH agent
-// and waits until the driver has dialed every peer before reporting that it is
-// safe to disconnect. It then exits and prints commands to follow and collect
-// the run. Adding -check or -explain-check to a launch command runs that check
-// from the same driver instead of launching.
-//
-// At launch, sweep writes sweep.sh and collect.sh in the local run directory
-// and records the run in <outdir>/.sweep-last.json. A bare -collect uses that
-// saved driver and path; an explicit run names both:
-//
-//	-collect
-//	-collect <host>:<remote-work-dir>
-//
-// -collect checks once and exits if the run is still active; with -wait it
-// polls every 15s until the run has finished (at most -wait-timeout), which
-// suits unattended use such as CI. -collect-now [<host>:<remote-work-dir>]
-// takes a best-effort active snapshot and retains the remote run. The first
-// finished collection downloads compact plot data and failed-run results; a
-// later collection archives the results and removes the remote work directory.
-// -list [host] shows driver runs on host, or on the saved driver when bare.
-// Remote files live below <remote-dir>/sweep-$USER (default root: /tmp).
-//
-// A run whose compact transfer was built before a change to what gets exported
-// can be rebuilt where its raw files still are, then downloaded again:
-//
-//	-export-compact <work-dir>   rebuild plotdata/ and compact-transfer/, then exit
-//
-// The -driven flag is internal: the launcher sets it on the driver and it is
-// not meant to be passed by hand.
+// Run sweep -h for usage.
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -753,10 +608,12 @@ func applyTestMode(cfg *config, testN int, sweepExplicit, benchmarksExplicit boo
 	return true
 }
 
-func parseFlags() (*config, []string) {
+// defineFlags registers the sweep flags on fs. It returns the config that the
+// flags fill in, and the -hosts and -test values, which parseFlags resolves.
+func defineFlags(fs *flag.FlagSet) (cfg *config, rawHosts *string, testN *int) {
 	// Seed the sweep ranges with their defaults; the comma-separated list flags
 	// below replace a range wholesale when the corresponding flag is given.
-	cfg := &config{
+	cfg = &config{
 		sweep: sweepConfig{
 			numNodes:    []int{9},
 			workers:     []int{1},
@@ -767,91 +624,108 @@ func parseFlags() (*config, []string) {
 			reps:        1,
 		},
 	}
-	flag.StringVar(&cfg.binaryPath, "binary", "", "pre-built Linux binary path for the hosts' architecture (required for a foreign protocol; default: auto-build for linux/amd64, or linux/$GOARCH when GOARCH is set)")
-	flag.StringVar(&cfg.buildCmd, "build", "", "build command for the auto-build path; {{output}} is replaced with the output path (default: go build github.com/relab/gorums/benchkit/cmd/benchmark)")
-	flag.StringVar(&cfg.sshConfig, "config", "", "SSH config file (default: ~/.ssh/config)")
-	flag.StringVar(&cfg.rootDir, "outdir", defaultOutRoot, "root output directory for sweep runs (default: out)")
-	flag.IntVar(&cfg.port, "port", 9000, "base port for benchmark nodes")
-	flag.DurationVar(&cfg.duration, "duration", 10*time.Second, "measurement duration per run")
-	flag.DurationVar(&cfg.trim, "trim", 0, "drop interval samples before this offset when summarizing (0 = no trim)")
-	flag.Float64Var(&cfg.degradedBelow, "degraded-below", 0.5, "flag a run as degraded when a node's throughput falls below this fraction of the run median (0 disables)")
-	flag.Float64Var(&cfg.degradedAbove, "degraded-above", 2, "flag a run as degraded when a node's throughput exceeds this multiple of the run median, which a symmetric benchmark cannot produce (0 disables)")
-	flag.Float64Var(&cfg.degradedLatencyBelow, "degraded-latency-below", 0.2, "flag a run as degraded when a node's median latency falls below this fraction of the run median, too fast for the network round trip the benchmark measures (0 disables)")
-	flag.BoolVar(&cfg.netcheck, "netcheck", true, "probe every host link with a ping ring before the sweep and abort on heavy packet loss")
-	flag.IntVar(&cfg.fdLimit, "fd-limit", 65536, "raise the soft open-file limit (ulimit -Sn) for launched benchmark nodes and, in driven mode, the driver-side sweep; 0 uses the host default")
-	flag.StringVar(&cfg.sweepLabel, "sweep", "run", "label prefix for output filenames and, when set explicitly, the run directory name")
-	flag.BoolVar(&cfg.verbose, "verbose", false, "pass -verbose to benchmark nodes")
-	flag.BoolVar(&cfg.check, "check", false, "run connectivity and host diagnostics on matched hosts, then exit")
-	flag.BoolVar(&cfg.strict, "strict", false, "with -check, also fail on busy benchmark ports, lingering benchmark processes, and port or process probes that could not run")
+	fs.StringVar(&cfg.binaryPath, "binary", "", "pre-built Linux binary path for the hosts' architecture (required for a foreign protocol; default: auto-build for linux/amd64, or linux/$GOARCH when GOARCH is set)")
+	fs.StringVar(&cfg.buildCmd, "build", "", "build command for the auto-build path; {{output}} is replaced with the output path (default: go build github.com/relab/gorums/benchkit/cmd/benchmark)")
+	fs.StringVar(&cfg.sshConfig, "config", "", "SSH config file (default: ~/.ssh/config)")
+	fs.StringVar(&cfg.rootDir, "outdir", defaultOutRoot, "root output directory for sweep runs")
+	fs.IntVar(&cfg.port, "port", 9000, "base port for benchmark nodes")
+	fs.DurationVar(&cfg.duration, "duration", 10*time.Second, "measurement duration per run")
+	fs.DurationVar(&cfg.trim, "trim", 0, "drop interval samples before this offset when summarizing (0 = no trim)")
+	fs.Float64Var(&cfg.degradedBelow, "degraded-below", 0.5, "flag a run as degraded when a node's throughput falls below this fraction of the run median (0 disables)")
+	fs.Float64Var(&cfg.degradedAbove, "degraded-above", 2, "flag a run as degraded when a node's throughput exceeds this multiple of the run median, which a symmetric benchmark cannot produce (0 disables)")
+	fs.Float64Var(&cfg.degradedLatencyBelow, "degraded-latency-below", 0.2, "flag a run as degraded when a node's median latency falls below this fraction of the run median, too fast for the network round trip the benchmark measures (0 disables)")
+	fs.BoolVar(&cfg.netcheck, "netcheck", true, "probe every host link with a ping ring before the sweep and abort on heavy packet loss")
+	fs.IntVar(&cfg.fdLimit, "fd-limit", 65536, "raise the soft open-file limit (ulimit -Sn) for launched benchmark nodes and, in driven mode, the driver-side sweep; 0 uses the host default")
+	fs.StringVar(&cfg.sweepLabel, "sweep", "run", "label prefix for output filenames and, when set explicitly, the run directory name")
+	fs.BoolVar(&cfg.verbose, "verbose", false, "pass -verbose to benchmark nodes")
+	fs.BoolVar(&cfg.check, "check", false, "run connectivity and host diagnostics on matched hosts, then exit")
+	fs.BoolVar(&cfg.strict, "strict", false, "with -check, also fail on busy benchmark ports, lingering benchmark processes, and port or process probes that could not run")
 
 	// Pass-through flags forwarded to every benchmark node (not swept).
-	flag.StringVar(&cfg.interval, "interval", "", "pass -interval to benchmark nodes (e.g. 250ms, 0 disables events; empty = binary default)")
-	flag.StringVar(&cfg.statsMode, "stats-mode", "", "pass -stats-mode to benchmark nodes (exact or hdr; empty = binary default)")
-	flag.IntVar(&cfg.rateStep, "rate-step", 0, "pass -rate-step to benchmark nodes (ops/s per ramp step; 0 = no ramp)")
-	flag.IntVar(&cfg.rateStepMax, "rate-step-max", 0, "pass -rate-step-max to benchmark nodes (ceiling ops/s; 0 = no ramp)")
-	flag.StringVar(&cfg.extraArgs, "extra-args", "", "extra flags appended verbatim to every benchmark node command")
-	flag.BoolVar(&cfg.collectProfiles, "collect-profiles", false, "pass -cpuprofile/-memprofile to every node and download the profiles alongside the result files")
-	flag.BoolVar(&cfg.pgo, "pgo", false, "merge the collected CPU profiles into <outdir>/default.pgo for profile-guided optimization (implies -collect-profiles)")
+	fs.StringVar(&cfg.interval, "interval", "", "pass -interval to benchmark nodes (e.g. 250ms, 0 disables events; empty = binary default)")
+	fs.StringVar(&cfg.statsMode, "stats-mode", "", "pass -stats-mode to benchmark nodes (exact or hdr; empty = binary default)")
+	fs.IntVar(&cfg.rateStep, "rate-step", 0, "pass -rate-step to benchmark nodes (ops/s per ramp step; 0 = no ramp)")
+	fs.IntVar(&cfg.rateStepMax, "rate-step-max", 0, "pass -rate-step-max to benchmark nodes (ceiling ops/s; 0 = no ramp)")
+	fs.StringVar(&cfg.extraArgs, "extra-args", "", "extra flags appended verbatim to every benchmark node command")
+	fs.BoolVar(&cfg.collectProfiles, "collect-profiles", false, "pass -cpuprofile/-memprofile to every node and download the profiles alongside the result files")
+	fs.BoolVar(&cfg.pgo, "pgo", false, "merge the collected CPU profiles into <outdir>/default.pgo for profile-guided optimization (implies -collect-profiles)")
 
 	// Cluster-local driver flags.
-	flag.Var(optionalValueFlag{&cfg.driver, "first"}, "detach", "run the sweep on a cluster-local `[hostname]` (default: first -hosts entry) and exit once safe to disconnect; -check and -explain-check run from that host")
-	flag.Var(optionalValueFlag{&cfg.collect, latestRunSentinel}, "collect", "collect a finished driver run `[host:path]` (default: latest run in <outdir>/.sweep-last.json)")
-	flag.Var(optionalValueFlag{&cfg.collectNow, latestRunSentinel}, "collect-now", "collect a best-effort snapshot of run `[host:path]` now (default: latest run)")
-	flag.BoolVar(&cfg.wait, "wait", false, "with -collect, poll the run every 15s until it has finished, then collect it")
-	flag.DurationVar(&cfg.waitTimeout, "wait-timeout", 30*time.Minute, "with -collect -wait, give up and exit non-zero after this long")
-	flag.Var(optionalValueFlag{&cfg.list, latestRunSentinel}, "list", "list active, completed, raw-pending, and recoverable driver runs on `[host]` (default: driver of the latest run)")
-	flag.StringVar(&cfg.remoteDir, "remote-dir", "/tmp", "remote storage root; sweep creates and uses <root>/sweep-$USER")
-	flag.StringVar(&cfg.transferMode, "transfer", "rsync", "file transfer backend for -detach uploads and downloads: rsync >=3.2.4 (default) or sftp")
-	flag.BoolVar(&cfg.driven, "driven", false, "internal: set automatically on the cluster-local driver; relaxes laptop-only steps (repo root, build, replay script)")
-	flag.StringVar(&cfg.readyMarker, "ready-marker", "", "internal: path the driven sweep touches once its peers are dialed, so a -detach launcher knows the forwarded agent is no longer needed")
-	flag.StringVar(&cfg.selfHost, "self-host", "", "internal: set by a driver-routed -check to the driver's own alias, which is probed locally instead of over SSH (a host cannot SSH to itself)")
+	fs.Var(optionalValueFlag{&cfg.driver, "first"}, "detach", "run the sweep on a cluster-local `[hostname]` (default: first -hosts entry) and exit once safe to disconnect; -check and -explain-check run from that host")
+	fs.Var(optionalValueFlag{&cfg.collect, latestRunSentinel}, "collect", "collect a finished driver run `[host:path]` (default: latest run in <outdir>/.sweep-last.json)")
+	fs.Var(optionalValueFlag{&cfg.collectNow, latestRunSentinel}, "collect-now", "collect a best-effort snapshot of run `[host:path]` now (default: latest run)")
+	fs.BoolVar(&cfg.wait, "wait", false, "with -collect, poll the run every 15s until it has finished, then collect it")
+	fs.DurationVar(&cfg.waitTimeout, "wait-timeout", 30*time.Minute, "with -collect -wait, give up and exit non-zero after this long")
+	fs.Var(optionalValueFlag{&cfg.list, latestRunSentinel}, "list", "list active, completed, raw-pending, and recoverable driver runs on `[host]` (default: driver of the latest run)")
+	fs.StringVar(&cfg.remoteDir, "remote-dir", "/tmp", "remote storage root; sweep creates and uses <root>/sweep-$USER")
+	fs.StringVar(&cfg.transferMode, "transfer", "rsync", "file transfer backend for -detach uploads and downloads: rsync (3.2.4 or later) or sftp")
+	fs.BoolVar(&cfg.driven, "driven", false, "internal: set automatically on the cluster-local driver; relaxes laptop-only steps (repo root, build, replay script)")
+	fs.StringVar(&cfg.readyMarker, "ready-marker", "", "internal: path the driven sweep touches once its peers are dialed, so a -detach launcher knows the forwarded agent is no longer needed")
+	fs.StringVar(&cfg.selfHost, "self-host", "", "internal: set by a driver-routed -check to the driver's own alias, which is probed locally instead of over SSH (a host cannot SSH to itself)")
 
 	// LLM failure-triage flags. -explain triages the sweep's failed runs after it
 	// completes; with -detach the driven sweep does it on the driver. The rest
 	// configure the model backend. API keys come from the environment, never flags.
-	flag.BoolVar(&cfg.explain, "explain", false, "after the sweep, triage failed runs with an LLM (runs on the driver when -detach is set)")
-	flag.BoolVar(&cfg.explainCheck, "explain-check", false, "verify the -explain LLM answers a trivial prompt, then exit")
-	flag.StringVar(&cfg.explainProvider, "explain-provider", providerLocal, "LLM backend for -explain: local (default), openai, or claude")
-	flag.StringVar(&cfg.explainModel, "explain-model", "", "model name for -explain (e.g. llama3.3, gpt-4o, claude-opus-4-8); required with -explain")
-	flag.IntVar(&cfg.explainMaxLog, "explain-max-log", defaultExplainMaxLog, "head+tail byte cap on the node log included in the -explain prompt")
+	fs.BoolVar(&cfg.explain, "explain", false, "after the sweep, triage failed runs with an LLM (runs on the driver when -detach is set)")
+	fs.BoolVar(&cfg.explainCheck, "explain-check", false, "verify the -explain LLM answers a trivial prompt, then exit")
+	fs.StringVar(&cfg.explainProvider, "explain-provider", providerLocal, "LLM backend for -explain: local, openai, or claude")
+	fs.StringVar(&cfg.explainModel, "explain-model", "", "model name for -explain (e.g. llama3.3, gpt-4o, claude-opus-4-8); required with -explain")
+	fs.IntVar(&cfg.explainMaxLog, "explain-max-log", defaultExplainMaxLog, "head+tail byte cap on the node log included in the -explain prompt")
 
-	flag.StringVar(&cfg.verifyDir, "verify", "", "check this collected run directory against the smoke criteria and exit non-zero on failure; pass the sweep flags that launched the run")
-	flag.StringVar(&cfg.summaryPath, "summary", "", "with -verify, also write the Markdown verdict to this file")
-	flag.DurationVar(&cfg.maxDrift, "max-drift", time.Millisecond, "with -verify, the largest allowed absolute clock drift in the node logs")
-	flag.StringVar(&cfg.plotDir, "plot", "", "regenerate the Typst report from this collected output directory, then exit (no sweep)")
-	flag.BoolVar(&cfg.includeDegraded, "include-degraded", false, "with -plot, keep degraded repetitions in the aggregate figures")
-	flag.Var(stringListFlag(&cfg.excludeRuns), "exclude-run", "with -plot, comma-separated run base names to drop from the report")
-	flag.Var(stringListFlag(&cfg.excludeDims), "exclude", "with -plot, comma-separated DIM=VALUE tokens to drop (DIM: benchmark, nodes, workers, payload, rate, send_queue, recv_queue, stream_mode, or a -dim name)")
-	flag.StringVar(&cfg.exportCSVDir, "export-csv", "", "regenerate plotdata/runs.csv and plotdata/nodes.csv from this collected directory's plotdata.binpb, then exit (no sweep, no report)")
-	flag.StringVar(&cfg.exportCompactDir, "export-compact", "", "rebuild plotdata/ and compact-transfer/ from this sweep work directory's raw result files, then exit (run on the driver; -collect-profiles includes the profiles)")
-	flag.Var(intListFlag(&cfg.sweep.numNodes), "n", "comma-separated node counts to sweep")
-	flag.Var(intListFlag(&cfg.sweep.workers), "workers", "comma-separated worker counts to sweep")
-	flag.Var(intListFlag(&cfg.sweep.payloads), "payload", "comma-separated payload sizes in bytes to sweep")
-	flag.Var(intListFlag(&cfg.sweep.rates), "rate", "comma-separated target sends/sec per node to sweep; 0 = unlimited (saturating)")
-	flag.Var(intListFlag(&cfg.sweep.sendQueues), "send-queue", "comma-separated per-node send queue sizes to sweep (default: the binary's own)")
-	flag.Var(intListFlag(&cfg.sweep.recvQueues), "recv-queue", "comma-separated receive queue sizes to sweep (default: the binary's own)")
-	flag.Var(stringListFlag(&cfg.sweep.benchmarks), "benchmarks", "comma-separated benchmark names to run (built-in binary: symmetric benchmarks only)")
-	flag.Var(stringListFlag(&cfg.sweep.streamModes), "stream-mode", "comma-separated stream modes to sweep: dual,dedup; or baseline alone (requires -binary)")
-	flag.Var(dimFlag{&cfg.sweep.dims}, "dim", "repeatable: declare a custom sweep dimension as `name=v1,v2`; every node gets -name=value")
-	flag.IntVar(&cfg.sweep.reps, "reps", 1, "repetitions per parameter combination")
+	fs.StringVar(&cfg.verifyDir, "verify", "", "check this collected run directory against the smoke criteria and exit non-zero on failure; pass the sweep flags that launched the run")
+	fs.StringVar(&cfg.summaryPath, "summary", "", "with -verify, also write the Markdown verdict to this file")
+	fs.DurationVar(&cfg.maxDrift, "max-drift", time.Millisecond, "with -verify, the largest allowed absolute clock drift in the node logs")
+	fs.StringVar(&cfg.plotDir, "plot", "", "regenerate the Typst report from this collected output directory, then exit (no sweep)")
+	fs.BoolVar(&cfg.includeDegraded, "include-degraded", false, "with -plot, keep degraded repetitions in the aggregate figures")
+	fs.Var(stringListFlag(&cfg.excludeRuns), "exclude-run", "with -plot, comma-separated run base names to drop from the report")
+	fs.Var(stringListFlag(&cfg.excludeDims), "exclude", "with -plot, comma-separated DIM=VALUE tokens to drop (DIM: benchmark, nodes, workers, payload, rate, send_queue, recv_queue, stream_mode, or a -dim name)")
+	fs.StringVar(&cfg.exportCSVDir, "export-csv", "", "regenerate plotdata/runs.csv and plotdata/nodes.csv from this collected directory's plotdata.binpb, then exit (no sweep, no report)")
+	fs.StringVar(&cfg.exportCompactDir, "export-compact", "", "rebuild plotdata/ and compact-transfer/ from this sweep work directory's raw result files, then exit (run on the driver; -collect-profiles includes the profiles)")
+	fs.Var(intListFlag(&cfg.sweep.numNodes), "n", "comma-separated node counts to sweep")
+	fs.Var(intListFlag(&cfg.sweep.workers), "workers", "comma-separated worker counts to sweep")
+	fs.Var(intListFlag(&cfg.sweep.payloads), "payload", "comma-separated payload sizes in bytes to sweep")
+	fs.Var(intListFlag(&cfg.sweep.rates), "rate", "comma-separated target sends/sec per node to sweep; 0 = unlimited (saturating)")
+	fs.Var(intListFlag(&cfg.sweep.sendQueues), "send-queue", "comma-separated per-node send queue sizes to sweep (default: the binary's own)")
+	fs.Var(intListFlag(&cfg.sweep.recvQueues), "recv-queue", "comma-separated receive queue sizes to sweep (default: the binary's own)")
+	fs.Var(stringListFlag(&cfg.sweep.benchmarks), "benchmarks", "comma-separated benchmark names to run (built-in binary: symmetric benchmarks only)")
+	fs.Var(stringListFlag(&cfg.sweep.streamModes), "stream-mode", "comma-separated stream modes to sweep: dual,dedup; or baseline alone (requires -binary)")
+	fs.Var(dimFlag{&cfg.sweep.dims}, "dim", "repeatable: declare a custom sweep dimension as `name=v1,v2`; every node gets -name=value")
+	fs.IntVar(&cfg.sweep.reps, "reps", 1, "repetitions per parameter combination")
 
-	var (
-		rawHosts string
-		testN    int
-	)
-	flag.StringVar(&rawHosts, "hosts", "", "SSH host aliases: PREFIX[lo-hi]SUFFIX ranges (e.g. 'bb[1-30]'), glob patterns (e.g. 'bb*'), or comma-separated literals")
-	flag.IntVar(&testN, "test", 0, "quick smoke test with N nodes (0 = full sweep)")
+	rawHosts, testN = new(string), new(int)
+	fs.StringVar(rawHosts, "hosts", "", "SSH host aliases: PREFIX[lo-hi]SUFFIX ranges (e.g. 'bb[1-30]'), glob patterns (e.g. 'bb*'), or comma-separated literals")
+	fs.IntVar(testN, "test", 0, "quick smoke test with N nodes (0 = full sweep)")
+	return cfg, rawHosts, testN
+}
+
+func parseFlags() (*config, []string) {
+	fs := flag.CommandLine
+	cfg, rawHostsFlag, testNFlag := defineFlags(fs)
+	// Parse prints its error; the switch below then prints the synopsis, or
+	// the full help for -h.
+	fs.Usage = func() {}
+	fs.Init(os.Args[0], flag.ContinueOnError)
 	if err := removedFlagError(os.Args[1:]); err != nil {
 		log.Fatal(err)
 	}
-	os.Args = normalizeOptionalArgs(flag.CommandLine, os.Args)
-	flag.Parse()
-	if flag.NArg() > 0 {
-		log.Fatalf("unexpected positional argument(s): %v", flag.Args())
+	os.Args = normalizeOptionalArgs(fs, os.Args)
+	switch err := fs.Parse(os.Args[1:]); {
+	case errors.Is(err, flag.ErrHelp):
+		if err := printUsage(fs.Output(), fs); err != nil {
+			log.Fatalf("usage: %v", err)
+		}
+		os.Exit(0)
+	case err != nil:
+		shortUsage(fs.Output())
+		os.Exit(2)
 	}
+	if fs.NArg() > 0 {
+		log.Fatalf("unexpected positional argument(s): %v", fs.Args())
+	}
+	rawHosts, testN := *rawHostsFlag, *testNFlag
 
 	var sweepExplicit, benchmarksExplicit, transferExplicit bool
-	flag.Visit(func(f *flag.Flag) {
+	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "sweep":
 			sweepExplicit = true
