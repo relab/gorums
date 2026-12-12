@@ -1,13 +1,11 @@
 // Command sweep runs a distributed parameter sweep of the gorums benchmark
 // across a cluster of machines reachable via SSH.
 //
-// Run sweep -h for usage.
+// Run sweep help for usage.
 package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -24,6 +22,7 @@ import (
 
 // config holds all runtime configuration. It is internal to the sweep tool.
 type config struct {
+	cmd        string // the subcommand: run, check, collect, ...
 	binaryPath string
 	buildCmd   string
 	sshConfig  string
@@ -34,8 +33,7 @@ type config struct {
 	trim       time.Duration
 	sweepLabel string
 	verbose    bool
-	check      bool
-	strict     bool // -strict: -check also fails on busy ports, lingering processes, and probes that could not run
+	strict     bool // check -strict: also fail on busy ports, lingering processes, and probes that could not run
 	sweep      sweepConfig
 	prog       remoteProgram
 
@@ -49,30 +47,28 @@ type config struct {
 	collectProfiles bool // -collect-profiles: gather per-node CPU/heap profiles
 	pgo             bool // -pgo: merge collected CPU profiles into default.pgo
 
-	// -plot: (re)generate the Typst report from a collected output directory,
-	// without running a sweep. The remaining fields filter that report.
-	plotDir         string   // -plot: output directory to render; empty = run a sweep
+	// plot: (re)generate the Typst report from a collected output directory.
+	// The remaining fields filter that report.
+	plotDir         string   // the plot DIR argument
 	includeDegraded bool     // -include-degraded: keep degraded reps in the aggregates
 	excludeRuns     []string // -exclude-run: run base names to drop
 	excludeDims     []string // -exclude: DIM=VALUE tokens to drop (e.g. nodes=58)
 
-	// exportCSVDir: regenerate the human- and grep-friendly runs.csv/nodes.csv
-	// pair from a collected directory's plotdata.binpb, without running a
-	// sweep or generating a report (see exportPlotCSV).
-	exportCSVDir string // -export-csv: output directory whose plotdata.binpb to export; empty = do not export
-
-	// exportCompactDir: rebuild the reduced plot data, the event streams, and
+	// export csv regenerates the human- and grep-friendly runs.csv/nodes.csv
+	// pair from a collected directory's plotdata.binpb (see exportPlotCSV).
+	// export compact rebuilds the reduced plot data, the event streams, and
 	// the compact-transfer directory from a sweep work directory's raw result
 	// files (see prepareCompactTransfer). This is the driver-side half of a
 	// download: it runs where the raw files are, so a run whose compact transfer
 	// predates a change to what gets exported can be rebuilt and re-downloaded
 	// without shipping the raw archive across the WAN.
-	exportCompactDir string // -export-compact: sweep work directory to rebuild; empty = do not rebuild
+	exportKind string // csv or compact
+	exportDir  string // the export DIR argument
 
-	// -verify: check a collected run directory against the smoke criteria of
-	// [verifyRun] and exit non-zero on any failure, without running a sweep. The
-	// expected runs come from the same sweep flags that launched the run.
-	verifyDir   string        // -verify: collected run directory to check; empty = do not verify
+	// verify: check a collected run directory against the smoke criteria of
+	// [verifyRun] and exit non-zero on any failure. The expected runs come from
+	// the same sweep flags that launched the run.
+	verifyDir   string        // the verify DIR argument
 	summaryPath string        // -summary: write the Markdown verdict here
 	maxDrift    time.Duration // -max-drift: largest allowed absolute clock drift
 	verifyHosts int           // the -test N value: expected distinct hosts per run; 0 = unchecked
@@ -96,142 +92,118 @@ type config struct {
 
 	// Cluster-local driver: run the orchestration on a host inside the cluster
 	// so per-run SSH and the binary upload stay on the LAN (see [runDriver]).
-	driver      string        // driver host from -detach, a -collect/-collect-now/-list value, or saved run state; empty = local
-	collect     string        // -collect [host:path]: remote work dir of a finished driver run to collect
-	collectNow  string        // -collect-now [host:path]: remote work dir to snapshot even while active
-	wait        bool          // -wait: with -collect, poll until the run has finished
-	waitTimeout time.Duration // -wait-timeout: how long -wait polls before it gives up
-	list        string        // -list [host]: host whose driver runs to list
+	driver      string        // driver host from -detach, a collect, list, or explain argument, or saved run state; empty = local
+	collect     string        // collect: remote work dir of a finished driver run to collect
+	collectNow  string        // collect -now: remote work dir to snapshot even while active
+	wait        bool          // collect -wait: poll until the run has finished
+	waitTimeout time.Duration // collect -wait-timeout: how long -wait polls before it gives up
+	list        string        // list: host whose driver runs to list
 
 	remoteDir    string // -remote-dir: remote storage root; each user gets sweep-$USER below it
 	remoteDirs   map[string]string
 	driven       bool   // -driven (internal): this process is the orchestrator on the driver
 	readyMarker  string // -ready-marker (internal): path to touch once peers are dialed
-	selfHost     string // -self-host (internal): alias of the host running a -check, probed locally instead of via SSH
+	selfHost     string // -self-host (internal): alias of the host running a check, probed locally instead of via SSH
 	transferMode string // -transfer: file transfer backend for driver uploads/downloads (rsync or sftp)
 
-	// LLM failure triage: when -explain is set, the failed runs are diagnosed by
-	// a model after the sweep completes. With -detach the driven sweep does this
-	// on the driver before exporting, so the diagnoses travel back in the manifests
-	// (see [triageFailedRuns] and [llmProvider]).
-	explain         bool   // -explain: triage failed runs after the sweep
-	explainCheck    bool   // -explain-check: verify the triage LLM responds, then exit
-	explainProvider string // -explain-provider: local, openai, or claude
-	explainModel    string // -explain-model: model name passed to the provider
-	explainMaxLog   int    // -explain-max-log: head+tail byte cap on the node log
+	// explain: diagnose the failed runs of a run directory with an LLM (see
+	// [triageFailedRuns] and [llmProvider]).
+	explainDir      string // the explain DIR argument
+	explainCheck    bool   // explain -check: verify the LLM responds, then exit
+	explainProvider string // explain -provider: local, openai, or claude
+	explainModel    string // explain -model: model name passed to the provider
+	explainMaxLog   int    // explain -max-log: head+tail byte cap on the node log
 }
 
 func main() {
-	cfg, hosts := parseFlags()
+	cfg, hosts := parseCommandLine()
 	cfg.prog = newRemoteProgram(cfg.binaryPath)
-
-	// -export-csv regenerates the human- and grep-friendly runs.csv/nodes.csv
-	// pair from a collected directory's plotdata.binpb and exits. It runs no
-	// sweep and needs no hosts, so it is handled before any of the
-	// connection-oriented modes.
-	if cfg.exportCSVDir != "" {
-		if err := exportPlotCSV(cfg.exportCSVDir); err != nil {
-			log.Fatalf("export-csv: %v", err)
-		}
-		log.Printf("exported %s", filepath.Join(cfg.exportCSVDir, plotDataDir))
-		return
+	if err := runCommand(cfg, hosts); err != nil {
+		log.Fatalf("%s: %v", cfg.cmd, err)
 	}
+}
 
-	// -export-compact rebuilds a finished run's compact transfer from the raw
-	// result files still in its work directory and exits. Like -export-csv it
-	// runs no sweep and needs no hosts, but it runs where the raw files are —
-	// the driver — so the laptop can then download the rebuilt directory.
-	if cfg.exportCompactDir != "" {
-		summary, err := prepareCompactTransfer(cfg.exportCompactDir, cfg.collectProfiles)
+// runCommand runs the subcommand that cfg names.
+func runCommand(cfg *config, hosts []string) error {
+	switch cfg.cmd {
+	case "export":
+		if cfg.exportKind == "csv" {
+			if err := exportPlotCSV(cfg.exportDir); err != nil {
+				return err
+			}
+			log.Printf("exported %s", filepath.Join(cfg.exportDir, plotDataDir))
+			return nil
+		}
+		// export compact runs where the raw files are, the driver, so the
+		// laptop can then download the rebuilt directory.
+		summary, err := prepareCompactTransfer(cfg.exportDir, cfg.collectProfiles)
 		if err != nil {
-			log.Fatalf("export-compact: %v", err)
+			return err
 		}
-		logCompactTransfer(cfg.exportCompactDir, summary)
-		return
-	}
+		logCompactTransfer(cfg.exportDir, summary)
+		return nil
 
-	// -verify checks a collected run directory and exits non-zero on any failed
-	// criterion. Like -plot it runs no sweep and needs no hosts.
-	if cfg.verifyDir != "" {
+	case "verify":
 		ok, err := runVerify(cfg)
 		if err != nil {
-			log.Fatalf("verify: %v", err)
+			return err
 		}
 		if !ok {
 			os.Exit(1)
 		}
-		return
-	}
+		return nil
 
-	// -plot regenerates the report from a collected output directory and exits.
-	// It runs no sweep and needs no hosts, so it is handled before any of the
-	// connection-oriented modes.
-	if cfg.plotDir != "" {
-		if err := generateReport(cfg.plotDir, reportOptionsFromConfig(cfg)); err != nil {
-			log.Fatalf("plot: %v", err)
-		}
-		return
-	}
+	case "plot":
+		return generateReport(cfg.plotDir, reportOptionsFromConfig(cfg))
 
-	// -check exercises the same iago SSH path the sweep uses, so a clean result
-	// means the sweep will connect. It connects to each host independently, so
-	// unreachable hosts are reported rather than aborting the whole check. With
-	// -detach it ships the check to the driver so clock skew is measured against
-	// the driver's LAN-local clock (the vantage the benchmark's own ClockSync
-	// uses) instead of the laptop's, whose WAN round-trip otherwise dominates the
-	// skew estimate and its uncertainty.
-	if cfg.check {
-		check := func(*config) error {
-			return checkHosts(hosts, cfg.sshConfig, cfg.port, cfg.prog, cfg.selfHost, cfg.remoteDir, cfg.strict)
+	case "check":
+		// check exercises the same iago SSH path the sweep uses, so a clean
+		// result means the sweep will connect. It connects to each host
+		// independently, so unreachable hosts are reported rather than aborting
+		// the whole check. With -detach it ships the check to the driver so
+		// clock skew is measured against the driver's LAN-local clock (the
+		// vantage the benchmark's own ClockSync uses) instead of the laptop's,
+		// whose WAN round-trip otherwise dominates the skew estimate and its
+		// uncertainty.
+		if cfg.driver != "" {
+			return runDriverCheck(cfg, hosts)
 		}
-		if cfg.driver != "" && !cfg.driven {
-			check = func(cfg *config) error { return runDriverCheck(cfg, hosts) }
-		}
-		if err := check(cfg); err != nil {
-			log.Fatalf("check: %v", err)
-		}
-		return
-	}
+		return checkHosts(hosts, cfg.sshConfig, cfg.port, cfg.prog, cfg.selfHost, cfg.remoteDir, cfg.strict)
 
-	// -explain-check verifies the triage LLM answers a trivial prompt and exits,
-	// so a misconfigured provider/model/key/endpoint is caught on demand instead
-	// of only when a failed run needs triage. With -detach it ships the check to
-	// the driver, the only side of the firewall that can reach the UiS Ollama
-	// server; otherwise it runs locally against a provider the laptop can reach.
-	if cfg.explainCheck {
-		check := runExplainCheck
-		if cfg.driver != "" && !cfg.driven {
-			check = func(cfg *config) error { return runDriverExplainCheck(cfg, hosts) }
+	case "explain":
+		if !cfg.explainCheck {
+			return triageFailedRuns(cfg, cfg.explainDir)
 		}
-		if err := check(cfg); err != nil {
-			log.Fatalf("explain-check: %v", err)
+		// With a host, the check runs on that host, which may be the only side
+		// of a firewall that can reach the provider.
+		if cfg.driver != "" {
+			return runDriverExplainCheck(cfg)
 		}
-		return
-	}
+		return runExplainCheck(cfg)
 
-	// Reconnect to a detached driver run: download its results and exit.
-	if cfg.collect != "" || cfg.collectNow != "" {
-		if err := runDriverCollect(cfg); err != nil {
-			log.Fatalf("driver collect: %v", err)
-		}
-		return
-	}
-	if cfg.list != "" {
-		if err := runDriverList(cfg); err != nil {
-			log.Fatalf("driver list: %v", err)
-		}
-		return
-	}
-	// Launch the orchestration on a cluster-local driver host: build, ship,
-	// start sweep there with -driven, confirm readiness, and exit. The launcher
-	// talks only to the driver; the driven sweep does all the peer SSH itself.
-	if cfg.driver != "" && !cfg.driven {
-		if err := runDriver(cfg, hosts); err != nil {
-			log.Fatalf("driver: %v", err)
-		}
-		return
-	}
+	case "collect":
+		return runDriverCollect(cfg)
 
+	case "list":
+		return runDriverList(cfg)
+
+	case "run":
+		// Launch the orchestration on a cluster-local driver host: build, ship,
+		// start sweep there with -driven, confirm readiness, and exit. The
+		// launcher talks only to the driver; the driven sweep does all the peer
+		// SSH itself.
+		if cfg.driver != "" {
+			return runDriver(cfg, hosts)
+		}
+		runSweep(cfg, hosts)
+		return nil
+	}
+	return fmt.Errorf("unknown command %q", cfg.cmd)
+}
+
+// runSweep runs every run of the sweep on hosts and writes the results below
+// cfg.outDir.
+func runSweep(cfg *config, hosts []string) {
 	if err := os.MkdirAll(cfg.outDir, 0o755); err != nil {
 		log.Fatalf("creating output directory: %v", err)
 	}
@@ -263,16 +235,6 @@ func main() {
 		// outdated code, so warn before doing any work.
 		if isBenchkitModuleRoot(".") {
 			warnIfStaleBinary(gitHeadSHA())
-		}
-	}
-
-	// Verify the triage LLM before spending the sweep: a broken -explain is far
-	// cheaper to fix now than after an hour-long run whose failed runs can no
-	// longer be easily re-triaged. This runs where triage will run (the driver
-	// for a driven sweep), so it exercises that host's reachability and key.
-	if cfg.explain {
-		if err := runExplainCheck(cfg); err != nil {
-			log.Fatalf("explain preflight failed: %v\nfix the model or endpoint, or rerun without -explain to skip triage", err)
 		}
 	}
 
@@ -527,13 +489,6 @@ func main() {
 		}
 	}
 
-	// Triage failed runs with the LLM before exporting, so the diagnoses land in
-	// the manifests that the driven sweep packs into compact-transfer (and that a
-	// local sweep leaves in place). Best-effort: never fail the sweep over a triage error.
-	if cfg.explain && len(failedManifests) > 0 {
-		triageFailedRuns(cfg)
-	}
-
 	if cfg.driven {
 		summary, err := prepareCompactTransfer(cfg.outDir, cfg.collectProfiles)
 		if err != nil {
@@ -550,6 +505,9 @@ func main() {
 		log.Printf("failed run manifests:")
 		for _, path := range failedManifests {
 			printFailedRunArtifacts(cfg.outDir, path)
+		}
+		if !cfg.driven {
+			logExplainHint(cfg.outDir)
 		}
 	}
 	if skippedRuns > 0 {
@@ -606,270 +564,6 @@ func applyTestMode(cfg *config, testN int, sweepExplicit, benchmarksExplicit boo
 		cfg.sweepLabel = "test"
 	}
 	return true
-}
-
-// defineFlags registers the sweep flags on fs. It returns the config that the
-// flags fill in, and the -hosts and -test values, which parseFlags resolves.
-func defineFlags(fs *flag.FlagSet) (cfg *config, rawHosts *string, testN *int) {
-	// Seed the sweep ranges with their defaults; the comma-separated list flags
-	// below replace a range wholesale when the corresponding flag is given.
-	cfg = &config{
-		sweep: sweepConfig{
-			numNodes:    []int{9},
-			workers:     []int{1},
-			payloads:    []int{0},
-			rates:       []int{0},
-			benchmarks:  []string{"SymmetricQuorumCall"},
-			streamModes: []string{"dual"},
-			reps:        1,
-		},
-	}
-	fs.StringVar(&cfg.binaryPath, "binary", "", "pre-built Linux binary path for the hosts' architecture (required for a foreign protocol; default: auto-build for linux/amd64, or linux/$GOARCH when GOARCH is set)")
-	fs.StringVar(&cfg.buildCmd, "build", "", "build command for the auto-build path; {{output}} is replaced with the output path (default: go build github.com/relab/gorums/benchkit/cmd/benchmark)")
-	fs.StringVar(&cfg.sshConfig, "config", "", "SSH config file (default: ~/.ssh/config)")
-	fs.StringVar(&cfg.rootDir, "outdir", defaultOutRoot, "root output directory for sweep runs")
-	fs.IntVar(&cfg.port, "port", 9000, "base port for benchmark nodes")
-	fs.DurationVar(&cfg.duration, "duration", 10*time.Second, "measurement duration per run")
-	fs.DurationVar(&cfg.trim, "trim", 0, "drop interval samples before this offset when summarizing (0 = no trim)")
-	fs.Float64Var(&cfg.degradedBelow, "degraded-below", 0.5, "flag a run as degraded when a node's throughput falls below this fraction of the run median (0 disables)")
-	fs.Float64Var(&cfg.degradedAbove, "degraded-above", 2, "flag a run as degraded when a node's throughput exceeds this multiple of the run median, which a symmetric benchmark cannot produce (0 disables)")
-	fs.Float64Var(&cfg.degradedLatencyBelow, "degraded-latency-below", 0.2, "flag a run as degraded when a node's median latency falls below this fraction of the run median, too fast for the network round trip the benchmark measures (0 disables)")
-	fs.BoolVar(&cfg.netcheck, "netcheck", true, "probe every host link with a ping ring before the sweep and abort on heavy packet loss")
-	fs.IntVar(&cfg.fdLimit, "fd-limit", 65536, "raise the soft open-file limit (ulimit -Sn) for launched benchmark nodes and, in driven mode, the driver-side sweep; 0 uses the host default")
-	fs.StringVar(&cfg.sweepLabel, "sweep", "run", "label prefix for output filenames and, when set explicitly, the run directory name")
-	fs.BoolVar(&cfg.verbose, "verbose", false, "pass -verbose to benchmark nodes")
-	fs.BoolVar(&cfg.check, "check", false, "run connectivity and host diagnostics on matched hosts, then exit")
-	fs.BoolVar(&cfg.strict, "strict", false, "with -check, also fail on busy benchmark ports, lingering benchmark processes, and port or process probes that could not run")
-
-	// Pass-through flags forwarded to every benchmark node (not swept).
-	fs.StringVar(&cfg.interval, "interval", "", "pass -interval to benchmark nodes (e.g. 250ms, 0 disables events; empty = binary default)")
-	fs.StringVar(&cfg.statsMode, "stats-mode", "", "pass -stats-mode to benchmark nodes (exact or hdr; empty = binary default)")
-	fs.IntVar(&cfg.rateStep, "rate-step", 0, "pass -rate-step to benchmark nodes (ops/s per ramp step; 0 = no ramp)")
-	fs.IntVar(&cfg.rateStepMax, "rate-step-max", 0, "pass -rate-step-max to benchmark nodes (ceiling ops/s; 0 = no ramp)")
-	fs.StringVar(&cfg.extraArgs, "extra-args", "", "extra flags appended verbatim to every benchmark node command")
-	fs.BoolVar(&cfg.collectProfiles, "collect-profiles", false, "pass -cpuprofile/-memprofile to every node and download the profiles alongside the result files")
-	fs.BoolVar(&cfg.pgo, "pgo", false, "merge the collected CPU profiles into <outdir>/default.pgo for profile-guided optimization (implies -collect-profiles)")
-
-	// Cluster-local driver flags.
-	fs.Var(optionalValueFlag{&cfg.driver, "first"}, "detach", "run the sweep on a cluster-local `[hostname]` (default: first -hosts entry) and exit once safe to disconnect; -check and -explain-check run from that host")
-	fs.Var(optionalValueFlag{&cfg.collect, latestRunSentinel}, "collect", "collect a finished driver run `[host:path]` (default: latest run in <outdir>/.sweep-last.json)")
-	fs.Var(optionalValueFlag{&cfg.collectNow, latestRunSentinel}, "collect-now", "collect a best-effort snapshot of run `[host:path]` now (default: latest run)")
-	fs.BoolVar(&cfg.wait, "wait", false, "with -collect, poll the run every 15s until it has finished, then collect it")
-	fs.DurationVar(&cfg.waitTimeout, "wait-timeout", 30*time.Minute, "with -collect -wait, give up and exit non-zero after this long")
-	fs.Var(optionalValueFlag{&cfg.list, latestRunSentinel}, "list", "list active, completed, raw-pending, and recoverable driver runs on `[host]` (default: driver of the latest run)")
-	fs.StringVar(&cfg.remoteDir, "remote-dir", "/tmp", "remote storage root; sweep creates and uses <root>/sweep-$USER")
-	fs.StringVar(&cfg.transferMode, "transfer", "rsync", "file transfer backend for -detach uploads and downloads: rsync (3.2.4 or later) or sftp")
-	fs.BoolVar(&cfg.driven, "driven", false, "internal: set automatically on the cluster-local driver; relaxes laptop-only steps (repo root, build, replay script)")
-	fs.StringVar(&cfg.readyMarker, "ready-marker", "", "internal: path the driven sweep touches once its peers are dialed, so a -detach launcher knows the forwarded agent is no longer needed")
-	fs.StringVar(&cfg.selfHost, "self-host", "", "internal: set by a driver-routed -check to the driver's own alias, which is probed locally instead of over SSH (a host cannot SSH to itself)")
-
-	// LLM failure-triage flags. -explain triages the sweep's failed runs after it
-	// completes; with -detach the driven sweep does it on the driver. The rest
-	// configure the model backend. API keys come from the environment, never flags.
-	fs.BoolVar(&cfg.explain, "explain", false, "after the sweep, triage failed runs with an LLM (runs on the driver when -detach is set)")
-	fs.BoolVar(&cfg.explainCheck, "explain-check", false, "verify the -explain LLM answers a trivial prompt, then exit")
-	fs.StringVar(&cfg.explainProvider, "explain-provider", providerLocal, "LLM backend for -explain: local, openai, or claude")
-	fs.StringVar(&cfg.explainModel, "explain-model", "", "model name for -explain (e.g. llama3.3, gpt-4o, claude-opus-4-8); required with -explain")
-	fs.IntVar(&cfg.explainMaxLog, "explain-max-log", defaultExplainMaxLog, "head+tail byte cap on the node log included in the -explain prompt")
-
-	fs.StringVar(&cfg.verifyDir, "verify", "", "check this collected run directory against the smoke criteria and exit non-zero on failure; pass the sweep flags that launched the run")
-	fs.StringVar(&cfg.summaryPath, "summary", "", "with -verify, also write the Markdown verdict to this file")
-	fs.DurationVar(&cfg.maxDrift, "max-drift", time.Millisecond, "with -verify, the largest allowed absolute clock drift in the node logs")
-	fs.StringVar(&cfg.plotDir, "plot", "", "regenerate the Typst report from this collected output directory, then exit (no sweep)")
-	fs.BoolVar(&cfg.includeDegraded, "include-degraded", false, "with -plot, keep degraded repetitions in the aggregate figures")
-	fs.Var(stringListFlag(&cfg.excludeRuns), "exclude-run", "with -plot, comma-separated run base names to drop from the report")
-	fs.Var(stringListFlag(&cfg.excludeDims), "exclude", "with -plot, comma-separated DIM=VALUE tokens to drop (DIM: benchmark, nodes, workers, payload, rate, send_queue, recv_queue, stream_mode, or a -dim name)")
-	fs.StringVar(&cfg.exportCSVDir, "export-csv", "", "regenerate plotdata/runs.csv and plotdata/nodes.csv from this collected directory's plotdata.binpb, then exit (no sweep, no report)")
-	fs.StringVar(&cfg.exportCompactDir, "export-compact", "", "rebuild plotdata/ and compact-transfer/ from this sweep work directory's raw result files, then exit (run on the driver; -collect-profiles includes the profiles)")
-	fs.Var(intListFlag(&cfg.sweep.numNodes), "n", "comma-separated node counts to sweep")
-	fs.Var(intListFlag(&cfg.sweep.workers), "workers", "comma-separated worker counts to sweep")
-	fs.Var(intListFlag(&cfg.sweep.payloads), "payload", "comma-separated payload sizes in bytes to sweep")
-	fs.Var(intListFlag(&cfg.sweep.rates), "rate", "comma-separated target sends/sec per node to sweep; 0 = unlimited (saturating)")
-	fs.Var(intListFlag(&cfg.sweep.sendQueues), "send-queue", "comma-separated per-node send queue sizes to sweep (default: the binary's own)")
-	fs.Var(intListFlag(&cfg.sweep.recvQueues), "recv-queue", "comma-separated receive queue sizes to sweep (default: the binary's own)")
-	fs.Var(stringListFlag(&cfg.sweep.benchmarks), "benchmarks", "comma-separated benchmark names to run (built-in binary: symmetric benchmarks only)")
-	fs.Var(stringListFlag(&cfg.sweep.streamModes), "stream-mode", "comma-separated stream modes to sweep: dual,dedup; or baseline alone (requires -binary)")
-	fs.Var(dimFlag{&cfg.sweep.dims}, "dim", "repeatable: declare a custom sweep dimension as `name=v1,v2`; every node gets -name=value")
-	fs.IntVar(&cfg.sweep.reps, "reps", 1, "repetitions per parameter combination")
-
-	rawHosts, testN = new(string), new(int)
-	fs.StringVar(rawHosts, "hosts", "", "SSH host aliases: PREFIX[lo-hi]SUFFIX ranges (e.g. 'bb[1-30]'), glob patterns (e.g. 'bb*'), or comma-separated literals")
-	fs.IntVar(testN, "test", 0, "quick smoke test with N nodes (0 = full sweep)")
-	return cfg, rawHosts, testN
-}
-
-func parseFlags() (*config, []string) {
-	fs := flag.CommandLine
-	cfg, rawHostsFlag, testNFlag := defineFlags(fs)
-	// Parse prints its error; the switch below then prints the synopsis, or
-	// the full help for -h.
-	fs.Usage = func() {}
-	fs.Init(os.Args[0], flag.ContinueOnError)
-	if err := removedFlagError(os.Args[1:]); err != nil {
-		log.Fatal(err)
-	}
-	os.Args = normalizeOptionalArgs(fs, os.Args)
-	switch err := fs.Parse(os.Args[1:]); {
-	case errors.Is(err, flag.ErrHelp):
-		if err := printUsage(fs.Output(), fs); err != nil {
-			log.Fatalf("usage: %v", err)
-		}
-		os.Exit(0)
-	case err != nil:
-		shortUsage(fs.Output())
-		os.Exit(2)
-	}
-	if fs.NArg() > 0 {
-		log.Fatalf("unexpected positional argument(s): %v", fs.Args())
-	}
-	rawHosts, testN := *rawHostsFlag, *testNFlag
-
-	var sweepExplicit, benchmarksExplicit, transferExplicit bool
-	fs.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "sweep":
-			sweepExplicit = true
-		case "benchmarks":
-			benchmarksExplicit = true
-		case "transfer":
-			transferExplicit = true
-		}
-	})
-
-	// -collect, -collect-now, and -list address an existing driver run, -plot
-	// and -export-csv only read an existing output directory, and a local
-	// -explain-check talks only to the LLM, so none needs -hosts. A
-	// driver-routed -explain-check without a hostname still needs -hosts to
-	// pick the driver, which resolveDriverHost reports if it is missing.
-	collecting := cfg.collect != "" || cfg.collectNow != ""
-	listing := cfg.list != ""
-	if cfg.collect != "" && cfg.collectNow != "" {
-		log.Fatal("only one of -collect and -collect-now may be passed")
-	}
-	if (collecting || listing) && cfg.driver != "" {
-		log.Fatal("-detach launches a run; name the host with -collect <host>:<path>, -collect-now <host>:<path>, or -list <host>")
-	}
-	if rawHosts == "" && !collecting && !listing && cfg.plotDir == "" && cfg.exportCSVDir == "" && cfg.exportCompactDir == "" && cfg.verifyDir == "" && !cfg.explainCheck {
-		log.Fatal("-hosts is required; use 'bb[1-30]' for range expansion or 'bb*' to match SSH config entries")
-	}
-	if cfg.remoteDir == "" || !filepath.IsAbs(cfg.remoteDir) || filepath.Clean(cfg.remoteDir) == "/" {
-		log.Fatal("-remote-dir must be an absolute path other than /")
-	}
-	if cfg.driver != "" && cfg.driven {
-		log.Fatal("-detach cannot be combined with -driven")
-	}
-	// Fail on the laptop before running an entire sweep if -explain is
-	// misconfigured. The key check runs here, not just at triage time, so a
-	// driven sweep aborts before shipping anything when the laptop lacks the key
-	// it would forward to the driver.
-	if cfg.explain || cfg.explainCheck {
-		if cfg.explainModel == "" {
-			log.Fatal("-explain/-explain-check requires -explain-model (e.g. -explain-model llama3.3)")
-		}
-		if key := providerKeyEnv(cfg.explainProvider); os.Getenv(key) == "" {
-			log.Fatalf("-explain/-explain-check requires the %s environment variable to be set", key)
-		}
-	}
-	if cfg.pgo {
-		cfg.collectProfiles = true
-	}
-	if err := validateStreamModes(cfg.sweep.streamModes, cfg.binaryPath); err != nil {
-		log.Fatalf("-stream-mode: %v", err)
-	}
-	if err := validateDimensionArgs(cfg.sweep.dims, cfg.extraArgs); err != nil {
-		log.Fatal(err)
-	}
-
-	sweepExplicit = applyTestMode(cfg, testN, sweepExplicit, benchmarksExplicit)
-	cfg.verifyHosts = testN
-	// A custom binary or build command may provide different benchmark names.
-	// The built-in binary always runs each host in distributed symmetric mode.
-	if !collecting && !listing && !cfg.check && !cfg.explainCheck && cfg.plotDir == "" &&
-		cfg.exportCSVDir == "" && cfg.exportCompactDir == "" && cfg.binaryPath == "" &&
-		cfg.buildCmd == "" {
-		if err := validateDistributedBenchmarks(cfg.sweep.benchmarks); err != nil {
-			log.Fatalf("-benchmarks: %v", err)
-		}
-	}
-
-	// An explicit -collect or -collect-now value names its run as host:path,
-	// and an explicit -list value names its host.
-	for _, ref := range []*string{&cfg.collect, &cfg.collectNow} {
-		if *ref == "" || *ref == latestRunSentinel {
-			continue
-		}
-		host, workDir, err := splitRemoteRun(*ref)
-		if err != nil {
-			log.Fatal(err)
-		}
-		cfg.driver, *ref = host, workDir
-	}
-	if listing && cfg.list != latestRunSentinel && cfg.driver == "" {
-		cfg.driver = cfg.list
-	}
-	// A bare -collect, -collect-now, or -list addresses the latest launch
-	// recorded in .sweep-last.json.
-	if cfg.collect == latestRunSentinel || cfg.collectNow == latestRunSentinel || (cfg.list == latestRunSentinel && cfg.driver == "") {
-		state, err := readLastRunState(cfg.rootDir)
-		if err != nil {
-			log.Fatal(err)
-		}
-		if cfg.driver == "" {
-			cfg.driver = state.Driver
-		}
-		if cfg.collect == latestRunSentinel {
-			cfg.collect = state.RemoteWorkDir
-		}
-		if cfg.collectNow == latestRunSentinel {
-			cfg.collectNow = state.RemoteWorkDir
-		}
-		cfg.outDir = state.LocalRunDir
-		if cfg.sshConfig == "" {
-			cfg.sshConfig = state.SSHConfig
-		}
-		if !transferExplicit && state.TransferMode != "" {
-			cfg.transferMode = state.TransferMode
-		}
-	}
-	var hosts []string
-	if rawHosts != "" {
-		var err error
-		hosts, err = iago.ParseHosts(rawHosts, cfg.sshConfig)
-		if err != nil {
-			log.Fatalf("invalid -hosts: %v", err)
-		}
-		if len(hosts) == 0 {
-			log.Fatalf("-hosts %q matched no hosts", rawHosts)
-		}
-	}
-	var err error
-	cfg.driver, err = resolveDriverHost(cfg.driver, hosts)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	now := time.Now()
-	if cfg.outDir == "" {
-		collectPath := cfg.collect
-		if collectPath == "" {
-			collectPath = cfg.collectNow
-		}
-		cfg.outDir = resolveOutputDir(cfg.rootDir, now, cfg.sweepLabel, sweepExplicit, collectPath)
-	}
-	readOnlyMode := cfg.check || listing || cfg.explainCheck || cfg.plotDir != "" || cfg.exportCSVDir != "" || cfg.exportCompactDir != "" || cfg.verifyDir != ""
-	if collecting {
-		if err := os.MkdirAll(cfg.outDir, 0o755); err != nil {
-			log.Fatalf("output directory: %v", err)
-		}
-	} else if !readOnlyMode {
-		if err := prepareOutputDir(cfg.outDir); err != nil {
-			log.Fatalf("output directory: %v", err)
-		}
-	} else if err := os.MkdirAll(cfg.rootDir, 0o755); err != nil && listing {
-		log.Fatalf("output directory: %v", err)
-	}
-
-	return cfg, hosts
 }
 
 // customSummary renders custom dimension values for a progress line, as

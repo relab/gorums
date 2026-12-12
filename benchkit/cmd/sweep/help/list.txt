@@ -1,0 +1,9 @@
+Usage:
+  sweep list [flags] [host]
+
+List lists the active, completed, raw-pending, and recoverable detached runs
+on host. Without host, it lists the runs on the driver of the latest run
+recorded in <outdir>/.sweep-last.json.
+
+Flags:
+{{flags "outdir" "config" "remote-dir" "transfer"}}

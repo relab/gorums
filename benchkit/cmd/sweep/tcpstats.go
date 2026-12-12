@@ -18,7 +18,7 @@ import (
 // manifest. A node behind a lossy link produces no error — it just runs
 // slowly with its retransmission counters spinning — so when a run is flagged
 // degraded, its manifest already carries the evidence pointing at the sick
-// host (and the -explain triage sees it in the manifest it is handed). The
+// host (and explain sees it in the manifest it is handed). The
 // counters are host-wide, so unrelated background traffic contributes noise,
 // but a loss-induced degradation dwarfs it by orders of magnitude.
 
@@ -53,7 +53,7 @@ func parseProcNetCounters(out string) map[string]uint64 {
 // parseAllowedCounters parses the paired header/value line format of
 // /proc/net/snmp and /proc/net/netstat and returns the counters named in allow
 // as "<Prefix>.<Name>" keys. Malformed lines are skipped. Callers pass their own
-// allowlist so the manifest forensics and the -check diagnostics can select
+// allowlist so the manifest forensics and the check diagnostics can select
 // different counters from the same input.
 func parseAllowedCounters(out string, allow set.Set[string]) map[string]uint64 {
 	counters := make(map[string]uint64)

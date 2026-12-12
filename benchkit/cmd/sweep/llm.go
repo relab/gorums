@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// Provider identifiers accepted by -explain-provider. Each maps to a distinct
+// Provider identifiers accepted by explain -provider. Each maps to a distinct
 // client because the endpoints differ in both path and wire format: local uses
 // Ollama's native /api/chat API (the UiS server is proxied so that only the
 // /api/ routes are reachable; the OpenAI-compatible /v1 path returns an empty
@@ -58,7 +58,7 @@ type llmProvider interface {
 // unknown, the model is empty, or the key variable is unset.
 func newProvider(cfg *config) (llmProvider, error) {
 	if cfg.explainModel == "" {
-		return nil, fmt.Errorf("-explain-model is required (e.g. -explain-model llama3.3)")
+		return nil, fmt.Errorf("-model is required (e.g. -model llama3.3)")
 	}
 	key, err := requireKey(providerKeyEnv(cfg.explainProvider))
 	if err != nil {
@@ -72,7 +72,7 @@ func newProvider(cfg *config) (llmProvider, error) {
 	case providerClaude:
 		return &anthropicProvider{chatClient{baseURL: defaultClaudeEndpoint, apiKey: key, model: cfg.explainModel, client: http.DefaultClient}}, nil
 	default:
-		return nil, fmt.Errorf("unknown -explain-provider %q (use local, openai, or claude)", cfg.explainProvider)
+		return nil, fmt.Errorf("unknown -provider %q (use local, openai, or claude)", cfg.explainProvider)
 	}
 }
 

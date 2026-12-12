@@ -1,0 +1,28 @@
+A benchmark binary must support the flags that sweep always passes:
+  -self=host:port         this node's listen address
+  -remotes=addr,...       comma-separated peer addresses
+  -benchmarks=^name$      anchored regexp matching one escaped benchmark name
+  -workers=N              concurrent goroutines
+  -payload=N              payload size in bytes
+  -time=duration          measurement duration
+  -output=path            write the result file to this path
+
+It needs the flags that sweep passes only for a run that uses them:
+  -rate=N                 target sends/sec per node
+  -stream-mode=dedup      deduplicated streams
+  -send-queue=N           send queue size
+  -recv-queue=N           receive queue size
+  -interval=duration      event interval
+  -stats-mode=mode        aggregate store
+  -rate-step=N            ramp step
+  -rate-step-max=N        ramp ceiling
+  -cpuprofile=path        CPU profile output; with -collect-profiles
+  -memprofile=path        heap profile output; with -collect-profiles
+  -verbose                verbose logging
+  -<name>=value           one flag per -dim
+
+For example, with -workers 8 -payload 1024 -dim d=20,22 -dim ready=all,tree
+and -extra-args '-fault', each node of the run with d=20 and ready=tree starts
+as
+  benchmark -self=... -remotes=... -benchmarks='^Idea0$' -workers=8 \
+      -payload=1024 -time=10s -output=... -d=20 -ready=tree -fault

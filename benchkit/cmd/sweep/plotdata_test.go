@@ -402,7 +402,7 @@ func TestWriteCompactPlotDataEventsFile(t *testing.T) {
 	}
 }
 
-// TestPrepareCompactTransferRebuildsFromRawResults verifies the -export-compact
+// TestPrepareCompactTransferRebuildsFromRawResults verifies the export compact
 // rescue path: re-running the preparation over a work directory whose earlier
 // compact transfer predates the event streams replaces that directory, so the
 // small download carries the events without shipping the raw archive.

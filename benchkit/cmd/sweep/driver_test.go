@@ -102,22 +102,22 @@ func TestResolveDriverHost(t *testing.T) {
 }
 
 // TestExplainCheckScript verifies the remote check script exports the forwarded
-// key and invokes -explain-check with the provider and model, so the key reaches
+// key and invokes explain -check with the provider and model, so the key reaches
 // the binary without appearing in its argv.
 func TestExplainCheckScript(t *testing.T) {
 	script := explainCheckScript("/tmp/sweep-explain-check-x", "OLLAMA_API_KEY='secret'", "local", "llama3.3")
 	for _, want := range []string{
 		"export OLLAMA_API_KEY='secret'",
 		"cd '/tmp/sweep-explain-check-x'",
-		"-explain-check",
-		"-explain-provider 'local'",
-		"-explain-model 'llama3.3'",
+		"./sweep explain -check",
+		"-provider 'local'",
+		"-model 'llama3.3'",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("script missing %q:\n%s", want, script)
 		}
 	}
-	if strings.Contains(script, "secret -explain-check") {
+	if strings.Contains(script, "secret ./sweep") {
 		t.Error("key must not be passed on the command line")
 	}
 	// bash -s reads its script from stdin, which iago closes only after the
@@ -132,7 +132,7 @@ func TestDriverCheckScript(t *testing.T) {
 	script := driverCheckScript("/tmp/sweep-driver-check-x", "bb1,bb2,bb3", 9000, "", "bb1", "/local", false)
 	for _, want := range []string{
 		"cd '/tmp/sweep-driver-check-x'",
-		"-check",
+		"./sweep check",
 		"-hosts 'bb1,bb2,bb3'",
 		"-config '/tmp/sweep-driver-check-x'/ssh.config",
 		"-port 9000",
@@ -168,7 +168,7 @@ func TestDriverCheckScriptBinary(t *testing.T) {
 	}
 }
 
-// TestDriverCheckScriptStrict checks that a driver-routed -check -strict runs
+// TestDriverCheckScriptStrict checks that a driver-routed check -strict runs
 // the strict check on the driver, so busy hosts fail the launcher too.
 func TestDriverCheckScriptStrict(t *testing.T) {
 	script := driverCheckScript("/tmp/wd", "bb1", 9000, "", "bb1", "/tmp", true)
@@ -208,8 +208,7 @@ func TestRemoteSweepCommand(t *testing.T) {
 		// The sweep executable, -binary, and -config come from binDir (the
 		// driver's persistent binary cache), decoupled from wd (the run's own,
 		// timestamped work directory used only for -outdir and the ready marker).
-		"/tmp/sweep-driver-cache/sweep'",
-		"'-driven'",
+		"/tmp/sweep-driver-cache/sweep' run '-driven'",
 		"'-hosts=bb2,bb3'",
 		"'-binary=/tmp/sweep-driver-cache/benchmark'",
 		"'-config=/tmp/sweep-driver-cache/ssh.config'",
@@ -242,7 +241,7 @@ func TestRemoteSweepCommand(t *testing.T) {
 			t.Errorf("command missing %q\ngot: %s", want, cmd)
 		}
 	}
-	// -detach/-collect/-test/-build must never reach the driven sweep.
+	// -detach/-test/-build must never reach the driven sweep.
 	for _, bad := range []string{"-detach", "-collect", "-test", "-build", "-collect-profiles"} {
 		if strings.Contains(cmd, bad) {
 			t.Errorf("command should not contain %q\ngot: %s", bad, cmd)
@@ -278,46 +277,17 @@ func TestRemoteSweepCommandOmitsDefaultStreamMode(t *testing.T) {
 	}
 }
 
-func TestRemoteSweepCommandExplain(t *testing.T) {
-	cfg := &config{
-		port: 9000, duration: time.Second, sweepLabel: "e1",
-		explain: true, explainProvider: "local", explainModel: "llama3.3", explainMaxLog: 4096,
-		sweep: sweepConfig{numNodes: []int{3}, workers: []int{1}, payloads: []int{0}, rates: []int{0}, benchmarks: []string{"QuorumCall"}, reps: 1},
-	}
-	cmd := remoteSweepCommand(cfg, "/tmp/wd", "/tmp/wd", "bb1")
-	for _, want := range []string{"'-explain'", "'-explain-provider=local'", "'-explain-model=llama3.3'", "'-explain-max-log=4096'"} {
-		if !strings.Contains(cmd, want) {
-			t.Errorf("command missing %q\ngot: %s", want, cmd)
-		}
-	}
-	// The API key is never forwarded as a flag.
-	if strings.Contains(cmd, "API_KEY") || strings.Contains(cmd, "-explain-key") {
-		t.Errorf("command leaked an API key\ngot: %s", cmd)
-	}
-
-	// Without -explain, none of the flags appear.
-	cfg.explain = false
-	if got := remoteSweepCommand(cfg, "/tmp/wd", "/tmp/wd", "bb1"); strings.Contains(got, "-explain") {
-		t.Errorf("command should omit -explain when disabled\ngot: %s", got)
-	}
-}
-
 func TestDriverLLMEnv(t *testing.T) {
-	t.Run("disabled", func(t *testing.T) {
-		if got := driverLLMEnv(&config{explain: false}); got != "" {
-			t.Errorf("driverLLMEnv = %q, want empty when -explain off", got)
-		}
-	})
 	t.Run("key present", func(t *testing.T) {
 		t.Setenv(envLocalKey, "3secret3")
-		got := driverLLMEnv(&config{explain: true, explainProvider: providerLocal})
+		got := driverLLMEnv(&config{explainProvider: providerLocal})
 		if got != envLocalKey+"='3secret3'" {
 			t.Errorf("driverLLMEnv = %q, want %s='3secret3'", got, envLocalKey)
 		}
 	})
 	t.Run("key missing", func(t *testing.T) {
 		t.Setenv(envLocalKey, "")
-		if got := driverLLMEnv(&config{explain: true, explainProvider: providerLocal}); got != "" {
+		if got := driverLLMEnv(&config{explainProvider: providerLocal}); got != "" {
 			t.Errorf("driverLLMEnv = %q, want empty when key unset", got)
 		}
 	})
@@ -399,7 +369,7 @@ func TestGeneratedSSHConfig(t *testing.T) {
 	}
 }
 
-// TestChooseCollectMode verifies the -collect decision: a prior compact
+// TestChooseCollectMode verifies the collect decision: a prior compact
 // collection (the marker) means the full raw archive is wanted; otherwise a
 // present compact transfer is downloaded; and a missing compact transfer (the
 // driven sweep aborted before exporting, e.g. a netcheck failure) falls back
@@ -552,7 +522,7 @@ func TestEarlyExitMessage(t *testing.T) {
 }
 
 func TestDetachBootstrapScript(t *testing.T) {
-	s := detachBootstrapScript("/tmp/wd", "'/tmp/wd/sweep' '-driven'", "", 65536)
+	s := detachBootstrapScript("/tmp/wd", "'/tmp/wd/sweep' '-driven'", 65536)
 	for _, want := range []string{"setsid", "run.sh", "exit.code", "date '+%Y-%m-%d %H:%M:%S'", "[driver] detached sweep started in $WD", "WD='/tmp/wd'", "exec '/tmp/wd/sweep' '-driven'"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("detach bootstrap script missing %q\ngot:\n%s", want, s)
@@ -564,7 +534,7 @@ func TestDetachBootstrapScript(t *testing.T) {
 		}
 	}
 	if strings.Contains(s, "export ") {
-		t.Errorf("detach bootstrap script exports env with no envExport given:\n%s", s)
+		t.Errorf("detach bootstrap script exports env:\n%s", s)
 	}
 }
 
@@ -577,23 +547,13 @@ func TestDetachBootstrapScriptFdLimit(t *testing.T) {
 		{fdLimit: 0, want: false},
 	}
 	for _, tt := range tests {
-		s := detachBootstrapScript("/tmp/wd", "'/tmp/wd/sweep' '-driven'", "", tt.fdLimit)
+		s := detachBootstrapScript("/tmp/wd", "'/tmp/wd/sweep' '-driven'", tt.fdLimit)
 		if got := strings.Contains(s, fmt.Sprintf("ulimit -Sn %d 2>/dev/null", tt.fdLimit)); got != tt.want {
 			t.Errorf("fdLimit=%d: raises fd limit = %v, want %v\ngot:\n%s", tt.fdLimit, got, tt.want, s)
 		}
 		if !tt.want && strings.Contains(s, "ulimit") {
 			t.Errorf("fdLimit=0 raised the fd limit\ngot:\n%s", s)
 		}
-	}
-}
-
-func TestDetachBootstrapScriptEnvExport(t *testing.T) {
-	s := detachBootstrapScript("/tmp/wd", "'/tmp/wd/sweep' '-driven'", "OLLAMA_API_KEY='secret'", 65536)
-	if !strings.Contains(s, "export OLLAMA_API_KEY='secret'") {
-		t.Errorf("detach bootstrap script missing env export\ngot:\n%s", s)
-	}
-	if strings.Contains(s, "exec OLLAMA_API_KEY=") || strings.Contains(s, "-explain-key") {
-		t.Errorf("key leaked into run.sh body or argv\ngot:\n%s", s)
 	}
 }
 
@@ -640,7 +600,7 @@ func TestFileSHA256(t *testing.T) {
 	}
 }
 
-// TestDriverWaitForExit checks that -collect -wait polls until the run has
+// TestDriverWaitForExit checks that collect -wait polls until the run has
 // finished, gives up at the timeout, and reports a probe error at once.
 func TestDriverWaitForExit(t *testing.T) {
 	errProbe := errors.New("probe failed")
@@ -689,7 +649,7 @@ func TestDriverWaitForExit(t *testing.T) {
 	}
 }
 
-// TestDriverRunFinishedProbe checks the -collect -wait probe: it reports a run
+// TestDriverRunFinishedProbe checks the collect -wait probe: it reports a run
 // as finished once exit.code exists, keeps waiting while the run directory
 // exists, and stops with errRunDirGone once the directory is gone, for example
 // after an earlier collection archived it or when the path is mistyped.

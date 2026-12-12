@@ -15,7 +15,7 @@ import (
 func TestNewProvider(t *testing.T) {
 	t.Run("missing model", func(t *testing.T) {
 		if _, err := newProvider(&config{explainProvider: providerLocal}); err == nil {
-			t.Error("want error when -explain-model is empty")
+			t.Error("want error when -model is empty")
 		}
 	})
 
