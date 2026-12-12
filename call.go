@@ -11,17 +11,13 @@ import (
 // A Call may be dispatched once.
 type Call[Req, Resp proto.Message] = impl.Call[Req, Resp]
 
-// OnewayCall represents a lazily dispatched multicast or unicast call.
-// [OnewayCall.Send] and [OnewayCall.Async] each dispatch the call; invoking
-// either after the call was dispatched panics. A server handler that must
-// keep its one-way calls in FIFO order dispatches them with Send or Async
-// before [ServerContext.Release]. To wait for local stream writes to finish,
-// it uses Async and calls [OnewayAsync.Wait] after Release.
-// A call dispatched after Release may overtake the next request's call.
+// OnewayCall is the handle for a lazily dispatched one-way multicast or
+// unicast call. [impl.OnewayCall.Send] or [impl.OnewayCall.Async] dispatches
+// the call, and it can be dispatched only once.
 type OnewayCall[Req proto.Message] = impl.OnewayCall[Req]
 
-// OnewayAsync is the send-completion handle of a one-way call dispatched with
-// [OnewayCall.Async]; [OnewayAsync.Wait] returns the send error.
+// OnewayAsync is a handle returned by [impl.OnewayCall.Async].
+// See [impl.OnewayAsync.Wait].
 type OnewayAsync = impl.OnewayAsync
 
 // CallContext provides an interceptor with the context and state of a call.

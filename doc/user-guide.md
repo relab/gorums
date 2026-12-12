@@ -243,13 +243,14 @@ The one-way `WriteMulticast` method returns a `*gorums.OnewayCall[*WriteRequest]
 
 A quorum call waits for replies when a terminal method is called.
 Its `Async` method dispatches immediately and returns responses to collect later.
-A one-way call can return after queue admission or wait for the stream writes to finish:
+A one-way call dispatches when you call `Send` or `Async`.
+Use the handle returned by `Async` to wait for dispatch to finish.
 
 | Operation | Result |
 | --- | --- |
-| `client.WriteMulticast(ctx, req).Send()` | Queue-admission errors, without waiting for stream writes |
-| `h := client.WriteMulticast(ctx, req).Async()` | Dispatch immediately and retain a completion handle |
-| `h.Wait()` | Admission and stream-write errors, bounded by the context |
+| `client.WriteMulticast(ctx, req).Send()` | Errors up to and including queue admission |
+| `h := client.WriteMulticast(ctx, req).Async()` | A handle for waiting on dispatch |
+| `h.Wait()` | Any errors from queue admission or from writing queued calls to the local stream |
 
 For a quorum call, `Async` returns a `*gorums.Responses`, which has all the terminal methods.
 For a one-way call, it returns a `*gorums.OnewayAsync`.
@@ -345,7 +346,8 @@ type StorageServer interface {
 ```
 
 Unicast and multicast server methods return no response or error.
-On the client side, a one-way call fails only if a request could not be sent; it does not return the result of the server handler.
+On the client side, `Send` reports errors up to and including queue admission.
+The handle returned by `Async` lets you use `Wait` to also check for errors from writing queued calls to the local stream.
 
 **Note:**
 You may decide to keep the `.proto` file and the generated `.pb.go` files in a separate directory/package and import that package (the generated Gorums API) into your application.
@@ -902,7 +904,7 @@ Understanding when messages are actually sent matters for ordering and for reaso
 **Quorum calls are lazy.** A quorum call is not dispatched until the caller calls a terminal method (`First`, `Majority`, `All`, `Threshold`, `Aggregate`, `Reduce`, `Matching`), `Async`, or `Correctable`, or ranges over `.Results()`.
 So interceptors attached with `Intercept` can transform the requests before any message is sent.
 
-**Async sends immediately.** `Async()` sends the requests before it returns.
+**Async dispatches immediately.** `Async()` starts dispatch before it returns.
 This preserves message ordering when one goroutine issues several calls in sequence:
 
 ```go
@@ -915,40 +917,40 @@ _, _ = b.Majority()
 
 Collecting the replies one call after the other takes about as long as the slowest call, because the replies of both calls arrive in their buffers at the same time.
 
-**Multicast and unicast follow the same pattern.** A one-way call is not dispatched until the caller calls `Send` or `Async`.
-If the caller drops the handle without calling either method, the call is never dispatched.
-`Send` returns after attempting admission to every destination.
-A full destination queue fails with `ErrSendQueueFull`, while fan-out continues to the remaining destinations.
-Multicast can partially succeed; its error holds the failures for rejected destinations.
-Accepted requests retain their dispatch order.
-`Wait` also collects later stream-write failures.
-A successful stream write confirms local transport completion, without confirming remote receipt or handler execution.
-For a self-call, completion means admission to the local handler queue.
-`Node.LastErr` provides current stream-health diagnostics for callers using `Send`; it cannot identify the outcome of a particular message.
-`Send` and `Wait` cannot report errors from remote handler execution, because a one-way call has no application reply.
-If the caller drops the `*OnewayAsync` handle without calling `Wait`, the sends still complete, but their errors are lost.
+**Multicast and unicast dispatch on Send or Async.** Call `Send` or `Async` to dispatch a one-way call to each destination.
+A destination whose send queue is full rejects the call with `ErrSendQueueFull`, and Gorums continues with the remaining destinations.
+A multicast returns a per-node error for each rejection.
+At each destination, handlers start in send order for requests on the same stream.
+See [Ordering Across Streams](#ordering-across-streams).
+
+`Send` reports errors up to and including queue admission.
+Queued calls may still be waiting to be dispatched when `Send` returns.
+`Async` returns a handle whose `Wait` method reports any errors from queue admission or from writing queued calls to the local stream.
+Dispatch ends at the local transport.
+One-way calls have no application reply.
+For stream-health diagnostics, use `Node.LastErr` on the destination node.
+Keep the handle from `Async` if you need its errors.
 
 Choose how to send the request:
 
 | Application need | Operation |
 | --- | --- |
-| Continue after queue admission | `Send()` |
-| Wait for stream writes | `Async()`, then `Wait()` |
+| Continue without waiting for dispatch | `Send()` |
+| Wait for dispatch | `Async()`, then `Wait()` |
 | Cancel queued requests | `Async()` |
 
 `Send` fits protocol event loops, ordered one-way relays, and periodic state dissemination.
 For example, a consensus core can record rejected destinations and release its state lock while Gorums transmits the accepted requests.
 The application uses later protocol replies, timeouts, or periodic updates to recover missed messages.
 
-Use `Async` followed by `Wait` when the next operation depends on finishing local stream writes, or to pace the number of outstanding writes.
+Use `Async` followed by `Wait` when the next operation depends on dispatch finishing, or to pace the number of outstanding writes.
 `Async` also lets context cancellation withdraw queued requests, whether the caller keeps or discards the handle.
 
 Gorums serializes requests on the caller's goroutine, and `Intercept` calls application-supplied `MapRequest` functions on that goroutine too.
 When sending while holding a protocol lock, large messages and slow `MapRequest` functions extend the time that the application holds the lock.
 
-The server still replies with an error if it cannot run the handler: it has no handler for the method, or it cannot decode the request.
-For a one-way call, this reply arrives after `Send` or `Wait` returned, so it does not change their result.
-Instead, `Node.UnmatchedErrors` counts these replies for each node.
+The server can reply with an error if it has no handler for the method or cannot decode the request.
+For a one-way call, the client records these replies in `Node.UnmatchedErrors` on the destination node.
 To see them while debugging, set a logger with `gorums.WithDialLogger`.
 The configuration then logs each reply with the node ID, the method, the message ID, and the error:
 
@@ -961,7 +963,7 @@ cfg, closeFn, err := gorums.NewConfig(nodes,
 The count also includes an error reply to a two-way call that ended before its reply arrived.
 A count of zero does not show that the server received a message or ran its handler; one-way calls have no acknowledgements.
 
-`Send` checks the context only before dispatch.
+`Send` checks the context before dispatch.
 If the context has already ended, `Send` returns its error and sends nothing.
 A call without a target fails with `ErrNoNode` or `ErrEmptyConfig` even then, as for every call type.
 A request that `Send` accepted stays queued when the context ends later, so a deferred `cancel()` is safe:
@@ -974,14 +976,15 @@ return client.WriteMulticast(ctx, req).Send()
 
 For `Async`, the context bounds the call until its stream writes complete.
 If the context has already ended, the call sends nothing, and `Wait` returns the context error.
-A request that still waits in the queue when the context ends is discarded.
+When the context ends, Gorums discards calls still in a send queue.
+Some calls may still reach their handlers after cancellation.
 Use `Async` to withdraw queued requests, for example with a context that ends with a protocol round.
 A self-call that `Async` dispatched passes this context to its handler, so the context can end before the handler runs.
 
 `Wait` can block on a stalled destination until the context ends.
 Do not call it while holding a lock needed for protocol progress.
-When the context ends first, `Wait` on a unicast returns the context error.
-`Wait` on a multicast returns a `QuorumCallError` that holds the errors known so far, and the context error for each node that has not yet written the request.
+When the context ends during the wait, `Wait` returns the context error for a pending unicast.
+For a multicast, the `QuorumCallError` holds the errors known so far and the context error for each destination whose dispatch is still pending.
 So `errors.Is(err, context.DeadlineExceeded)` is true after a timeout, and `NodeErrors` shows which nodes rejected the request and which nodes stalled:
 
 ```go
@@ -1014,12 +1017,12 @@ For details, see [Request Ordering and ServerContext.Release](#request-ordering-
 
 Summary:
 
-| Call type             | When messages are sent                                   |
+| Call type             | When Gorums starts dispatch                              |
 | --------------------- | -------------------------------------------------------- |
 | Quorum call           | On a terminal method, `Correctable`, or `Results` (lazy) |
-| Quorum call, `Async`  | Immediately, before `Async` returns                      |
+| Quorum call, `Async`  | Before `Async` returns                                   |
 | One-way call          | On `Send` (lazy)                                         |
-| One-way call, `Async` | Immediately, before `Async` returns                      |
+| One-way call, `Async` | Before `Async` returns                                   |
 
 **A cancelled call leaves the node's stream intact.**
 When a call's context ends, the call returns, but the request may still be sent if it was already queued or in flight, and a late reply is discarded.

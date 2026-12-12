@@ -17,8 +17,8 @@ import (
 	pb "google.golang.org/protobuf/types/known/wrapperspb"
 )
 
-// TestCallAdmission separates queue admission from stream completion under
-// backpressure, including a multicast with one saturated destination.
+// TestCallAdmission holds one write in progress with a gated stream so it
+// can fill the queue and check admission before the transport reports completion.
 func TestCallAdmission(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		name := "Complete"
@@ -35,7 +35,6 @@ func TestCallAdmission(t *testing.T) {
 				node := conn.NewNodeForTest(1, tr)
 				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
-				// Async must return before the gated stream write completes.
 				h := Unicast(ctx, node, pb.String("first"), "test").Async()
 				select {
 				case <-gated.Entered():
