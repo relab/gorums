@@ -13,15 +13,10 @@ var unicastComment = `
 {{$comments := .Method.Comments.Leading}}
 {{if ne $comments ""}}
 {{$comments -}}
-{{else}}
-// {{$method}} returns a one-way call handle for the client's node.
-// The call has no application reply.
 //
-// To dispatch the call, use Send or Async. Send reports errors up to and
-// including queue admission. Async returns a handle whose Wait method reports
-// any error from queue admission or from writing the queued call to the local
-// stream.
 {{end -}}
+// {{$method}} is a unicast on the client's node.
+// See [{{$onewayCall}}] for dispatch and errors.
 //
 // Example:
 //

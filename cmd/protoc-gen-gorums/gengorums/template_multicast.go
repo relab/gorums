@@ -16,19 +16,13 @@ var multicastComment = `
 {{$comments := .Method.Comments.Leading}}
 {{if ne $comments ""}}
 {{$comments -}}
-{{else}}
-// {{$method}} returns a one-way call handle for the client's configuration.
-// The call has no application reply.
+//
+{{end -}}
+// {{$method}} is a multicast on the client's configuration.
 {{- if isScatter .Method}}
 // Use {{$scatterName}} to send a different message to each node.
 {{- end}}
-//
-// To dispatch the call, use Send or Async. If a destination rejects the call,
-// Gorums continues with the remaining destinations. Send reports errors up to
-// and including queue admission. Async returns a handle whose Wait method
-// reports any errors from queue admission or from writing queued calls to the
-// local stream.
-{{end -}}
+// See [{{$onewayCall}}] for dispatch and errors.
 //
 // Example:
 //

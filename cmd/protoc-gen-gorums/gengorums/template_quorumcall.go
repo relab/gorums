@@ -16,15 +16,14 @@ var quorumCallComment = `
 {{$comments := .Method.Comments.Leading}}
 {{if ne $comments ""}}
 {{$comments -}}
-{{else}}
-// {{$method}} returns a quorum-call handle for the client's configuration.
-// A terminal method such as Majority(), First(), or Threshold(n) dispatches
-// the call and retrieves the aggregated result.
+//
+{{end -}}
+// {{$method}} is a quorum call on the client's configuration.
+// See [{{$call}}] for dispatch, results, and errors.
 //
 // Example:
 //
 //	resp, err := client.{{$method}}(ctx, in).Majority()
-{{end -}}
 {{end -}}
 `
 
@@ -98,17 +97,16 @@ var quorumCallStreamComment = `
 {{$comments := .Method.Comments.Leading}}
 {{if ne $comments ""}}
 {{$comments -}}
-{{else}}
-// {{$method}} returns a streaming quorum-call handle for the client's
-// configuration. The server can send multiple responses, and the response
-// iterator continues until the context is canceled.
+//
+{{end -}}
+// {{$method}} is a streaming quorum call on the client's configuration.
+// See [{{$call}}] for dispatch, results, and errors.
 //
 // Example:
 //
 //	corr := client.{{$method}}(ctx, in).Correctable(2)
 //	<-corr.Watch(2)
 //	resp, level, err := corr.Get()
-{{end -}}
 {{end -}}
 `
 
