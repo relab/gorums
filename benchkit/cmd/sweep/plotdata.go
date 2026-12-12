@@ -966,8 +966,10 @@ func prepareCompactTransfer(outdir string, includeProfiles bool) (compactTransfe
 	if _, err := copyGlob(filepath.Join(outdir, "*"+manifestSuffix), dst); err != nil {
 		return summary, err
 	}
-	if err := copyIfExists(filepath.Join(outdir, "sweep.log"), filepath.Join(dst, "sweep.log")); err != nil {
-		return summary, err
+	for _, name := range []string{"sweep.log", planFile} {
+		if err := copyIfExists(filepath.Join(outdir, name), filepath.Join(dst, name)); err != nil {
+			return summary, err
+		}
 	}
 	if err := copyDirIfExists(filepath.Join(outdir, logSubdir), filepath.Join(dst, logSubdir)); err != nil {
 		return summary, err

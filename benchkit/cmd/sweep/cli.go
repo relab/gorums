@@ -145,8 +145,7 @@ func definePlot(fs *flag.FlagSet, cfg *config, _ *inputs) {
 	fs.Var(stringListFlag(&cfg.excludeDims), "exclude", "comma-separated DIM=VALUE tokens to drop (DIM: benchmark, nodes, workers, payload, rate, send_queue, recv_queue, stream_mode, or a -dim name)")
 }
 
-func defineVerify(fs *flag.FlagSet, cfg *config, in *inputs) {
-	defineDimensionFlags(fs, cfg, in)
+func defineVerify(fs *flag.FlagSet, cfg *config, _ *inputs) {
 	fs.StringVar(&cfg.summaryPath, "summary", "", "also write the Markdown verdict to this file")
 	fs.DurationVar(&cfg.maxDrift, "max-drift", time.Millisecond, "the largest allowed absolute clock drift in the node logs")
 }
@@ -182,8 +181,7 @@ func defineBinaryFlags(fs *flag.FlagSet, cfg *config) {
 }
 
 // defineDimensionFlags registers the sweep dimensions and the flags that name
-// a sweep's runs. run uses them to launch the runs, and verify uses them to
-// know which runs to expect.
+// a sweep's runs.
 func defineDimensionFlags(fs *flag.FlagSet, cfg *config, in *inputs) {
 	fs.Var(intListFlag(&cfg.sweep.numNodes), "n", "comma-separated node counts to sweep")
 	fs.Var(intListFlag(&cfg.sweep.workers), "workers", "comma-separated worker counts to sweep")
@@ -363,8 +361,6 @@ func resolveArgs(cfg *config, in *inputs, cmd command, args []string, explicit m
 		cfg.plotDir = arg
 	case "verify":
 		cfg.verifyDir = arg
-		applyTestMode(cfg, in.testN, explicit["sweep"], explicit["benchmarks"])
-		cfg.verifyHosts = in.testN
 	case "export":
 		if in.profiles && cfg.exportKind != "compact" {
 			return nil, errors.New("-profiles applies only to export compact")
@@ -421,7 +417,7 @@ func resolveArgs(cfg *config, in *inputs, cmd command, args []string, explicit m
 	switch cmd.name {
 	case "run":
 		if cfg.outDir == "" {
-			cfg.outDir = resolveOutputDir(cfg.rootDir, time.Now(), cfg.sweepLabel, explicit["sweep"] || in.testN > 0, "")
+			cfg.outDir = resolveOutputDir(cfg.rootDir, time.Now(), cfg.sweepLabel, explicit["sweep"], "")
 		}
 		if err := prepareOutputDir(cfg.outDir); err != nil {
 			return nil, fmt.Errorf("output directory: %w", err)
@@ -445,7 +441,8 @@ func resolveArgs(cfg *config, in *inputs, cmd command, args []string, explicit m
 	return hosts, nil
 }
 
-// resolveRun checks the run flags and applies -test.
+// resolveRun checks the run flags and applies -test. It records in explicit
+// whether the label names the run directory.
 func resolveRun(cfg *config, in *inputs, explicit map[string]bool) error {
 	if in.rawHosts == "" {
 		return hostsRequired()
@@ -462,7 +459,7 @@ func resolveRun(cfg *config, in *inputs, explicit map[string]bool) error {
 	if err := validateDimensionArgs(cfg.sweep.dims, cfg.extraArgs); err != nil {
 		return err
 	}
-	applyTestMode(cfg, in.testN, explicit["sweep"], explicit["benchmarks"])
+	explicit["sweep"] = applyTestMode(cfg, in.testN, explicit["sweep"], explicit["benchmarks"])
 	// A custom binary or build command may provide different benchmark names.
 	// The built-in binary always runs each host in distributed symmetric mode.
 	if cfg.binaryPath == "" && cfg.buildCmd == "" {

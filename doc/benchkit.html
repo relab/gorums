@@ -1620,7 +1620,7 @@ results, err := p.Run(ctx, sel, w, opts)
                 <tr><th style="width:22%">Flag</th><th style="width:16%">Default</th><th>Meaning</th></tr>
             </thead>
             <tbody>
-                <tr><td colspan="3"><strong>Swept dimensions</strong> (<code>run</code>, <code>verify</code>) — comma-separated lists; the Cartesian product defines the runs</td></tr>
+                <tr><td colspan="3"><strong>Swept dimensions</strong> (<code>run</code>) — comma-separated lists; the Cartesian product defines the runs</td></tr>
                 <tr><td><code>-n</code></td><td><code>9</code></td><td>Node counts to sweep.</td></tr>
                 <tr><td><code>-workers</code></td><td><code>1</code></td><td>Worker counts to sweep.</td></tr>
                 <tr><td><code>-payload</code></td><td><code>0</code></td><td>Payload sizes (bytes) to sweep.</td></tr>
@@ -1673,9 +1673,11 @@ results, err := p.Run(ctx, sel, w, opts)
                 <tr><td><code>-profiles</code></td><td><code>false</code></td><td>Include the collected CPU and heap profiles.</td></tr>
             </tbody>
         </table>
-        <p>Verify passes when every expected run (from the same sweep dimensions as the launch, <code>-dim</code>
-            included) that the binary ran succeeded on N distinct hosts (<code>-test N</code>), no unexpected run is
-            present, <code>report/agg.csv</code> has a row with throughput and a p50 latency for every configuration
+        <p>A run writes its plan, the label, the sweep dimensions, and the number of benchmark hosts, to
+            <code>plan.json</code> in its run directory, and a collect downloads it with the results. Verify reads the
+            expected runs from that plan. It passes when every expected run that the binary ran succeeded, a run with
+            <em>N</em> nodes used min(<em>N</em>, <em>H</em>) distinct hosts, where <em>H</em> is the number of
+            benchmark hosts in the plan, no unexpected run is present, <code>report/agg.csv</code> has a row with throughput and a p50 latency for every configuration
             that the binary ran, at least one run succeeded, and the clock drift in the node logs is at most
             <code>-max-drift</code>.</p>
         <p class="small">Three internal flags (<code>run -driven</code>, <code>run -ready-marker</code>, and
@@ -1793,7 +1795,7 @@ results, err := p.Run(ctx, sel, w, opts)
             them plus a generated SSH config to the driver, and starts <code>sweep</code> there with the internal
             <code>run -driven</code> flag. The driver then does all the per-node SSH over the LAN.
             The launcher confirms startup and exits; run <code>sweep collect</code> after completion to download the compact transfer directory:
-            manifests, logs, <code>plotdata/plotdata.binpb</code>, <code>plotdata/events.binpb</code>, and any
+            manifests, logs, <code>plan.json</code>, <code>plotdata/plotdata.binpb</code>, <code>plotdata/events.binpb</code>, and any
             failed-run <code>.binpb</code> files.
             Successful raw <code>.binpb</code> files remain in the driver work directory until explicitly collected.</p>
         <p>At launch, sweep creates the concrete local output directory and writes <code>sweep.sh</code>,
