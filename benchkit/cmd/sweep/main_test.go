@@ -99,7 +99,10 @@ func TestMainParseFlags(t *testing.T) {
 		check, list, explainCheck            bool
 		label                                string // "" = not checked
 		verifyHosts                          int
+		emptyOutdir                          bool // the parser leaves -outdir empty
 	}{
+		// -export-compact needs no -hosts and creates no run directory.
+		{name: "ExportCompactWithoutHosts", args: []string{"-export-compact", "/remote/work"}, emptyOutdir: true},
 		// -verify needs no -hosts; -test N sets the expected host count, and an
 		// explicit -sweep label is kept, so the verifier finds the run's files.
 		{name: "VerifyWithoutHosts", args: []string{"-verify", "/collected/run", "-test", "9", "-sweep", "release-smoke"}, label: "release-smoke", verifyHosts: 9},
@@ -174,6 +177,11 @@ func TestMainParseFlags(t *testing.T) {
 			}
 			if tt.saved && tt.driver == state.Driver && (got.OutDir != state.LocalRunDir || got.SSHConfig != state.SSHConfig || got.Transfer != state.TransferMode) {
 				t.Fatalf("saved recovery settings not restored: %+v", got)
+			}
+			if tt.emptyOutdir {
+				if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+					t.Fatalf("-outdir entries = %v, %v; want none", entries, err)
+				}
 			}
 			if tt.label != "" && (got.Label != tt.label || got.VerifyHosts != tt.verifyHosts) {
 				t.Fatalf("label, verify hosts = %q, %d; want %q, %d", got.Label, got.VerifyHosts, tt.label, tt.verifyHosts)
