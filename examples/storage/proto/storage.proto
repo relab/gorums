@@ -12,52 +12,47 @@ import "gorums.proto";
 
 // Storage is a simple key-value storage service
 service Storage {
-  // ReadRPC executes a Read RPC on a single node and
-  // returns the value for the provided key.
+  // ReadRPC returns the value for the provided key.
   rpc ReadRPC(ReadRequest) returns (ReadResponse) {}
 
-  // WriteRPC executes a Write RPC on a single node and
-  // returns true if the value was updated.
+  // WriteRPC writes a value. It returns true if the value was updated.
   rpc WriteRPC(WriteRequest) returns (WriteResponse) {}
 
-  // WriteUnicast executes a one-way Write unicast call on a single node.
-  // It does not wait for a response.
+  // WriteUnicast writes a value.
   rpc WriteUnicast(WriteRequest) returns (google.protobuf.Empty) {
     option (gorums.unicast) = true;
   }
 
-  // WriteMulticast executes a Write multicast call on a configuration of nodes.
-  // It does not wait for any responses.
+  // WriteMulticast writes a value.
   rpc WriteMulticast(WriteRequest) returns (google.protobuf.Empty) {
     option (gorums.multicast) = true;
   }
 
-  // ReadQC executes a Read quorum call on a configuration of nodes and
-  // returns the most recent value.
+  // ReadQC returns the most recent value.
   rpc ReadQC(ReadRequest) returns (ReadResponse) {
     option (gorums.quorumcall) = true;
   }
 
-  // WriteQC executes a Write quorum call on a configuration of nodes and
-  // returns true if a majority of nodes were updated.
+  // WriteQC writes a value. It returns true if a majority of nodes were
+  // updated.
   rpc WriteQC(WriteRequest) returns (WriteResponse) {
     option (gorums.quorumcall) = true;
   }
 
-  // ReadNestedQC executes a quorum call where each server handler performs
-  // a nested quorum call using ServerContext.PeerConfig().
+  // ReadNestedQC reads a value. Each server handler performs a nested quorum
+  // call using ServerContext.PeerConfig().
   rpc ReadNestedQC(ReadRequest) returns (ReadResponse) {
     option (gorums.quorumcall) = true;
   }
 
-  // WriteNestedMulticast executes a quorum call where each server handler
-  // performs a nested multicast using ServerContext.PeerConfig().
+  // WriteNestedMulticast writes a value. Each server handler performs a nested
+  // multicast using ServerContext.PeerConfig().
   rpc WriteNestedMulticast(WriteRequest) returns (WriteResponse) {
     option (gorums.quorumcall) = true;
   }
 
-  // ReadCorrectable executes a quorum call that supports correctable responses.
-  // It returns a stream of ReadResponse as multiple nodes respond or updates occur.
+  // ReadCorrectable returns a stream of ReadResponse as multiple nodes respond
+  // or updates occur.
   rpc ReadCorrectable(ReadRequest) returns (stream ReadResponse) {
     option (gorums.quorumcall) = true;
   }

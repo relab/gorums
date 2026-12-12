@@ -30,8 +30,7 @@ var _ emptypb.Empty
 //
 // Storage is a simple key-value storage service
 type StorageClient interface {
-	// WriteMulticast executes a Write multicast call on a configuration of nodes.
-	// It does not wait for any responses.
+	// WriteMulticast writes a value.
 	//
 	// WriteMulticast is a multicast on the client's configuration.
 	// See [gorums.OnewayCall] for dispatch and errors.
@@ -46,8 +45,7 @@ type StorageClient interface {
 	//	err = h.Wait()
 	WriteMulticast(ctx context.Context, in *WriteRequest) *gorums.OnewayCall[*WriteRequest]
 
-	// ReadQC executes a Read quorum call on a configuration of nodes and
-	// returns the most recent value.
+	// ReadQC returns the most recent value.
 	//
 	// ReadQC is a quorum call on the client's configuration.
 	// See [gorums.Call] for dispatch, results, and errors.
@@ -57,8 +55,8 @@ type StorageClient interface {
 	//	resp, err := client.ReadQC(ctx, in).Majority()
 	ReadQC(ctx context.Context, in *ReadRequest) *gorums.Call[*ReadRequest, *ReadResponse]
 
-	// WriteQC executes a Write quorum call on a configuration of nodes and
-	// returns true if a majority of nodes were updated.
+	// WriteQC writes a value. It returns true if a majority of nodes were
+	// updated.
 	//
 	// WriteQC is a quorum call on the client's configuration.
 	// See [gorums.Call] for dispatch, results, and errors.
@@ -68,8 +66,8 @@ type StorageClient interface {
 	//	resp, err := client.WriteQC(ctx, in).Majority()
 	WriteQC(ctx context.Context, in *WriteRequest) *gorums.Call[*WriteRequest, *WriteResponse]
 
-	// ReadNestedQC executes a quorum call where each server handler performs
-	// a nested quorum call using ServerContext.PeerConfig().
+	// ReadNestedQC reads a value. Each server handler performs a nested quorum
+	// call using ServerContext.PeerConfig().
 	//
 	// ReadNestedQC is a quorum call on the client's configuration.
 	// See [gorums.Call] for dispatch, results, and errors.
@@ -79,8 +77,8 @@ type StorageClient interface {
 	//	resp, err := client.ReadNestedQC(ctx, in).Majority()
 	ReadNestedQC(ctx context.Context, in *ReadRequest) *gorums.Call[*ReadRequest, *ReadResponse]
 
-	// WriteNestedMulticast executes a quorum call where each server handler
-	// performs a nested multicast using ServerContext.PeerConfig().
+	// WriteNestedMulticast writes a value. Each server handler performs a nested
+	// multicast using ServerContext.PeerConfig().
 	//
 	// WriteNestedMulticast is a quorum call on the client's configuration.
 	// See [gorums.Call] for dispatch, results, and errors.
@@ -90,8 +88,8 @@ type StorageClient interface {
 	//	resp, err := client.WriteNestedMulticast(ctx, in).Majority()
 	WriteNestedMulticast(ctx context.Context, in *WriteRequest) *gorums.Call[*WriteRequest, *WriteResponse]
 
-	// ReadCorrectable executes a quorum call that supports correctable responses.
-	// It returns a stream of ReadResponse as multiple nodes respond or updates occur.
+	// ReadCorrectable returns a stream of ReadResponse as multiple nodes respond
+	// or updates occur.
 	//
 	// ReadCorrectable is a streaming quorum call on the client's configuration.
 	// See [gorums.Call] for dispatch, results, and errors.
@@ -120,8 +118,7 @@ type storageClient struct {
 //
 // Storage is a simple key-value storage service
 type StorageNodeClient interface {
-	// ReadRPC executes a Read RPC on a single node and
-	// returns the value for the provided key.
+	// ReadRPC returns the value for the provided key.
 	//
 	// ReadRPC is a remote call on the client's node.
 	//
@@ -130,8 +127,7 @@ type StorageNodeClient interface {
 	//	resp, err := nodeClient.ReadRPC(ctx, in)
 	ReadRPC(ctx context.Context, in *ReadRequest) (*ReadResponse, error)
 
-	// WriteRPC executes a Write RPC on a single node and
-	// returns true if the value was updated.
+	// WriteRPC writes a value. It returns true if the value was updated.
 	//
 	// WriteRPC is a remote call on the client's node.
 	//
@@ -140,8 +136,7 @@ type StorageNodeClient interface {
 	//	resp, err := nodeClient.WriteRPC(ctx, in)
 	WriteRPC(ctx context.Context, in *WriteRequest) (*WriteResponse, error)
 
-	// WriteUnicast executes a one-way Write unicast call on a single node.
-	// It does not wait for a response.
+	// WriteUnicast writes a value.
 	//
 	// WriteUnicast is a unicast on the client's node.
 	// See [gorums.OnewayCall] for dispatch and errors.
