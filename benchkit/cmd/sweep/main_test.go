@@ -190,6 +190,45 @@ func TestMainParseFlags(t *testing.T) {
 	}
 }
 
+// TestMainUsage checks the help paths of the CLI parser in a child process:
+// -h prints the full help and exits 0, and an unknown flag prints only the
+// one-line synopsis and exits 2.
+func TestMainUsage(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name     string
+		arg      string
+		wantCode int
+		want     string
+		wantFull bool
+	}{
+		{name: "Help", arg: "-h", wantCode: 0, want: "Sweep dimensions:", wantFull: true},
+		{name: "UnknownFlag", arg: "-nosuch", wantCode: 2, want: "run 'sweep -h' for help"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := exec.Command(exe, "-test.run=^TestMainParseFlags$", "--", tt.arg)
+			cmd.Env = append(os.Environ(), "SWEEP_TEST_PARSE_FLAGS=1")
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			err := cmd.Run()
+			if code := cmd.ProcessState.ExitCode(); code != tt.wantCode {
+				t.Fatalf("exit code = %d (%v), want %d\n%s", code, err, tt.wantCode, stderr.String())
+			}
+			out := stderr.String()
+			if !strings.Contains(out, tt.want) {
+				t.Errorf("stderr lacks %q:\n%s", tt.want, out)
+			}
+			if full := strings.Contains(out, "Detached runs:"); full != tt.wantFull {
+				t.Errorf("full help printed = %v, want %v:\n%s", full, tt.wantFull, out)
+			}
+		})
+	}
+}
+
 func TestMainApplyTestMode(t *testing.T) {
 	newCfg := func(label string, benchmarks ...string) *config {
 		return &config{
