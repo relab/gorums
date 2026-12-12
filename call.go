@@ -7,6 +7,10 @@ import (
 )
 
 // Call represents a lazily dispatched quorum call.
+// A terminal method such as Majority(), First(), or Threshold(n) dispatches
+// the call and retrieves the aggregated result. In a streaming quorum call,
+// the server can send multiple responses, and the response iterator continues
+// until the context is canceled.
 // Register interceptors with [Call.Intercept] before the call is dispatched.
 // A Call may be dispatched once.
 type Call[Req, Resp proto.Message] = impl.Call[Req, Resp]

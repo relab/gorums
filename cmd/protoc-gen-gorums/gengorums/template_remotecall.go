@@ -5,14 +5,13 @@ var remoteCallComment = `
 {{$comments := .Method.Comments.Leading}}
 {{if ne $comments ""}}
 {{$comments -}}
-{{else}}
-// {{$method}} executes a remote call on the client's node and returns its
-// reply.
+//
+{{end -}}
+// {{$method}} is a remote call on the client's node.
 //
 // Example:
 //
 //	resp, err := nodeClient.{{$method}}(ctx, in)
-{{end -}}
 {{end -}}
 `
 
