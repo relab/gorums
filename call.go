@@ -6,9 +6,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Call represents a lazily dispatched quorum call.
-// A terminal method such as Majority(), First(), or Threshold(n) dispatches
-// the call and retrieves the aggregated result. In a streaming quorum call,
+// Call is the handle for a lazily dispatched quorum call.
+// A terminal method such as Majority, First, or Threshold dispatches
+// the call and returns its result. In a streaming quorum call,
 // the server can send multiple responses, and the response iterator continues
 // until the context is canceled or the caller stops iterating.
 // Register interceptors with [Call.Intercept] before the call is dispatched.
@@ -30,7 +30,7 @@ type OnewayAsync = impl.OnewayAsync
 // [CallContext.Node], and [CallContext.Size].
 type CallContext[Req, Resp proto.Message] = impl.CallContext[Req, Resp]
 
-// ClientInterceptor transforms a call's request or response sequence.
+// ClientInterceptor can change a call's requests and transform its responses.
 type ClientInterceptor[Req, Resp proto.Message] = impl.ClientInterceptor[Req, Resp]
 
 // MapRequest returns an interceptor that sets the request of each node to
@@ -40,12 +40,15 @@ func MapRequest[Req, Resp proto.Message](fn func(Req, *Node) Req) ClientIntercep
 	return impl.MapRequest[Req, Resp](fn)
 }
 
-// MapResponse returns an interceptor that transforms each successful response.
+// MapResponse returns an interceptor that replaces each successful response
+// with fn(resp, node). Node errors pass through unchanged.
 func MapResponse[Req, Resp proto.Message](fn func(Resp, *Node) Resp) ClientInterceptor[Req, Resp] {
 	return impl.MapResponse[Req](fn)
 }
 
-// Responses provides response iteration and aggregation for a quorum call.
+// Responses holds the responses of a quorum call. A terminal method such as
+// First, Majority, or Threshold waits for enough responses and returns the
+// result, and [Responses.Results] yields each response as it arrives.
 type Responses[Resp proto.Message] = impl.Responses[Resp]
 
 // Agreement contains a representative value and the successful node
@@ -53,7 +56,8 @@ type Responses[Resp proto.Message] = impl.Responses[Resp]
 // [Responses.Matching] returns an Agreement.
 type Agreement[Resp proto.Message] = impl.Agreement[Resp]
 
-// Correctable represents the progressive result of a correctable quorum call.
+// Correctable is the result of a quorum call that updates as responses arrive.
+// Its level is the number of successful responses so far.
 type Correctable[Resp any] = impl.Correctable[Resp]
 
 // ResponseSeq yields the responses from a quorum call.
