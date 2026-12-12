@@ -20,7 +20,7 @@ type verifyFixture struct {
 	specs     []runSpec
 	hosts     []string                // host:port per node, shared by all runs
 	manifests map[string]*runManifest // by run base; nil entry = no manifest
-	snapshot  map[string]*runManifest // by run base, under snapshot/ (a -collect-now copy)
+	snapshot  map[string]*runManifest // by run base, under snapshot/ (a collect -now copy)
 	raw       map[string]string       // file name → contents, at the top level
 	agg       []aggRunRecord
 	noAgg     bool
@@ -267,7 +267,7 @@ func TestVerifyRun(t *testing.T) {
 			criterion: "runs", detail: "no agg.csv row",
 		},
 		{
-			// A -collect-now snapshot left under snapshot/ is stale; the
+			// A collect -now snapshot left under snapshot/ is stale; the
 			// top-level manifest is the final one. "test" sorts after "snapshot".
 			name:  "StaleSnapshotCopy",
 			label: "test",
@@ -359,7 +359,7 @@ func TestVerifySummaryPass(t *testing.T) {
 	}
 }
 
-// TestVerifyMode runs the -verify mode as the CLI does: the expected runs come
+// TestVerifyMode runs the verify command as the CLI does: the expected runs come
 // from the same sweep flags (-test 3, -benchmarks, -stream-mode, -sweep).
 func TestVerifyMode(t *testing.T) {
 	newCfg := func(dir, summary string) *config {
@@ -400,7 +400,7 @@ func TestVerifyMode(t *testing.T) {
 	})
 }
 
-// TestVerifyRunCustomDimensions verifies that -verify expects one run per
+// TestVerifyRunCustomDimensions verifies that verify expects one run per
 // combination of the custom dimension values and matches each agg.csv row by
 // its custom columns too.
 func TestVerifyRunCustomDimensions(t *testing.T) {
@@ -444,7 +444,7 @@ func TestVerifyRunCustomDimensions(t *testing.T) {
 	}
 }
 
-// TestVerifyRunSkippedRuns verifies that -verify accepts a run the binary
+// TestVerifyRunSkippedRuns verifies that verify accepts a run the binary
 // skipped, without an agg.csv row for it, but fails when every run was skipped.
 func TestVerifyRunSkippedRuns(t *testing.T) {
 	f := newVerifyFixture("SymmetricQuorumCall")

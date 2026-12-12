@@ -870,7 +870,7 @@ func plotNodeRows(pd *benchkit.PlotData) []plotNodeRow {
 // instead of one row per CDF point. The named metrics follow, one column group
 // per metric, sorted by name. A node that recorded no latency has empty
 // latency fields, and a node that did not record a metric has empty fields
-// for it. It is the -export-csv counterpart to the compact plotdata.binpb, not
+// for it. It is the export csv counterpart to the compact plotdata.binpb, not
 // part of the report render path.
 func writePlotNodesCSV(path string, rows []plotNodeRow) error {
 	schema := schemaOf(rows, func(r plotNodeRow) benchkit.Dimensions { return r.Dimensions })

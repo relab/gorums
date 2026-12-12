@@ -315,7 +315,7 @@ func TestFormatSkew(t *testing.T) {
 
 // TestPrintDiagTableReturnsCounts verifies that printDiagTable reports how many
 // hosts were unreachable, had busy ports, or had lingering processes, the
-// signal checkHosts uses to fail -check loudly instead of always reporting
+// signal checkHosts uses to fail check loudly instead of always reporting
 // success regardless of the table's contents.
 func TestPrintDiagTableReturnsCounts(t *testing.T) {
 	defer log.SetOutput(log.Writer())
@@ -356,7 +356,7 @@ func TestPrintDiagTableReturnsCounts(t *testing.T) {
 	}
 }
 
-// TestDiagError checks which -check results fail: unreachable hosts always do,
+// TestDiagError checks which check results fail: unreachable hosts always do,
 // while busy ports and lingering benchmark processes fail only with -strict.
 func TestDiagError(t *testing.T) {
 	tests := []struct {
@@ -389,9 +389,9 @@ func TestDiagError(t *testing.T) {
 	}
 }
 
-// TestCheckHostsFailsOnUnreachableHost verifies that -check's underlying
+// TestCheckHostsFailsOnUnreachableHost verifies that check's underlying
 // checkHosts returns an error when any host is unreachable, instead of
-// always returning nil regardless of what the table shows: -check exiting 0
+// always returning nil regardless of what the table shows: check exiting 0
 // on unreachable hosts meant scripted preflights (and the driver-routed
 // check's own exit-status branch) could never gate on the check.
 func TestCheckHostsFailsOnUnreachableHost(t *testing.T) {

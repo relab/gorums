@@ -28,7 +28,7 @@ import (
 // and the benchmark binary crosses the WAN only once (laptop -> driver).
 //
 // Every operation that ships a binary or the generated SSH config to the driver
-// — a full -detach run, a driver-routed -check, or the explain check — goes
+// — a full run -detach, a check -detach, or explain -check — goes
 // through the shared cache in driverCacheDir (see cachedUpload), so a laptop
 // with nothing changed since the last upload pays no WAN transfer at all, no
 // matter which of those entry points it uses.
@@ -41,8 +41,8 @@ import (
 //     of them (plus the generated SSH config) changed since the last upload to
 //     the driver's binary cache over a single iago SSH connection, and re-execs
 //     sweep on the driver with -driven. It confirms peer readiness and exits.
-//     A later -collect downloads compact plot data and failed-run results;
-//     another -collect archives raw results and removes the remote work dir.
+//     A later collect downloads compact plot data and failed-run results;
+//     another collect archives raw results and removes the remote work dir.
 //   - The driven sweep (-driven, run on the driver) is an ordinary sweep with a
 //     few laptop-only steps relaxed (no module-root requirement, no build, no
 //     replay script, no stale-binary warning); it does all the peer SSH itself.
@@ -106,7 +106,7 @@ func maxNodeCount(sc sweepConfig) int {
 
 // driverCacheDir is the persistent driver-side directory that holds the sweep
 // and benchmark binaries and the generated SSH config, shared across every
-// -detach entry point (a full run, a driver-routed -check, the explain check).
+// -detach entry point (a full run, a driver-routed check, the explain check).
 // Caching them here instead of inside each run's fresh, timestamped work
 // directory means a laptop with nothing changed since the last upload pays no
 // WAN transfer at all, regardless of which entry point it uses; see
@@ -263,12 +263,11 @@ func runDriver(cfg *config, hosts []string) error {
 	}
 
 	sweepCmd := remoteSweepCommand(cfg, wd, cacheDir, strings.Join(benchHosts, ","))
-	llmEnv := driverLLMEnv(cfg)
 
 	log.Printf("starting remote sweep on %s (detached)", driver)
 	runErr := iago.Shell{
 		Command: "bash -s",
-		Stdin:   strings.NewReader(detachBootstrapScript(wd, sweepCmd, llmEnv, cfg.fdLimit)),
+		Stdin:   strings.NewReader(detachBootstrapScript(wd, sweepCmd, cfg.fdLimit)),
 		Stdout:  os.Stderr,
 		Stderr:  os.Stderr,
 	}.Apply(ctx, host)
@@ -284,13 +283,13 @@ func runDriver(cfg *config, hosts []string) error {
 	log.Printf("  %s", driverSSHCommand(driver, cfg.sshConfig, "tail -F "+iago.Quote(wd+"/console.log")))
 	run, _ := sweepInvocation(".")
 	log.Printf("collect results with:")
-	log.Printf("  %s -collect -outdir %s", run, cfg.rootDir)
+	log.Printf("  %s collect -outdir %s", run, cfg.rootDir)
 	log.Printf("collect a snapshot before completion with:")
-	log.Printf("  %s -collect-now -outdir %s", run, cfg.rootDir)
+	log.Printf("  %s collect -now -outdir %s", run, cfg.rootDir)
 	return nil
 }
 
-// collectWaitInterval is how often -collect -wait checks whether a driver run
+// collectWaitInterval is how often collect -wait checks whether a driver run
 // has finished.
 const collectWaitInterval = 15 * time.Second
 
@@ -300,7 +299,7 @@ var errWaitTimeout = errors.New("run did not finish in time")
 // errRunDirGone reports that a driver run's work directory does not exist.
 var errRunDirGone = errors.New("run directory not found")
 
-// runFinishedProbe returns the -collect -wait probe for the driver run in wd.
+// runFinishedProbe returns the collect -wait probe for the driver run in wd.
 // The probe returns true once wd/exit.code exists, false while wd exists
 // without it, and an error that wraps [errRunDirGone] when wd does not exist.
 // fileExists and dirExists check a path on the driver.
@@ -347,12 +346,12 @@ func waitForExit(ctx context.Context, finished func(context.Context) (bool, erro
 }
 
 // runDriverCollect checks a driver run once and downloads it only when finished,
-// unless -collect-now requested a best-effort active snapshot. With -wait it
+// unless collect -now requested a best-effort active snapshot. With -wait it
 // first polls until the run has finished, up to -wait-timeout. It needs no SSH
 // agent because the driver has already dialed its peers.
 func runDriverCollect(cfg *config) error {
 	if cfg.driver == "" {
-		return errors.New("-collect requires <host>:<remote-work-dir> or a saved run in .sweep-last.json")
+		return errors.New("collect requires <host>:<remote-work-dir> or a saved run in .sweep-last.json")
 	}
 	driverGroup, err := dialDriverGroup(cfg.driver, cfg.sshConfig)
 	if err != nil {
@@ -397,7 +396,7 @@ func runDriverCollect(cfg *config) error {
 		if exists, err := iago.DirExists(context.Background(), host, wd); err == nil && !exists {
 			return fmt.Errorf("run directory %s:%s not found; it may have already been archived, or the path is incorrect", driver, wd)
 		}
-		return fmt.Errorf("run %s:%s is still active; retry -collect after it finishes or use -collect-now for a snapshot", driver, wd)
+		return fmt.Errorf("run %s:%s is still active; retry collect after it finishes or use collect -now for a snapshot", driver, wd)
 	}
 	if !finished {
 		log.Printf("collecting an in-progress snapshot from %s:%s; remote data will be retained", driver, wd)
@@ -414,16 +413,13 @@ func runDriverCollect(cfg *config) error {
 // runDriverExplainCheck verifies the triage LLM from the driver, so a laptop
 // behind the firewall can confirm it reaches the UiS Ollama server (which only
 // the driver can reach). It builds the sweep binary, ships it to a temp dir on
-// the driver, runs sweep -explain-check there with the forwarded API key, and
+// the driver, runs sweep explain -check there with the forwarded API key, and
 // removes the temp dir. Unlike a full driven sweep it needs no benchmark binary,
 // generated SSH config, or peer connections.
-func runDriverExplainCheck(cfg *config, hosts []string) error {
-	driver, err := resolveDriverHost(cfg.driver, hosts)
-	if err != nil {
-		return err
-	}
-	// The key is validated on the laptop in parseFlags, so driverLLMEnv returns a
-	// non-empty export here; guard anyway since the check cannot run without it.
+func runDriverExplainCheck(cfg *config) error {
+	driver := cfg.driver
+	// The parser checks that the key is set on the laptop; guard anyway since
+	// the check cannot run without it.
 	llmEnv := driverLLMEnv(cfg)
 	if llmEnv == "" {
 		return fmt.Errorf("%s must be set on the laptop to forward to the driver", providerKeyEnv(cfg.explainProvider))
@@ -485,7 +481,7 @@ func runDriverExplainCheck(cfg *config, hosts []string) error {
 }
 
 // explainCheckScript exports the forwarded API key and runs the uploaded sweep
-// binary's -explain-check on the driver. The key is exported (not passed as a
+// binary's explain -check on the driver. The key is exported (not passed as a
 // flag or printed) so it stays out of the argv and the streamed console, the
 // same discipline detachBootstrapScript uses for a full sweep. The trailing "exit"
 // is essential: bash -s reads its script from stdin, and iago closes that pipe
@@ -495,18 +491,18 @@ func explainCheckScript(wd, llmEnv, provider, model string) string {
 	return fmt.Sprintf(`set -e
 export %s
 cd %s
-./sweep -explain-check -explain-provider %s -explain-model %s
+./sweep explain -check -provider %s -model %s
 exit 0
 `, llmEnv, iago.Quote(wd), iago.Quote(provider), iago.Quote(model))
 }
 
-// runDriverCheck runs the -check host diagnostics from the driver rather than
+// runDriverCheck runs the check host diagnostics from the driver rather than
 // the laptop, so the reported clock skew is measured against the driver's
 // LAN-local clock (the same vantage the benchmark's own ClockSync uses) instead
 // of the laptop's, whose WAN round-trip to the cluster otherwise dominates both
 // the skew estimate and its uncertainty. It ships the sweep binary plus the
 // generated SSH config to the driver's binary cache (skipping either that is
-// already up to date, per cachedUpload), runs "sweep -check" there over the
+// already up to date, per cachedUpload), runs "sweep check" there over the
 // same hosts (the driver reaches its peers over the LAN using the forwarded
 // agent, and probes itself locally — a host cannot SSH to itself — so the
 // driver row reads a near-zero skew), and streams the table back. Unlike a full
@@ -574,7 +570,7 @@ func runDriverCheck(cfg *config, hosts []string) error {
 	return fmt.Errorf("connection to driver %s ended before the check finished: %w", driver, runErr)
 }
 
-// driverCheckScript runs the cached sweep binary's -check on the driver over the
+// driverCheckScript runs the cached sweep binary's check on the driver over the
 // given hosts, using the cached SSH config so the driver reaches its peers the
 // same way a driven sweep does. cacheDir is the driver's binary cache
 // (driverCacheDir), where cachedUpload placed both files. When binary is set (a
@@ -596,12 +592,12 @@ func driverCheckScript(cacheDir, hostsCSV string, port int, binary, self, remote
 	}
 	return fmt.Sprintf(`set -e
 cd %s
-./sweep -check -hosts %s -config %s/ssh.config -port %d -self-host %s -remote-dir %s%s
+./sweep check -hosts %s -config %s/ssh.config -port %d -self-host %s -remote-dir %s%s
 exit 0
 `, iago.Quote(cacheDir), iago.Quote(hostsCSV), iago.Quote(cacheDir), port, iago.Quote(self), iago.Quote(remoteDir), extra)
 }
 
-// collectMode selects what a -collect downloads from the driver; see
+// collectMode selects what a collect downloads from the driver; see
 // chooseCollectMode.
 type collectMode int
 
@@ -631,7 +627,7 @@ func chooseCollectMode(compactMarked, compactExists bool) collectMode {
 // collectDriverResults downloads driver results into cfg.outDir. The first
 // successful collection downloads only the compact transfer directory produced
 // by the driven sweep and leaves the raw driver work dir in place. Once that
-// compact collection is marked, a later -collect downloads the full raw archive
+// compact collection is marked, a later collect downloads the full raw archive
 // and removes the remote work dir. A run that aborted before exporting any
 // compact transfer has its partial output salvaged instead.
 func collectDriverResults(cfg *config, host iago.Host, wd string) error {
@@ -670,7 +666,7 @@ func collectDriverResults(cfg *config, host iago.Host, wd string) error {
 func collectDriverSalvage(cfg *config, host iago.Host, wd, remoteOut, runDir string) error {
 	remoteDir := remoteOut + "/" + runDir
 	log.Printf("no compact transfer on %s — the sweep aborted before exporting results; salvaging partial output", host.Name())
-	if err := downloadDriverDir(cfg, host, remoteDir, cfg.outDir); err != nil {
+	if err := downloadRunDir(cfg, host, remoteDir); err != nil {
 		return fmt.Errorf("download partial output: %w (output remains on %s:%s)", err, host.Name(), wd)
 	}
 	if n, err := convertDirBinaryResults(cfg.outDir); err != nil {
@@ -711,7 +707,7 @@ func collectDriverSnapshot(cfg *config, host iago.Host, wd string) error {
 func collectDriverCompactResults(cfg *config, host iago.Host, wd, remoteOut, runDir string) error {
 	remoteCompact := remoteOut + "/" + runDir + "/" + compactTransferDir
 	log.Printf("downloading compact driver results via %s...", cfg.transferMode)
-	if err := downloadDriverDir(cfg, host, remoteCompact, cfg.outDir); err != nil {
+	if err := downloadRunDir(cfg, host, remoteCompact); err != nil {
 		return fmt.Errorf("download compact results: %w (raw results remain on %s:%s)", err, host.Name(), wd)
 	}
 	if err := os.WriteFile(filepath.Join(cfg.outDir, compactMarker), []byte(wd+"\n"), 0o644); err != nil {
@@ -727,7 +723,7 @@ func collectDriverCompactResults(cfg *config, host iago.Host, wd, remoteOut, run
 	updateLastRunCollection(cfg.rootDir, wd, "compact")
 	log.Printf("to archive raw results and remove the driver work dir:")
 	run, _ := sweepInvocation(".")
-	log.Printf("  %s -collect %s:%s -outdir %s", run, host.Name(), wd, cfg.rootDir)
+	log.Printf("  %s collect -outdir %s %s:%s", run, cfg.rootDir, host.Name(), wd)
 	log.Printf("to discard raw driver results without archiving:")
 	log.Printf("  %s", driverSSHCommand(host.Name(), cfg.sshConfig, "rm -rf "+iago.Quote(wd)))
 	autoReport(cfg)
@@ -737,7 +733,7 @@ func collectDriverCompactResults(cfg *config, host iago.Host, wd, remoteOut, run
 func collectDriverFullResults(cfg *config, host iago.Host, wd, remoteOut, runDir string) error {
 	log.Printf("compact results were already collected; downloading full raw archive via %s...", cfg.transferMode)
 	remoteDir := remoteOut + "/" + runDir
-	if err := downloadDriverDir(cfg, host, remoteDir, cfg.outDir); err != nil {
+	if err := downloadRunDir(cfg, host, remoteDir); err != nil {
 		return fmt.Errorf("download raw archive: %w (results remain on %s:%s)", err, host.Name(), wd)
 	}
 	if n, err := convertDirBinaryResults(cfg.outDir); err != nil {
@@ -754,6 +750,12 @@ func collectDriverFullResults(cfg *config, host iago.Host, wd, remoteOut, runDir
 	printProblemManifests(cfg.outDir)
 	autoReport(cfg)
 	return nil
+}
+
+// downloadRunDir downloads remoteDir on host into the local run directory
+// cfg.outDir, and keeps the diagnoses of the local manifests.
+func downloadRunDir(cfg *config, host iago.Host, remoteDir string) error {
+	return keepDiagnoses(cfg.outDir, func() error { return downloadDriverDir(cfg, host, remoteDir, cfg.outDir) })
 }
 
 func downloadDriverDir(cfg *config, host iago.Host, remoteDir, localDir string) error {
@@ -795,9 +797,8 @@ func driverReadyMarkerPath(wd string) string {
 // one-time dial, then touches the ready marker; until it does, the laptop
 // must stay connected or the dial fails with "no valid authentication
 // methods". The window must comfortably exceed the driven sweep's setup time
-// (an -explain preflight plus dialing every peer), so it is generous: it is a
-// backstop, not the common case, since the marker normally appears in
-// seconds.
+// (dialing every peer), so it is generous: it is a backstop, not the common
+// case, since the marker normally appears in seconds.
 const (
 	detachReadyWindow = 3 * time.Minute
 	detachReadyPoll   = 2 * time.Second
@@ -850,7 +851,7 @@ func pollDetachedStartup(dialed, crashed func() (bool, error), tail func() strin
 			return errors.New(earlyExitMessage(driver, wd, tail()))
 		}
 		if time.Now().After(deadline) {
-			log.Printf("warning: could not confirm detached run on %s dialed its peers within %s (last error: %v); proceeding without confirmation — verify with -collect", driver, window, lastErr)
+			log.Printf("warning: could not confirm detached run on %s dialed its peers within %s (last error: %v); proceeding without confirmation — verify with collect", driver, window, lastErr)
 			return nil
 		}
 		time.Sleep(interval)
@@ -908,6 +909,7 @@ func printProblemManifests(outDir string) {
 		for _, p := range failed {
 			printFailedRunArtifacts(outDir, p)
 		}
+		logExplainHint(outDir)
 	}
 	if degraded := manifestPathsWithStatus(outDir, runStatusDegraded); len(degraded) > 0 {
 		log.Printf("degraded run manifests (%d):", len(degraded))
@@ -1008,16 +1010,8 @@ func remoteSweepCommand(cfg *config, wd, binDir, hostsCSV string) string {
 	case cfg.collectProfiles:
 		args = append(args, "-collect-profiles")
 	}
-	// Triage runs on the driver; the laptop forwards the model choice.
-	// The API key is not a flag (see runDriver).
-	if cfg.explain {
-		args = append(args, "-explain", "-explain-provider="+cfg.explainProvider, "-explain-model="+cfg.explainModel)
-		if cfg.explainMaxLog > 0 {
-			args = append(args, "-explain-max-log="+strconv.Itoa(cfg.explainMaxLog))
-		}
-	}
-	parts := make([]string, 0, len(args)+1)
-	parts = append(parts, iago.Quote(binDir+"/sweep"))
+	parts := make([]string, 0, len(args)+2)
+	parts = append(parts, iago.Quote(binDir+"/sweep"), "run")
 	for _, a := range args {
 		parts = append(parts, iago.Quote(a))
 	}
@@ -1025,20 +1019,13 @@ func remoteSweepCommand(cfg *config, wd, binDir, hostsCSV string) string {
 }
 
 // driverLLMEnv returns the NAME=value assignment that forwards the LLM API key
-// to the driver so it can triage (-explain) or run a connectivity check
-// (-explain-check) there, or "" when neither is set or the key is unset on the
-// laptop. The value is shell-quoted for safe export; the remote scripts keep it
-// out of run.sh, the argv, and console.log. parseFlags already fails fast when
-// the key is unset, so in practice this returns a non-empty export whenever
-// triage or a check is requested; the empty fallback is defensive.
+// to the driver, or "" when the key is unset on the laptop. The value is
+// shell-quoted for safe export; the remote scripts keep it out of the argv and
+// the streamed console.
 func driverLLMEnv(cfg *config) string {
-	if !cfg.explain && !cfg.explainCheck {
-		return ""
-	}
 	name := providerKeyEnv(cfg.explainProvider)
 	val := os.Getenv(name)
 	if val == "" {
-		log.Printf("warning: -explain set but %s is not set; driver-side triage will be skipped", name)
 		return ""
 	}
 	return name + "=" + iago.Quote(val)
@@ -1049,7 +1036,7 @@ func driverLLMEnv(cfg *config) string {
 // needs no seeded known_hosts; authentication is by the forwarded agent, and
 // peer aliases resolve through the driver's own resolver (plain "ssh bbN").
 func generatedSSHConfig() string {
-	return `# Generated by 'sweep -detach': minimal config for driver->peer SSH.
+	return `# Generated by 'sweep run -detach': minimal config for driver->peer SSH.
 # Auth uses the SSH agent forwarded from the laptop (ForwardAgent in the user's
 # SSH config). Host-key checking is disabled because the cluster LAN is trusted
 # and the driver has no seeded known_hosts for its peers; peer aliases resolve
@@ -1064,17 +1051,8 @@ Host *
 // detachBootstrapScript writes run.sh and starts the sweep detached (setsid),
 // then returns without waiting for completion. A quoted heredoc preserves the
 // sweep command's embedded quotes. The launcher confirms peer readiness before
-// disconnecting and leaves collection to a later -collect.
-//
-// envExport, when non-empty, is a NAME=value assignment (e.g. the LLM API key
-// for -explain) exported into the bootstrap shell and inherited by the detached
-// sweep. It is deliberately kept out of run.sh, the sweep argv, and console.log
-// so the secret never lands on disk or in the streamed log.
-func detachBootstrapScript(wd, sweepCmd, envExport string, fdLimit int) string {
-	export := ""
-	if envExport != "" {
-		export = "export " + envExport + "\n"
-	}
+// disconnecting and leaves collection to a later collect.
+func detachBootstrapScript(wd, sweepCmd string, fdLimit int) string {
 	// Raise the driver-side sweep's own soft open-file limit before exec; the
 	// orchestrator holds a connection to every peer, so it hits the same 1024
 	// default a node does. The nodes it launches get their own ulimit via
@@ -1084,7 +1062,7 @@ func detachBootstrapScript(wd, sweepCmd, envExport string, fdLimit int) string {
 		ulimit = stmt + "\n"
 	}
 	return fmt.Sprintf(`set -e
-%sWD=%s
+WD=%s
 mkdir -p "$WD"
 cd "$WD"
 rm -f exit.code
@@ -1099,7 +1077,7 @@ setsid sh -c './run.sh >> console.log 2>&1; echo $? > exit.code' </dev/null >/de
 echo $! > run.pid
 echo "$(date '+%%Y-%%m-%%d %%H:%%M:%%S') [driver] detached sweep started in $WD"
 exit 0
-`, export, iago.Quote(wd), ulimit, sweepCmd)
+`, iago.Quote(wd), ulimit, sweepCmd)
 }
 
 // driverKeepAlive is how often the launcher pings the driver control channel.

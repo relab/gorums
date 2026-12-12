@@ -1,0 +1,54 @@
+Usage:
+  sweep run -hosts HOSTS [flags]
+  sweep run -hosts HOSTS -detach [host] [flags]
+
+Run runs a benchmark binary on HOSTS for every combination of the sweep
+dimensions, and writes the results and a Typst report below -outdir.
+
+Hosts:
+{{flags "hosts" "port" "config" "remote-dir" "transfer"}}
+
+Sweep dimensions:
+{{flags "n" "workers" "payload" "rate" "send-queue" "recv-queue" "benchmarks" "stream-mode" "dim" "reps" "test"}}
+
+  Each -dim joins the Cartesian product of the built-in dimensions:
+    sweep run ... -benchmarks Baseline,Idea0 -dim d=20,22 -dim ready=all,tree
+  Sweep passes each value to every node as -<name>=<value>, before -extra-args;
+  the binary registers the flag itself. A name is lowercase letters, digits,
+  and dashes, starting with a letter, and differs from the built-in dimensions,
+  the flags that sweep forwards, and the columns of the CSV files that sweep
+  writes. A value is letters, digits, '.', '+', and '-', and the values of one
+  dimension differ in more than case. The values appear in the file names of
+  each run's output (..._d=20_ready=tree_...), in the manifests, and as columns
+  in the report's CSV files.
+
+  A binary that rejects a combination of values exits with status 77
+  (benchkit.ExitSkip) on every node, before it dials its peers. Sweep then
+  records the run as skipped instead of failed. A run where only some nodes
+  exit with 77 is failed.
+
+Benchmark binary:
+{{flags "binary" "build" "duration" "verbose" "interval" "stats-mode" "rate-step" "rate-step-max" "extra-args" "collect-profiles" "pgo" "fd-limit"}}
+
+  For a foreign protocol, pass a prebuilt Linux binary with -binary; sweep
+  uploads and runs it unchanged. Without -binary, sweep builds the binary with
+  the -build command, or else builds the benchkit benchmark command at the
+  version that the current module requires. Builds run from the current
+  directory via "sh -c", for linux/amd64, or linux/$GOARCH when GOARCH is set.
+  With the built-in binary, -benchmarks accepts only symmetric benchmarks,
+  because every host runs as a peer. Run 'sweep help binary' for the flags
+  that a binary must support.
+
+Output:
+{{flags "outdir" "sweep" "trim" "netcheck" "degraded-below" "degraded-above" "degraded-latency-below"}}
+
+Detached runs:
+{{flags "detach"}}
+
+  With -detach, a cluster host, the driver, runs the sweep, so per-run SSH
+  stays on the LAN and the benchmark binary crosses the WAN only once. The
+  driver is excluded from the benchmark pool. The launcher uploads the binaries
+  and the SSH config, starts sweep on the driver, and exits once it is safe to
+  disconnect. It records the run in <outdir>/.sweep-last.json, which a bare
+  'sweep collect' or 'sweep list' uses. Remote files live below
+  <remote-dir>/sweep-$USER.

@@ -1,0 +1,13 @@
+Usage:
+  sweep export csv DIR
+  sweep export compact [flags] DIR
+
+Export csv regenerates plotdata/runs.csv and plotdata/nodes.csv from the
+plotdata.binpb of the run directory DIR.
+
+Export compact rebuilds plotdata/ and compact-transfer/ from the raw result
+files of the sweep work directory DIR. Run it on the driver; a later collect
+then downloads the rebuilt directory.
+
+Flags:
+{{flags "profiles"}}

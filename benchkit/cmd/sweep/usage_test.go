@@ -2,39 +2,62 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// TestUsageListsEveryFlagOnce checks that the help lists every flag in exactly
-// one group, and hides the internal flags.
+// TestUsageListsEveryFlagOnce checks that the help of each command lists
+// every flag of the command exactly once, and hides the internal flags.
 func TestUsageListsEveryFlagOnce(t *testing.T) {
-	fs := flag.NewFlagSet("sweep", flag.ContinueOnError)
-	defineFlags(fs)
-	var buf bytes.Buffer
-	if err := printUsage(&buf, fs); err != nil {
-		t.Fatalf("printUsage: %v", err)
-	}
-
-	listed := make(map[string]int)
-	for _, m := range regexp.MustCompile(`(?m)^  -([a-z][a-z-]*)`).FindAllStringSubmatch(buf.String(), -1) {
-		listed[m[1]]++
-	}
-	fs.VisitAll(func(f *flag.Flag) {
-		got := listed[f.Name]
-		if slices.Contains(internalFlags, f.Name) {
-			if got != 0 {
-				t.Errorf("internal flag -%s listed %d times, want 0", f.Name, got)
+	for _, cmd := range commands {
+		t.Run(cmd.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := printCommandHelp(&buf, cmd); !errors.Is(err, errHelpShown) {
+				t.Fatalf("printCommandHelp: %v", err)
 			}
-			return
+			listed := make(map[string]int)
+			for _, m := range regexp.MustCompile(`(?m)^  -([a-z][a-z-]*)`).FindAllStringSubmatch(buf.String(), -1) {
+				listed[m[1]]++
+			}
+			fs := newFlagSet(cmd, newConfig(), &inputs{})
+			fs.VisitAll(func(f *flag.Flag) {
+				got := listed[f.Name]
+				if slices.Contains(internalFlags, f.Name) {
+					if got != 0 {
+						t.Errorf("internal flag -%s listed %d times, want 0", f.Name, got)
+					}
+					return
+				}
+				if got != 1 {
+					t.Errorf("flag -%s listed %d times, want 1", f.Name, got)
+				}
+			})
+		})
+	}
+}
+
+// TestUsageTopics checks that every command and topic has a help file, and
+// that 'sweep help' lists every command.
+func TestUsageTopics(t *testing.T) {
+	var buf bytes.Buffer
+	if err := printHelp(&buf, nil); !errors.Is(err, errHelpShown) {
+		t.Fatalf("printHelp: %v", err)
+	}
+	for _, cmd := range commands {
+		if !strings.Contains(buf.String(), "  "+cmd.name+" ") {
+			t.Errorf("sweep help does not list %s:\n%s", cmd.name, buf.String())
 		}
-		if got != 1 {
-			t.Errorf("flag -%s listed %d times, want 1", f.Name, got)
+	}
+	for _, topic := range helpTopics {
+		if err := printHelp(io.Discard, []string{topic}); !errors.Is(err, errHelpShown) {
+			t.Errorf("sweep help %s: %v", topic, err)
 		}
-	})
+	}
 }
 
 // TestUsageUnknownFlag checks that a group that names an unregistered flag
@@ -75,16 +98,25 @@ func TestUsageFormatFlags(t *testing.T) {
 	}
 }
 
+// TestUsageWrapsLongLines checks that no help line is wider than usageWidth.
 func TestUsageWrapsLongLines(t *testing.T) {
-	fs := flag.NewFlagSet("sweep", flag.ContinueOnError)
-	defineFlags(fs)
-	var buf bytes.Buffer
-	if err := printUsage(&buf, fs); err != nil {
-		t.Fatal(err)
+	topics := append([]string{"sweep"}, helpTopics...)
+	for _, cmd := range commands {
+		topics = append(topics, cmd.name)
 	}
-	for i, line := range strings.Split(buf.String(), "\n") {
-		if len([]rune(line)) > usageWidth {
-			t.Errorf("line %d is %d runes, want at most %d: %q", i+1, len([]rune(line)), usageWidth, line)
+	for _, topic := range topics {
+		var buf bytes.Buffer
+		args := []string{topic}
+		if topic == "sweep" {
+			args = nil
+		}
+		if err := printHelp(&buf, args); !errors.Is(err, errHelpShown) {
+			t.Fatalf("help %s: %v", topic, err)
+		}
+		for i, line := range strings.Split(buf.String(), "\n") {
+			if len([]rune(line)) > usageWidth {
+				t.Errorf("help %s: line %d is %d runes, want at most %d: %q", topic, i+1, len([]rune(line)), usageWidth, line)
+			}
 		}
 	}
 }

@@ -94,7 +94,7 @@ jobs:
           if [ -f benchkit/out/smoke-docker/verdict.md ]; then
             cat benchkit/out/smoke-docker/verdict.md >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "No verdict: the smoke test stopped before sweep -verify ran." >> "$GITHUB_STEP_SUMMARY"
+            echo "No verdict: the smoke test stopped before sweep verify ran." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v7
         if: always()

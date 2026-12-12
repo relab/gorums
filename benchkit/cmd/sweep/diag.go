@@ -40,7 +40,7 @@ type hostDiag struct {
 	synRetrans  uint64
 }
 
-// checkTCPAllowlist names the /proc/net counters read for the -check table.
+// checkTCPAllowlist names the /proc/net counters read for the check table.
 // It is separate from the manifest's [tcpCounterAllowlist]: the
 // check reports a since-boot retransmit ratio (RetransSegs/OutSegs) and the
 // setup-loss counter (TCPSynRetrans), so it needs OutSegs as the denominator,
@@ -110,7 +110,7 @@ func checkHosts(aliases []string, sshConfig string, basePort int, prog remotePro
 	return diagError(printDiagTable(results), len(results), strict)
 }
 
-// diagCounts counts the hosts with each problem that can fail a -check.
+// diagCounts counts the hosts with each problem that can fail a check.
 type diagCounts struct {
 	unreachable int // hosts that could not be dialed or probed
 	busyPorts   int // hosts with a benchmark port already in use
@@ -119,7 +119,7 @@ type diagCounts struct {
 	unknownProbes int // hosts where the port or process probe could not run
 }
 
-// diagError returns the error a -check over total hosts reports for counts.
+// diagError returns the error a check over total hosts reports for counts.
 // Unreachable hosts always fail the check. Busy ports and lingering benchmark
 // processes fail it only when strict, because a sweep would kill or collide
 // with another sweep on those hosts. A port or process probe that could not
@@ -436,10 +436,10 @@ func printDiagTable(results map[string]hostDiag) diagCounts {
 
 	log.Printf("checked %d host(s): %d unreachable, %d with busy ports, %d with lingering processes, %d with clock skew > 1s",
 		len(results), unreachable, withBusyPorts, withLingering, skewed)
-	log.Printf("remote storage: %d invalid, %d host(s) with stale disposable sweep files; %d driver run directories (use -list for details)",
+	log.Printf("remote storage: %d invalid, %d host(s) with stale disposable sweep files; %d driver run directories (use sweep list for details)",
 		badStorage, withStale, driverRuns)
 	if withStale > 0 {
-		log.Printf("stale files are reported only; -check does not delete them")
+		log.Printf("stale files are reported only; check does not delete them")
 	}
 	if withUnknown > 0 {
 		log.Printf("%d host(s) where the port or process probe could not run (shown as ?)", withUnknown)
@@ -448,7 +448,7 @@ func printDiagTable(results map[string]hostDiag) diagCounts {
 }
 
 // formatRetrans renders the since-boot retransmit ratio (retransSegs/outSegs, as
-// a percentage) and the setup-loss counter (synRetrans) for the -check table. It
+// a percentage) and the setup-loss counter (synRetrans) for the check table. It
 // returns "-", "-" when outSegs is zero, i.e. the host reported no TCP counters,
 // so a missing reading is not mistaken for a healthy 0.00%.
 func formatRetrans(retransSegs, outSegs, synRetrans uint64) (retransPct, synRetx string) {

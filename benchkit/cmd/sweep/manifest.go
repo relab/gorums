@@ -84,7 +84,7 @@ type runManifest struct {
 	// [diffTCPStats]. A host with no advanced counters is omitted.
 	TCPStats map[string]map[string]uint64 `json:"tcp_stats,omitempty"`
 
-	Diagnosis string `json:"diagnosis,omitempty"` // LLM triage verdict from sweep -explain
+	Diagnosis string `json:"diagnosis,omitempty"` // LLM triage verdict from sweep explain
 
 	Build   *binaryBuild   `json:"build,omitempty"`    // benchmark binary build; absent for a non-Go binary
 	Binary  string         `json:"binary,omitempty"`   // deployed binary path
@@ -219,7 +219,7 @@ func updateManifestOutcome(outdir, base string, o runOutcome) error {
 
 // updateManifestDiagnosis records an LLM triage verdict in a run's manifest. It
 // reads the manifest, sets the diagnosis field, and rewrites the file, leaving
-// every other field intact. Re-running sweep -explain overwrites the previous
+// every other field intact. Re-running sweep explain overwrites the previous
 // verdict rather than appending, so the manifest holds only the latest one.
 func updateManifestDiagnosis(outdir, base, diagnosis string) error {
 	return updateManifest(outdir, base, func(m *runManifest) {

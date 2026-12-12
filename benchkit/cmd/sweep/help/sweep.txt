@@ -1,0 +1,22 @@
+Usage:
+  sweep <command> [flags] [arguments]
+
+Sweep runs a benchmark binary on SSH hosts for every combination of the sweep
+dimensions, and writes the results and a Typst report below -outdir.
+
+Commands:
+{{commands}}
+
+Topics:
+  binary    the flags that a benchmark binary must support
+  hosts     the syntax of HOSTS
+
+Flags go after the command and before its arguments. Run 'sweep help <command>'
+or 'sweep <command> -h' for the flags of a command.
+
+Examples:
+  sweep check -hosts 'bb[1-9]'
+  sweep run -hosts 'bb[1-9]' -test 9
+  sweep run -hosts 'bb[1-30]' -n 3,9,27 -workers 1,8 -payload 0,1024 -reps 3
+  sweep run -hosts 'bb[1-30]' -detach -n 9,27
+  sweep collect -wait

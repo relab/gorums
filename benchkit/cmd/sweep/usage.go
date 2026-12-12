@@ -1,22 +1,28 @@
 package main
 
 import (
-	_ "embed"
+	"embed"
 	"flag"
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
 )
 
-// usageText is the help that sweep -h prints. It is a text/template: each
-// {{flags "name" ...}} call prints the named flags of the flag set, with their
-// usage and default, so the help cannot drift from the flag definitions.
+// helpFiles holds the help texts: sweep.txt for 'sweep help', one file per
+// command, and one file per topic. A command's help is a text/template: each
+// {{flags "name" ...}} call prints the named flags of the command's flag set,
+// with their usage and default, so the help cannot drift from the flag
+// definitions.
 //
-//go:embed usage.txt
-var usageText string
+//go:embed help/*.txt
+var helpFiles embed.FS
+
+// helpTopics are the help topics other than the commands.
+var helpTopics = []string{"binary", "hosts"}
 
 // internalFlags are set by sweep itself on a driver; the help omits them.
 var internalFlags = []string{"driven", "ready-marker", "self-host"}
@@ -24,20 +30,56 @@ var internalFlags = []string{"driven", "ready-marker", "self-host"}
 // usageWidth is the widest line that the help prints.
 const usageWidth = 80
 
-// printUsage writes the full help to w.
-func printUsage(w io.Writer, fs *flag.FlagSet) error {
-	tmpl, err := template.New("usage").Funcs(template.FuncMap{
+// printHelp writes the help that 'sweep help [topic]' asks for to w. It
+// returns errHelpShown, or a usage error for an unknown topic.
+func printHelp(w io.Writer, args []string) error {
+	if len(args) > 1 {
+		return usageErrorf("", "help takes at most one topic")
+	}
+	if len(args) == 0 {
+		return executeHelp(w, "sweep", template.FuncMap{"commands": commandList})
+	}
+	if cmd, ok := lookupCommand(args[0]); ok {
+		return printCommandHelp(w, cmd)
+	}
+	if slices.Contains(helpTopics, args[0]) {
+		return executeHelp(w, args[0], nil)
+	}
+	return usageErrorf("", "unknown help topic %q", args[0])
+}
+
+// printCommandHelp writes the help of cmd to w, and returns errHelpShown.
+func printCommandHelp(w io.Writer, cmd command) error {
+	fs := newFlagSet(cmd, newConfig(), &inputs{})
+	return executeHelp(w, cmd.name, template.FuncMap{
 		"flags": func(names ...string) (string, error) { return formatFlags(fs, names...) },
-	}).Parse(usageText)
+	})
+}
+
+// executeHelp writes the help file name.txt, executed as a template with
+// funcs, to w. It returns errHelpShown on success.
+func executeHelp(w io.Writer, name string, funcs template.FuncMap) error {
+	text, err := helpFiles.ReadFile("help/" + name + ".txt")
 	if err != nil {
 		return err
 	}
-	return tmpl.Execute(w, nil)
+	tmpl, err := template.New(name).Funcs(funcs).Parse(string(text))
+	if err != nil {
+		return err
+	}
+	if err := tmpl.Execute(w, nil); err != nil {
+		return err
+	}
+	return errHelpShown
 }
 
-// shortUsage writes the synopsis that follows a flag parse error.
-func shortUsage(w io.Writer) {
-	fmt.Fprintln(w, "usage: sweep -hosts HOSTS [flags]; run 'sweep -h' for help")
+// commandList formats the command list of 'sweep help'.
+func commandList() string {
+	lines := make([]string, 0, len(commands))
+	for _, cmd := range commands {
+		lines = append(lines, fmt.Sprintf("  %-9s %s", cmd.name, cmd.summary))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // formatFlags formats the named flags in the layout of

@@ -16,7 +16,7 @@ const defaultOutRoot = "out"
 
 // resolveOutputDir returns the concrete run directory under rootDir.
 // Explicit sweep labels name the directory; unlabeled runs keep the timestamped layout.
-// Reconnecting to a detached driver run reuses the run directory encoded in -collect.
+// Reconnecting to a detached driver run reuses the run directory encoded in the collect argument.
 func resolveOutputDir(rootDir string, now time.Time, sweepLabel string, sweepExplicit bool, collectPath string) string {
 	if collectPath != "" {
 		return filepath.Join(rootDir, runDirNameFromCollectPath(collectPath))

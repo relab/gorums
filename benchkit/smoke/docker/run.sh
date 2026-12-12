@@ -4,7 +4,7 @@
 # It starts a driver container (smoke-driver) and SMOKE_N peer containers
 # (smoke-1 ... smoke-N, default 5), launches a detached -test sweep of
 # SymmetricQuorumCall and SymmetricMulticast in both stream modes, waits for it,
-# collects it, and runs sweep -verify. The exit status is the verdict. The run
+# collects it, and runs sweep verify. The exit status is the verdict. The run
 # directory is $SMOKE_OUT/smoke-docker and the verdict is $SMOKE_OUT/verdict.md
 # (default SMOKE_OUT: benchkit/out/smoke-docker). The cluster is removed on exit.
 #
@@ -17,7 +17,7 @@
 # lock left by a process that is gone is taken over.
 #
 # Sweep builds for the Docker host's architecture (GOARCH=$(go env GOARCH)), so
-# the containers run natively on arm64 and amd64 hosts. Extra -verify flags,
+# the containers run natively on arm64 and amd64 hosts. Extra verify flags,
 # such as -max-drift 5ms, can be passed in SMOKE_VERIFY_ARGS.
 set -euo pipefail
 
@@ -147,7 +147,7 @@ cd "$root/benchkit"
 sweep=./cmd/sweep/sweep
 run_flags=(-test "$n" -sweep "$label" -stream-mode "dual,dedup" -benchmarks "SymmetricQuorumCall,SymmetricMulticast")
 
-"$sweep" -config "$tmp/ssh_config" -outdir "$out" "${run_flags[@]}" -hosts "smoke-[1-$n]" -detach smoke-driver
-"$sweep" -config "$tmp/ssh_config" -outdir "$out" -collect -wait -wait-timeout 5m
+"$sweep" run -config "$tmp/ssh_config" -outdir "$out" "${run_flags[@]}" -hosts "smoke-[1-$n]" -detach smoke-driver
+"$sweep" collect -config "$tmp/ssh_config" -outdir "$out" -wait -wait-timeout 5m
 # shellcheck disable=SC2086 # SMOKE_VERIFY_ARGS holds separate flags
-"$sweep" -verify "$out/$label" "${run_flags[@]}" ${SMOKE_VERIFY_ARGS:-} -summary "$out/verdict.md"
+"$sweep" verify "${run_flags[@]}" ${SMOKE_VERIFY_ARGS:-} -summary "$out/verdict.md" "$out/$label"
