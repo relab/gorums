@@ -6,15 +6,18 @@ import (
 	"github.com/relab/gorums/internal/stream"
 )
 
-// ErrIncomplete is the error returned by a quorum call when the call cannot be completed
-// due to insufficient non-error replies to form a quorum according to the quorum function.
+// ErrIncomplete is the error of a quorum call that receives too few successful
+// responses to reach its quorum. It is returned as the cause of a
+// [QuorumCallError] that holds the node errors. Test for it with [errors.Is].
 var ErrIncomplete = impl.ErrIncomplete
 
-// ErrSendFailure is the error returned by a multicast call when message sending
-// fails for one or more nodes.
+// ErrSendFailure is the error of a multicast that fails to dispatch to one or
+// more nodes. It is returned as the cause of a [QuorumCallError] that holds one
+// error per failing node. Test for it with [errors.Is].
 var ErrSendFailure = impl.ErrSendFailure
 
-// ErrTypeMismatch is returned when a response cannot be cast to the expected type.
+// ErrTypeMismatch is the node error of a response whose type differs from the
+// call's response type.
 var ErrTypeMismatch = impl.ErrTypeMismatch
 
 // ErrStreamDown is returned for a call whose target node's stream is
@@ -66,13 +69,18 @@ var ErrSendQueueFull = stream.ErrSendQueueFull
 // its stream.
 var ErrSendStalled = stream.ErrSendStalled
 
-// ErrSkipNode is used to skip sending to a node whose request is nil or invalid.
+// ErrSkipNode is the error of a node whose request is nil, so the call sends
+// nothing to the node. [MapRequest] skips a node when its function returns nil.
+// The terminal methods count a skipped node as neither a response nor an error,
+// and [Responses.Results] yields its response with ErrSkipNode.
 var ErrSkipNode = impl.ErrSkipNode
 
 // ErrStopped is returned by [Server.WaitForPeers], [Server.WaitForClients],
 // and [Server.WaitForAll] when the server is stopped before the condition is met.
 var ErrStopped = conn.ErrStopped
 
-// QuorumCallError reports on a failed quorum call.
-// It provides detailed information about which nodes failed.
+// QuorumCallError is the error of a failed quorum call or multicast.
+// [errors.Is] matches its cause, such as [ErrIncomplete] or [ErrSendFailure],
+// and each node error. [QuorumCallError.NodeErrors] yields each failed node's
+// ID and error.
 type QuorumCallError = conn.QuorumCallError
