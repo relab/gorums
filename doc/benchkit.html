@@ -492,7 +492,7 @@
                 statistics library, the result schema, and the time-series event stream. <code>benchmark/</code>
                 defines the concrete gorums benchmarks on top of it; <code>cmd/benchmark</code> is the node binary;
                 <code>cmd/sweep</code> orchestrates multi-configuration runs across a cluster and, with
-                <code>-plot</code>, turns the results into CSV tables and a Typst report.</p>
+                <code>sweep plot</code>, turns the results into CSV tables and a Typst report.</p>
             <p><strong>Module layout.</strong> All of the above lives in <code>benchkit/</code>, a second Go module in
                 the gorums repository with module path <code>github.com/relab/gorums/benchkit</code>. It imports
                 gorums; gorums never imports it, which keeps the root <code>go.mod</code> free of benchmarking and
@@ -538,7 +538,7 @@
                 <tr>
                     <td><code>cmd/sweep/</code></td>
                     <td>Cartesian sweep orchestrator: builds/deploys the binary over SSH, launches nodes, collects
-                        result files, prints an aggregated summary table, and — with <code>-plot</code> — generates
+                        result files, prints an aggregated summary table, and — with <code>sweep plot</code> — generates
                         the Typst report (see <a href="#plot">§14</a>). Imports <code>benchkit</code> for the result
                         schema, the read-time trim, the latency statistics, and the time-series renderer. Built with
                         <code>just sweep</code>.</td>
@@ -1288,7 +1288,7 @@ results, err := p.Run(ctx, sel, w, opts)
             <code>-server</code>, <code>-server-stats</code>, <code>-list</code>, <code>-label</code>, and
             <code>-compare</code>.</p>
         <p>A binary that rejects the combination of flag values it was given — a custom sweep dimension
-            (<code>sweep -dim</code>) that has no meaning for the selected benchmark, say — exits with
+            (<code>sweep run -dim</code>) that has no meaning for the selected benchmark, say — exits with
             <code>benchkit.ExitSkip</code> (77) on every node, before it dials its peers. Sweep then records the run
             as <code>skipped</code> instead of <code>failed</code>: it skips the result collection and the failure
             diagnostics, and the report counts the run in the run-status table. When only some nodes exit with 77, the run is
@@ -1413,7 +1413,7 @@ results, err := p.Run(ctx, sel, w, opts)
   int64 call_timeout  = 16;  <span class="c">// per-call deadline, nanoseconds; 0 = disabled</span>
   int32 send_queue    = 17;  <span class="c">// per-node send queue size</span>
   int32 recv_queue    = 18;  <span class="c">// receive queue size of each channel</span>
-  map&lt;string, string&gt; custom_dimensions = 19;  <span class="c">// custom sweep dimensions (sweep -dim), stamped by sweep</span>
+  map&lt;string, string&gt; custom_dimensions = 19;  <span class="c">// custom sweep dimensions (sweep run -dim), stamped by sweep</span>
 }
 
 <span class="c">// MemoryStat: per-server memory statistics.</span>
@@ -1588,13 +1588,39 @@ results, err := p.Run(ctx, sel, w, opts)
             The <code>_SQ</code> and <code>_RQ</code> components appear only when that queue is swept, and one
             <code>_&lt;name&gt;=&lt;value&gt;</code> component per custom dimension, sorted by name.</p>
 
+        <h3>Commands</h3>
+        <p>Sweep takes a command, then the flags of that command, then its arguments:
+            <code>sweep &lt;command&gt; [flags] [arguments]</code>. Each command accepts only its own flags.
+            <code>sweep help</code> lists the commands, and <code>sweep help &lt;command&gt;</code> or
+            <code>sweep &lt;command&gt; -h</code> lists the flags of one command.
+            <code>sweep help binary</code> describes the flags that a benchmark binary must support, and
+            <code>sweep help hosts</code> describes the syntax of <code>-hosts</code>.</p>
+        <table>
+            <thead>
+                <tr><th style="width:38%">Command</th><th>Meaning</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>run -hosts HOSTS [flags]</code></td><td>Run a sweep, locally or with <code>-detach</code> on a driver (<a href="#driver">below</a>).</td></tr>
+                <tr><td><code>check -hosts HOSTS [flags]</code></td><td>Run host diagnostics and exit (<a href="#diagnostics">below</a>). Fails on unreachable hosts.</td></tr>
+                <tr><td><code>collect [flags] [host:path]</code></td><td>Download a detached run once. Without an argument, collect the latest run in <code>&lt;outdir&gt;/.sweep-last.json</code>.</td></tr>
+                <tr><td><code>list [flags] [host]</code></td><td>List active, completed, raw-pending, and recoverable driver runs on the host, newest first. Without an argument, use the driver in <code>&lt;outdir&gt;/.sweep-last.json</code>. The <code>PATH</code> column shows each run as <code>host:path</code>, ready for <code>collect</code>.</td></tr>
+                <tr><td><code>explain -model M [flags] DIR</code></td><td>Triage the failed runs of a run directory with an LLM (<a href="#recipes">§15</a>).</td></tr>
+                <tr><td><code>plot [flags] DIR</code></td><td>Regenerate the report of a run directory (<a href="#plot">§14</a>).</td></tr>
+                <tr><td><code>verify [flags] DIR</code></td><td>Check a run directory against the smoke criteria and exit non-zero on any failure.</td></tr>
+                <tr><td><code>export csv DIR</code>, <code>export compact [flags] DIR</code></td><td>Regenerate the CSV files of a run directory, or rebuild the compact transfer of a driver work directory (<a href="#plot">§14</a>).</td></tr>
+            </tbody>
+        </table>
+        <p>Flags go before the arguments, because Go's flag parsing stops at the first argument.
+            Scripts from versions without commands, such as an old <code>sweep.sh</code>, fail with a hint to put a
+            command first.</p>
+
         <h3>Flag reference</h3>
         <table>
             <thead>
                 <tr><th style="width:22%">Flag</th><th style="width:16%">Default</th><th>Meaning</th></tr>
             </thead>
             <tbody>
-                <tr><td colspan="3"><strong>Swept dimensions</strong> — comma-separated lists; the Cartesian product defines the runs</td></tr>
+                <tr><td colspan="3"><strong>Swept dimensions</strong> (<code>run</code>, <code>verify</code>) — comma-separated lists; the Cartesian product defines the runs</td></tr>
                 <tr><td><code>-n</code></td><td><code>9</code></td><td>Node counts to sweep.</td></tr>
                 <tr><td><code>-workers</code></td><td><code>1</code></td><td>Worker counts to sweep.</td></tr>
                 <tr><td><code>-payload</code></td><td><code>0</code></td><td>Payload sizes (bytes) to sweep.</td></tr>
@@ -1605,49 +1631,55 @@ results, err := p.Run(ctx, sel, w, opts)
                 <tr><td><code>-stream-mode</code></td><td><code>dual</code></td><td>Symmetric stream topology to sweep: <code>dual</code> or <code>dedup</code>. The default <code>dual</code> mode preserves existing behavior. The special <code>baseline</code> mode labels runs of a prebuilt pre-dedup binary (requires <code>-binary</code>, cannot be mixed with other modes, and is never passed to the node command line).</td></tr>
                 <tr><td><code>-dim name=v1,v2</code></td><td>—</td><td>Repeatable. Declares a custom dimension of a foreign binary and the values to sweep. Each value reaches every node as <code>-name=value</code>, before <code>-extra-args</code>; the binary registers the flag itself. Names are lowercase letters, digits, and dashes, starting with a letter; a built-in dimension, a forwarded flag, a CSV column name, and a name also given in <code>-extra-args</code> are rejected. Values are letters, digits, <code>.</code>, <code>+</code>, and <code>-</code>, and differ in more than case. See <a href="#custom-dims">Custom dimensions</a>.</td></tr>
                 <tr><td><code>-reps</code></td><td><code>1</code></td><td>Repetitions per parameter combination.</td></tr>
-                <tr><td colspan="3"><strong>Run setup</strong></td></tr>
-                <tr><td><code>-hosts</code></td><td>—</td><td>SSH host aliases: <code>bb[1-30]</code> ranges, globs, or comma-separated literals. Required except with <code>-collect</code>, <code>-collect-now</code>, <code>-list</code>, <code>-verify</code>, or a local <code>-explain-check</code>.</td></tr>
-                <tr><td><code>-config</code></td><td><code>~/.ssh/config</code></td><td>SSH config file used to resolve <code>-hosts</code> aliases.</td></tr>
-                <tr><td><code>-port</code></td><td><code>9000</code></td><td>Base port for benchmark nodes (extra nodes on a host use successive ports).</td></tr>
-                <tr><td><code>-duration</code></td><td><code>10s</code></td><td>Measurement duration per run (forwarded as the binary's <code>-time</code>).</td></tr>
-                <tr><td><code>-outdir</code></td><td><code>out</code></td><td>Root output directory for sweep runs.</td></tr>
+                <tr><td><code>-test</code></td><td><code>0</code></td><td>Quick smoke test with N nodes (5&nbsp;s, one worker, defaults elsewhere); 0 = full sweep. The label becomes <code>test</code> unless <code>-sweep</code> is given.</td></tr>
                 <tr><td><code>-sweep</code></td><td><code>run</code></td><td>Label prefix for output filenames and, when set explicitly, the run directory name.</td></tr>
+                <tr><td colspan="3"><strong>Hosts and SSH</strong> (<code>-hosts</code>, <code>-port</code>: <code>run</code>, <code>check</code>; the rest also <code>collect</code>, <code>list</code>, <code>explain</code>)</td></tr>
+                <tr><td><code>-hosts</code></td><td>—</td><td>SSH host aliases: <code>bb[1-30]</code> ranges, globs, or comma-separated literals (<code>sweep help hosts</code>).</td></tr>
+                <tr><td><code>-port</code></td><td><code>9000</code></td><td>Base port for benchmark nodes (extra nodes on a host use successive ports).</td></tr>
+                <tr><td><code>-config</code></td><td><code>~/.ssh/config</code></td><td>SSH config file used to resolve <code>-hosts</code> aliases.</td></tr>
+                <tr><td><code>-remote-dir</code></td><td><code>/tmp</code></td><td>Remote storage root; sweep uses <code>&lt;root&gt;/sweep-$USER</code> for binaries, results, caches, and driver runs.</td></tr>
+                <tr><td><code>-transfer</code></td><td><code>rsync</code></td><td>Transfer backend for driver uploads/downloads: rsync &ge;3.2.4 (default) or <code>sftp</code>.</td></tr>
+                <tr><td><code>-outdir</code></td><td><code>out</code></td><td>Root output directory for sweep runs, which also holds <code>.sweep-last.json</code> (<code>run</code>, <code>collect</code>, <code>list</code>).</td></tr>
+                <tr><td colspan="3"><strong>run</strong></td></tr>
+                <tr><td><code>-duration</code></td><td><code>10s</code></td><td>Measurement duration per run (forwarded as the binary's <code>-time</code>).</td></tr>
                 <tr><td><code>-binary</code> / <code>-build</code></td><td>auto-build</td><td>Pre-built Linux binary for the hosts' architecture, or a build command with the <code>{{output}}</code> token, run from the current directory; default <code>go build github.com/relab/gorums/benchkit/cmd/benchmark</code> at the benchkit version that the current module requires. Builds target linux/amd64; set <code>GOARCH</code> in sweep's environment (e.g. <code>GOARCH=arm64</code>) for other hosts.</td></tr>
                 <tr><td><code>-fd-limit</code></td><td><code>65536</code></td><td>Soft open-file limit (<code>ulimit -Sn</code>) applied to every node and the driven sweep; 0 keeps the host default.</td></tr>
-                <tr><td><code>-test</code></td><td><code>0</code></td><td>Quick smoke test with N nodes (5&nbsp;s, one worker, defaults elsewhere); 0 = full sweep. The label becomes <code>test</code> unless <code>-sweep</code> is given.</td></tr>
                 <tr><td><code>-verbose</code></td><td><code>false</code></td><td>Pass <code>-verbose</code> to the nodes.</td></tr>
-                <tr><td colspan="3"><strong>Health checks &amp; summarizing</strong></td></tr>
-                <tr><td><code>-check</code></td><td><code>false</code></td><td>Run host diagnostics and exit (see <em>Diagnostics</em> below). Fails on unreachable hosts.</td></tr>
-                <tr><td><code>-strict</code></td><td><code>false</code></td><td>With <code>-check</code>, also fail on busy benchmark ports, lingering benchmark processes, and port or process probes that could not run (shown as <code>?</code>), so an unattended run never collides with another sweep.</td></tr>
-                <tr><td><code>-verify &lt;dir&gt;</code></td><td>—</td><td>Check a collected run directory and exit non-zero on any failure: every expected run (from the same sweep flags as the launch, <code>-dim</code> included) that the binary ran succeeded on N distinct hosts (<code>-test N</code>), no unexpected run is present, <code>report/agg.csv</code> has a row with throughput and a p50 latency for every configuration that the binary ran, at least one run succeeded, and the clock drift in the node logs is at most <code>-max-drift</code>. Needs no <code>-hosts</code>.</td></tr>
-                <tr><td><code>-summary &lt;file&gt;</code></td><td>—</td><td>With <code>-verify</code>, also write the verdict as Markdown: a table of the failed criteria, with the error of a failed run and the degraded nodes of a degraded run.</td></tr>
-                <tr><td><code>-max-drift</code></td><td><code>1ms</code></td><td>With <code>-verify</code>, the largest allowed absolute clock drift.</td></tr>
                 <tr><td><code>-netcheck</code></td><td><code>true</code></td><td>Ping-ring probe of every host link before the sweep; aborts on ≥ 5% packet loss.</td></tr>
                 <tr><td><code>-degraded-below</code></td><td><code>0.5</code></td><td>Flag a run <code>degraded</code> when a node's throughput falls below this fraction of the run median (0 disables); flagged nodes, the bound each crossed, and per-host TCP counter deltas are recorded in the manifest.</td></tr>
                 <tr><td><code>-degraded-above</code></td><td><code>2</code></td><td>Flag a run <code>degraded</code> when a node's throughput exceeds this multiple of the run median (0 disables). A symmetric benchmark cannot have one node doing several times its peers' work, so this is the signature of operations recorded without a network round trip.</td></tr>
                 <tr><td><code>-degraded-latency-below</code></td><td><code>0.2</code></td><td>Flag a run <code>degraded</code> when a node's median latency falls below this fraction of the run median (0 disables) — independent evidence of the same anomaly: a quorum call completing in a fraction of its peers' time did not do the round trip.</td></tr>
                 <tr><td><code>-trim</code></td><td><code>0</code></td><td>Read-time trim for the summary table and manifest (<a href="#trim">§10</a>); never forwarded to nodes.</td></tr>
-                <tr><td colspan="3"><strong>Pass-through to every node</strong> — appended only when set, so a foreign binary lacking them keeps working as long as the sweep does not ask for them</td></tr>
-                <tr><td><code>-interval</code>, <code>-stats-mode</code></td><td>binary default</td><td>Event stream and aggregate store (<a href="#flags">§9</a>).</td></tr>
+                <tr><td><code>-interval</code>, <code>-stats-mode</code></td><td>binary default</td><td>Event stream and aggregate store (<a href="#flags">§9</a>). Pass-through flags like these three rows are appended to every node command only when set, so a foreign binary lacking them keeps working as long as the sweep does not ask for them.</td></tr>
                 <tr><td><code>-rate-step</code>, <code>-rate-step-max</code></td><td><code>0</code></td><td>Rate ramping (<a href="#ramp">§7</a>).</td></tr>
                 <tr><td><code>-extra-args</code></td><td>—</td><td>Arbitrary string appended verbatim to every node command (protocol-specific flags of foreign binaries).</td></tr>
                 <tr><td><code>-collect-profiles</code>, <code>-pgo</code></td><td><code>false</code></td><td>Profile collection and PGO merge (below).</td></tr>
-                <tr><td colspan="3"><strong>Cluster-local driver</strong> (<a href="#driver">below</a>)</td></tr>
-                <tr><td><code>-detach [hostname]</code></td><td>off</td><td>Run the sweep on a cluster-local host and exit once safe to disconnect. Without a hostname, use the first <code>-hosts</code> entry, excluded from the benchmark pool. With <code>-check</code> or <code>-explain-check</code>, run that check from the same host instead of launching.</td></tr>
-                <tr><td><code>-collect [host:path]</code></td><td>latest</td><td>Collect a finished run once. With no value, use the driver and path in <code>&lt;outdir&gt;/.sweep-last.json</code>.</td></tr>
-                <tr><td><code>-wait</code>, <code>-wait-timeout</code></td><td><code>false</code>, <code>30m</code></td><td>With <code>-collect</code>, poll the run every 15&nbsp;s until it has finished, then collect it; give up and exit non-zero after the timeout. For unattended use such as CI.</td></tr>
-                <tr><td><code>-collect-now [host:path]</code></td><td>latest</td><td>Collect a best-effort snapshot even while the run is active. Mutually exclusive with <code>-collect</code>.</td></tr>
-                <tr><td><code>-list [host]</code></td><td>off</td><td>List active, completed, raw-pending, and recoverable driver runs on the host, newest first. With no host, use the driver in <code>&lt;outdir&gt;/.sweep-last.json</code>. The <code>PATH</code> column shows each run as <code>host:path</code>, ready for <code>-collect</code>.</td></tr>
-                <tr><td><code>-remote-dir</code></td><td><code>/tmp</code></td><td>Remote storage root; sweep uses <code>&lt;root&gt;/sweep-$USER</code> for binaries, results, caches, and driver runs.</td></tr>
-                <tr><td><code>-transfer</code></td><td><code>rsync</code></td><td>Transfer backend for driver uploads/downloads: rsync &ge;3.2.4 (default) or <code>sftp</code>.</td></tr>
-                <tr><td colspan="3"><strong>LLM failure triage</strong> (<a href="#recipes">§15</a>)</td></tr>
-                <tr><td><code>-explain</code>, <code>-explain-check</code></td><td><code>false</code></td><td>Triage failed runs after the sweep / verify the provider and exit.</td></tr>
-                <tr><td><code>-explain-provider</code>, <code>-explain-model</code></td><td><code>local</code>, —</td><td>Backend (<code>local</code> | <code>openai</code> | <code>claude</code>) and model (required with <code>-explain</code>).</td></tr>
-                <tr><td><code>-explain-max-log</code></td><td><code>65536</code></td><td>Head+tail byte cap on the node log in the triage prompt.</td></tr>
+                <tr><td><code>-detach [host]</code></td><td>off</td><td>Run the sweep on a cluster-local host and exit once safe to disconnect. Without a host, use the first <code>-hosts</code> entry, excluded from the benchmark pool.</td></tr>
+                <tr><td colspan="3"><strong>check</strong></td></tr>
+                <tr><td><code>-strict</code></td><td><code>false</code></td><td>Also fail on busy benchmark ports, lingering benchmark processes, and port or process probes that could not run (shown as <code>?</code>), so an unattended run never collides with another sweep.</td></tr>
+                <tr><td><code>-binary</code></td><td>built-in</td><td>The benchmark binary whose lingering processes the check reports.</td></tr>
+                <tr><td><code>-detach [host]</code></td><td>off</td><td>Run the check from a cluster-local host, which measures clock skew on the LAN.</td></tr>
+                <tr><td colspan="3"><strong>collect</strong></td></tr>
+                <tr><td><code>-now</code></td><td><code>false</code></td><td>Collect a best-effort snapshot even while the run is active.</td></tr>
+                <tr><td><code>-wait</code>, <code>-wait-timeout</code></td><td><code>false</code>, <code>30m</code></td><td>Poll the run every 15&nbsp;s until it has finished, then collect it; give up and exit non-zero after the timeout. For unattended use such as CI.</td></tr>
+                <tr><td colspan="3"><strong>explain</strong> (<a href="#recipes">§15</a>)</td></tr>
+                <tr><td><code>-provider</code>, <code>-model</code></td><td><code>local</code>, —</td><td>Backend (<code>local</code> | <code>openai</code> | <code>claude</code>) and model (required).</td></tr>
+                <tr><td><code>-max-log</code></td><td><code>65536</code></td><td>Head+tail byte cap on the node log in the triage prompt.</td></tr>
+                <tr><td><code>-check</code></td><td><code>false</code></td><td>Verify that the provider answers a trivial prompt and exit. With a host argument, the check runs on that host.</td></tr>
+                <tr><td colspan="3"><strong>verify</strong></td></tr>
+                <tr><td><code>-summary &lt;file&gt;</code></td><td>—</td><td>Also write the verdict as Markdown: a table of the failed criteria, with the error of a failed run and the degraded nodes of a degraded run.</td></tr>
+                <tr><td><code>-max-drift</code></td><td><code>1ms</code></td><td>The largest allowed absolute clock drift.</td></tr>
+                <tr><td colspan="3"><strong>export compact</strong></td></tr>
+                <tr><td><code>-profiles</code></td><td><code>false</code></td><td>Include the collected CPU and heap profiles.</td></tr>
             </tbody>
         </table>
-        <p class="small">Two internal flags (<code>-driven</code>, <code>-ready-marker</code>)
-            are set automatically by the driver machinery and never passed by hand.</p>
+        <p>Verify passes when every expected run (from the same sweep dimensions as the launch, <code>-dim</code>
+            included) that the binary ran succeeded on N distinct hosts (<code>-test N</code>), no unexpected run is
+            present, <code>report/agg.csv</code> has a row with throughput and a p50 latency for every configuration
+            that the binary ran, at least one run succeeded, and the clock drift in the node logs is at most
+            <code>-max-drift</code>.</p>
+        <p class="small">Three internal flags (<code>run -driven</code>, <code>run -ready-marker</code>, and
+            <code>check -self-host</code>) are set automatically by the driver machinery and never passed by hand.</p>
 
         <h3 id="custom-dims">Custom dimensions</h3>
         <p>A foreign binary has parameters of its own. <code>-dim</code> sweeps them like the built-in
@@ -1699,8 +1731,8 @@ results, err := p.Run(ctx, sel, w, opts)
             failures are logged and do not abort the run.</p>
         <p>After the run, the manifest records the outcome: <code>status</code>, <code>failure_phase</code>
             (setup / measurement / collection), <code>collected_files</code> / <code>missing_files</code>,
-            <code>node_map</code>, degraded-node flags with per-host TCP counter deltas, and the <code>-explain</code>
-            diagnosis when enabled. There is no automatic retry — a failed or degraded cell stays visible as such.
+            <code>node_map</code>, degraded-node flags with per-host TCP counter deltas, and the
+            <code>sweep explain</code> diagnosis when present. There is no automatic retry — a failed or degraded cell stays visible as such.
             Field semantics and how to read them are covered in
             <a href="benchkit-troubleshooting.html#artifacts">troubleshooting §2</a>, alongside the other per-run
             artifacts (the interleaved node log <code>logs/&lt;base&gt;.log</code> and the failure snapshot
@@ -1714,7 +1746,7 @@ results, err := p.Run(ctx, sel, w, opts)
   BENCHMARK   THROUGHPUT   CV     MEAN    STDDEV    p50    p95    p99    NODES  SAMPLES</pre>
         <p>The <code>-trim</code> flag is consumed entirely at read time — it is <em>not</em> forwarded to the nodes
             (the binary always records the whole run, <a href="#trim">§10</a>). It drives this summary table and is
-            recorded in the per-run manifest, where <code>sweep -plot</code> picks it up and applies the same cut
+            recorded in the per-run manifest, where <code>sweep plot</code> picks it up and applies the same cut
             (<a href="#plot">§14</a>), so the figures and the table describe the same steady-state window.
             <code>benchkit.Summarize</code>
             recomputes per-node throughput over the kept intervals, computes the throughput CV (σ/μ) over the kept
@@ -1732,11 +1764,11 @@ results, err := p.Run(ctx, sel, w, opts)
             valid only with at least two intervals that last at least half the configured interval, and a node
             without a valid CV does not count toward the CV column.</p>
 
-        <h3>Diagnostics</h3>
-        <p><code>sweep -check</code> exercises the same SSH path as a sweep and reports, per host: reachability, host
+        <h3 id="diagnostics">Diagnostics</h3>
+        <p><code>sweep check</code> exercises the same SSH path as a sweep and reports, per host: reachability, host
             info (kernel, CPUs, load), busy benchmark ports, lingering benchmark processes, TCP retransmit health,
             clock skew, remote storage/free space, and a concise count of disposable sweep artifacts left behind.
-            It never deletes those artifacts; driver-run details belong to <code>-list</code>. Run it before a long sweep. Independently, every sweep
+            It never deletes those artifacts; driver-run details belong to <code>sweep list</code>. Run it before a long sweep. Independently, every sweep
             starts with the <code>-netcheck</code> ping-ring probe (on by default) and aborts on ≥ 5% link loss —
             note it runs on an idle network, so a link that only drops packets under load can pass it; the
             <code>-degraded-below</code> flagging catches those after the fact (see
@@ -1751,49 +1783,45 @@ results, err := p.Run(ctx, sel, w, opts)
             the LAN and the benchmark binary crosses the WAN only once:</p>
         <pre>
 <span class="c"># Run the orchestration on a dedicated head node (outside -hosts):</span>
-./cmd/sweep/sweep -hosts <span class="s">'bb[1-9]'</span> -detach bbhead -sweep e4 -n 9 -workers 1,2,4,8,16
+./cmd/sweep/sweep run -hosts <span class="s">'bb[1-9]'</span> -detach bbhead -sweep e4 -n 9 -workers 1,2,4,8,16
 
 <span class="c"># Or use the first -hosts entry as the driver (excluded from the benchmark pool):</span>
-./cmd/sweep/sweep -hosts <span class="s">'bb[1-10]'</span> -detach -sweep e4 -n 9 -workers 1,2,4,8,16</pre>
+./cmd/sweep/sweep run -hosts <span class="s">'bb[1-10]'</span> -detach -sweep e4 -n 9 -workers 1,2,4,8,16</pre>
         <p>The driver role lives in <code>sweep</code>, not the benchmark binary: the orchestration depends on
             <code>iago</code> (SSH, upload, collection) and <code>cmd/benchmark</code> must stay free of that
             dependency. The laptop cross-builds <code>sweep</code> and the benchmark binary for linux/amd64 (or linux/<code>$GOARCH</code>), ships
             them plus a generated SSH config to the driver, and starts <code>sweep</code> there with the internal
-            <code>-driven</code> flag. The driver then does all the per-node SSH over the LAN.
-            The launcher confirms startup and exits; run <code>sweep -collect</code> after completion to download the compact transfer directory:
+            <code>run -driven</code> flag. The driver then does all the per-node SSH over the LAN.
+            The launcher confirms startup and exits; run <code>sweep collect</code> after completion to download the compact transfer directory:
             manifests, logs, <code>plotdata/plotdata.binpb</code>, <code>plotdata/events.binpb</code>, and any
             failed-run <code>.binpb</code> files.
             Successful raw <code>.binpb</code> files remain in the driver work directory until explicitly collected.</p>
         <p>At launch, sweep creates the concrete local output directory and writes <code>sweep.sh</code>,
             <code>collect.sh</code>, and the latest-run pointer <code>&lt;outdir&gt;/.sweep-last.json</code>.
-            A plain <code>sweep -collect</code> checks once: if the run is active it exits with guidance instead of
-            waiting; <code>sweep -collect-now</code> downloads a snapshot and retains the remote run. After compact
-            collection, rerun <code>sweep -collect</code> to archive
+            A plain <code>sweep collect</code> checks once: if the run is active it exits with guidance instead of
+            waiting; <code>sweep collect -now</code> downloads a snapshot and retains the remote run. After compact
+            collection, rerun <code>sweep collect</code> to archive
             the full raw <code>.binpb</code> dataset locally and remove the driver work directory. If the compact output
             is enough, discard the remote work directory with the cleanup command printed by <code>sweep</code>.</p>
         <p><code>-remote-dir</code> selects the remote storage root (for example <code>/local</code>).
             Every host uses a per-user namespace below it, such as <code>/local/sweep-meling</code>.
             Sweep creates the namespace with mode <code>0700</code> and refuses one that is a symlink or that another
             user owns, because it runs cached executables from it. Use
-            <code>sweep -list</code> to inspect driver runs without making <code>-check</code> output unbounded.</p>
+            <code>sweep list</code> to inspect driver runs without making <code>sweep check</code> output unbounded.</p>
         <p>Every remote launch detaches and survives a laptop disconnect.
             The launcher returns after confirming that the driver has connected to its peers; it does not stream
             the run or collect results automatically. Instead it prints an <code>ssh &hellip; tail -F</code> command
             that follows the run's <code>console.log</code>. When the driver is one of <code>-hosts</code>, it is
             excluded from the benchmark pool. A dedicated driver outside <code>-hosts</code> leaves the pool unchanged.</p>
-        <p><code>-detach</code> describes a launch. Add <code>-check</code> or <code>-explain-check</code> to a launch
-            command to run that check from the same driver instead of launching.
-            <code>-collect</code>, <code>-collect-now</code>, and <code>-list</code> address existing runs, so they name
-            the host in their own value. Bare, they use the saved run.</p>
+        <p><code>run -detach</code> launches a run on a driver, and <code>check -detach</code> runs the check
+            from a driver. <code>collect</code> and <code>list</code> address existing runs, so they name the host in
+            their argument. Without an argument, they use the saved run.</p>
         <pre>
 <span class="c"># Check the cluster from its first host:</span>
-./cmd/sweep/sweep -detach -hosts 'bb[1-10]' -check
+./cmd/sweep/sweep check -detach -hosts 'bb[1-10]'
 <span class="c"># List runs on a host, then collect one of them:</span>
-./cmd/sweep/sweep -list bbhead
-./cmd/sweep/sweep -collect bbhead:/tmp/sweep-user/sweep-driver-e4-TIMESTAMP</pre>
-        <p>Scripts from older versions pass <code>-driver</code>, which sweep now rejects with a migration hint.
-            Replace <code>-driver &lt;host&gt; [-detach]</code> with <code>-detach &lt;host&gt;</code>, and
-            <code>-driver &lt;host&gt; -collect &lt;path&gt;</code> with <code>-collect &lt;host&gt;:&lt;path&gt;</code>.</p>
+./cmd/sweep/sweep list bbhead
+./cmd/sweep/sweep collect bbhead:/tmp/sweep-user/sweep-driver-e4-TIMESTAMP</pre>
         <p>The driven sweep authenticates to its peers using the laptop's SSH agent, forwarded to the driver; it
             needs that agent only once, for the one-time dial of every peer at startup. So <code>-detach</code> does
             not exit the instant the run starts — it keeps the laptop connected until the driven sweep signals that
@@ -1801,8 +1829,7 @@ results, err := p.Run(ctx, sel, w, opts)
             safe to disconnect. If <code>exit.code</code> appears <em>before</em> that marker, the run died before
             dialing — normally because a peer denied SSH agent-forwarded authentication — and <code>-detach</code>
             fails loudly with the console log tail instead of telling you it is safe to disconnect from a dead run.
-            The wait is bounded by a generous backstop (minutes) to cover a slow <code>-explain</code> preflight and
-            dialing a large cluster; it normally resolves in seconds. Waiting for the dial rather than a fixed timeout
+            The wait is bounded by a generous backstop (minutes) to cover dialing a large cluster; it normally resolves in seconds. Waiting for the dial rather than a fixed timeout
             is what makes <code>-detach</code> reliable regardless of cluster size: leaving before the dial completes
             tears down the forwarded agent and the run fails with "no valid authentication methods".</p>
         <p class="small">The launcher uses iago with SSH agent forwarding for the control connection.
@@ -1824,7 +1851,7 @@ results, err := p.Run(ctx, sel, w, opts)
 
         <h2 id="plot">14. Plotting</h2>
 
-        <p><code>sweep -plot &lt;dir&gt;</code> turns a collected sweep directory into a self-contained Typst report.
+        <p><code>sweep plot &lt;dir&gt;</code> turns a collected sweep directory into a self-contained Typst report.
             It reads the compact <code>plotdata/plotdata.binpb</code> when present (the driver transfer), falls back
             to the legacy <code>plotdata/*.csv</code> pair for directories collected before that format existed, and
             falls back further to decoding the raw <code>.binpb</code> result files (a local sweep with no compact
@@ -1846,9 +1873,9 @@ results, err := p.Run(ctx, sel, w, opts)
             and sweep dimensions ride in a <code>RunConfig</code>, the same message the raw result files carry them
             in, so there is one definition of a run's configuration rather than a parallel one for plotting. This
             keeps the file small (tens of MB rather than hundreds) and fast to load, both across the network and when
-            <code>-plot</code> reads it back. Because <code>PlotData</code> has only one repeated field, two
+            <code>plot</code> reads it back. Because <code>PlotData</code> has only one repeated field, two
             <code>plotdata.binpb</code> files can be combined with a plain <code>cat</code>, the same as the old CSV
-            pair (see the merged-sweep recipe below). Run <code>sweep -export-csv &lt;dir&gt;</code> to regenerate a
+            pair (see the merged-sweep recipe below). Run <code>sweep export csv &lt;dir&gt;</code> to regenerate a
             human- and grep-friendly <code>plotdata/runs.csv</code> and <code>plotdata/nodes.csv</code> from it on
             demand — <code>nodes.csv</code> has one row per node with its CDF as a space-separated vector column,
             rather than one row per CDF point.</p>
@@ -1876,7 +1903,7 @@ results, err := p.Run(ctx, sel, w, opts)
             stream of <em>every</em> run, whatever its outcome, nested base → benchmark → node so a node is named
             once however many events it recorded. It is the source of the within-run time-series figures. The streams
             live in their own file rather than inside <code>PlotData</code> so the summary-only read paths
-            (<code>-plot</code>'s aggregates, <code>-export-csv</code>, <code>-explain</code>) keep reading the small
+            (<code>plot</code>'s aggregates, <code>export csv</code>, <code>explain</code>) keep reading the small
             message, and a directory collected before the streams existed stays readable. A stream is a small
             fraction of a raw result file — the bulk of that file is <code>latencies</code>, which the report never
             reads — so keeping all of them costs tens of megabytes for a sweep of several hundred runs, and the
@@ -1943,7 +1970,7 @@ results, err := p.Run(ctx, sel, w, opts)
             markers always pass through), consistent with the run summary.</p>
 
         <h3>Cross-run figures</h3>
-        <p>The cross-run figures come from the rep-averaged <code>agg.csv</code>: <code>sweep -plot</code> discovers
+        <p>The cross-run figures come from the rep-averaged <code>agg.csv</code>: <code>sweep plot</code> discovers
             runs through the per-run manifests (<a href="#sweep">§13</a>), reads the benchmark name and sweep
             dimensions from each result's <code>config</code>, aggregates the per-node files of each run (throughput
             summed across nodes, latency samples merged; hdr runs contribute their weighted histogram pairs instead),
@@ -2004,17 +2031,17 @@ results, err := p.Run(ctx, sel, w, opts)
             dash is assigned from the remaining held-fixed dimensions only, so e.g. the dual and dedup lines of the
             same payload read as one pair.</p>
 
-        <p><code>sweep -export-csv &lt;dir&gt;</code> is a separate, standalone conversion, not a report filter: it
+        <p><code>sweep export csv &lt;dir&gt;</code> is a separate, standalone conversion, not a report filter: it
             regenerates <code>plotdata/runs.csv</code> and <code>plotdata/nodes.csv</code> from that directory's
             <code>plotdata.binpb</code> and exits without touching <code>report/</code>. Reach for it when inspecting
             or scripting against the collected data directly — grepping for a run or a node — rather than for
             plotting.</p>
 
-        <p><code>sweep -export-compact &lt;work-dir&gt;</code> is the other standalone conversion, and the driver-side
+        <p><code>sweep export compact &lt;work-dir&gt;</code> is the other standalone conversion, and the driver-side
             half of a download: it rebuilds <code>plotdata/</code> and <code>compact-transfer/</code> from the raw
             result files still in a finished run's work directory, then exits. Run it on the driver when a run's
             compact transfer predates a change to what gets exported — the event streams, say — so the laptop can
-            download the rebuilt directory instead of the whole raw archive. Add <code>-collect-profiles</code> to
+            download the rebuilt directory instead of the whole raw archive. Add <code>-profiles</code> to
             include the per-node profiles. Note that the driver's <code>/tmp</code> is not durable, so this works only
             while the work directory survives.</p>
 
@@ -2032,17 +2059,17 @@ results, err := p.Run(ctx, sel, w, opts)
     <p>Run the host diagnostics first. The second command is a quick smoke test on three nodes.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-30]' -check</pre>
+        <pre>./cmd/sweep/sweep check -hosts 'bb[1-30]'</pre>
     </div>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-3]' -test 3</pre>
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-3]' -test 3</pre>
     </div>
     <p>Without a cluster, run the same detached smoke test on throwaway Docker containers. From the
         repository root, <code>just smoke-docker</code> starts a driver and five peer containers
         (<code>SMOKE_N</code> sets the count), runs a <code>-test</code> sweep of
         <code>SymmetricQuorumCall</code> and <code>SymmetricMulticast</code> in both stream modes, collects it
-        with <code>-collect -wait</code>, and checks it with <code>-verify</code>. It needs Docker and
+        with <code>collect -wait</code>, and checks it with <code>verify</code>. It needs Docker and
         rsync&nbsp;&ge;&nbsp;3.2.4, builds for the Docker host's architecture, and writes the verdict to
         <code>benchkit/out/smoke-docker/verdict.md</code>. The release workflow runs it on every release
         branch.</p>
@@ -2057,32 +2084,32 @@ results, err := p.Run(ctx, sel, w, opts)
     <p>Smoke recipe:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-30]' -detach -test 9 -sweep stream-dedup-smoke -stream-mode dual,dedup -benchmarks SymmetricQuorumCall,SymmetricMulticast</pre>
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-30]' -detach -test 9 -sweep stream-dedup-smoke -stream-mode dual,dedup -benchmarks SymmetricQuorumCall,SymmetricMulticast</pre>
     </div>
     <p>Balanced N-scale recipe:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-30]' -detach -sweep stream-dedup-nscale -n 5,9,15,21,27 -workers 1 -payload 0 -rate 0 -benchmarks SymmetricQuorumCall,SymmetricMulticast -stream-mode dual,dedup -duration 20s -trim 5s -interval 500ms -stats-mode hdr -reps 3</pre>
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-30]' -detach -sweep stream-dedup-nscale -n 5,9,15,21,27 -workers 1 -payload 0 -rate 0 -benchmarks SymmetricQuorumCall,SymmetricMulticast -stream-mode dual,dedup -duration 20s -trim 5s -interval 500ms -stats-mode hdr -reps 3</pre>
     </div>
     <p>Offered-load recipe:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-30]' -detach -sweep stream-dedup-load -n 9,21,27 -workers 1,2,4,8,16,32 -payload 0 -rate 0 -benchmarks SymmetricQuorumCall -stream-mode dual,dedup -duration 20s -trim 5s -interval 500ms -stats-mode hdr -reps 3</pre>
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-30]' -detach -sweep stream-dedup-load -n 9,21,27 -workers 1,2,4,8,16,32 -payload 0 -rate 0 -benchmarks SymmetricQuorumCall -stream-mode dual,dedup -duration 20s -trim 5s -interval 500ms -stats-mode hdr -reps 3</pre>
     </div>
     <p>Payload recipe:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-30]' -detach -sweep stream-dedup-payload -n 9,21 -workers 4 -payload 0,64,1024,16384 -rate 0 -benchmarks SymmetricQuorumCall,SymmetricMulticast -stream-mode dual,dedup -duration 20s -trim 5s -interval 500ms -stats-mode hdr -reps 3</pre>
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-30]' -detach -sweep stream-dedup-payload -n 9,21 -workers 4 -payload 0,64,1024,16384 -rate 0 -benchmarks SymmetricQuorumCall,SymmetricMulticast -stream-mode dual,dedup -duration 20s -trim 5s -interval 500ms -stats-mode hdr -reps 3</pre>
     </div>
     <p>Collect recipe:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -collect</pre>
+        <pre>./cmd/sweep/sweep collect</pre>
     </div>
     <p>Plot recipe:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot &lt;collected-outdir&gt;</pre>
+        <pre>./cmd/sweep/sweep plot &lt;collected-outdir&gt;</pre>
     </div>
 
     <h3>Queue sizing - <code>throughput_vs_send_queue</code>, <code>throughput_vs_recv_queue</code></h3>
@@ -2101,19 +2128,19 @@ results, err := p.Run(ctx, sel, w, opts)
     <p>Receive-side recipe:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep recv-queue -n 3,5,7 -workers 1,8,64 -recv-queue 1,16,256,4096 -benchmarks QuorumCall,SlowServer -duration 20s -trim 5s -reps 3</pre>
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-8]' -detach -sweep recv-queue -n 3,5,7 -workers 1,8,64 -recv-queue 1,16,256,4096 -benchmarks QuorumCall,SlowServer -duration 20s -trim 5s -reps 3</pre>
     </div>
 
     <p>Send-side recipe:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep send-queue -n 3,5,7 -workers 1,8 -send-queue 64,256,1024,4096 -benchmarks Multicast,AsyncMulticast,SymmetricMulticast -duration 20s -trim 5s -reps 3 -extra-args '-max-async=8192'</pre>
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-8]' -detach -sweep send-queue -n 3,5,7 -workers 1,8 -send-queue 64,256,1024,4096 -benchmarks Multicast,AsyncMulticast,SymmetricMulticast -duration 20s -trim 5s -reps 3 -extra-args '-max-async=8192'</pre>
     </div>
 
     <p>Both sides at once, as a grid:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-8]' -detach -sweep queues -n 5 -workers 8 -send-queue 64,1024 -recv-queue 16,4096 -benchmarks QuorumCall,AsyncMulticast -duration 20s -trim 5s -reps 3 -extra-args '-max-async=8192'</pre>
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-8]' -detach -sweep queues -n 5 -workers 8 -send-queue 64,1024 -recv-queue 16,4096 -benchmarks QuorumCall,AsyncMulticast -duration 20s -trim 5s -reps 3 -extra-args '-max-async=8192'</pre>
     </div>
 
     <p>Measurements on an 8-node LAN cluster found both curves flat: across receive queue sizes 0, 1, 16, and
@@ -2144,8 +2171,8 @@ git worktree remove /tmp/gorums-baseline</pre>
     <p>Run the feature sweep (<code>dual,dedup</code>) and the baseline sweep with identical dimensions:</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-30]' -detach -sweep dedup-eval -n 5,9,15,21,27 -workers 1 -payload 0 -rate 0 -benchmarks SymmetricQuorumCall,SymmetricMulticast -stream-mode dual,dedup -duration 20s -trim 5s -interval 500ms -stats-mode hdr -reps 3
-./cmd/sweep/sweep -hosts 'bb[1-30]' -detach -sweep dedup-eval-baseline -n 5,9,15,21,27 -workers 1 -payload 0 -rate 0 -benchmarks SymmetricQuorumCall,SymmetricMulticast -stream-mode baseline -binary /tmp/benchmark-baseline -duration 20s -trim 5s -interval 500ms -stats-mode hdr -reps 3</pre>
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-30]' -detach -sweep dedup-eval -n 5,9,15,21,27 -workers 1 -payload 0 -rate 0 -benchmarks SymmetricQuorumCall,SymmetricMulticast -stream-mode dual,dedup -duration 20s -trim 5s -interval 500ms -stats-mode hdr -reps 3
+./cmd/sweep/sweep run -hosts 'bb[1-30]' -detach -sweep dedup-eval-baseline -n 5,9,15,21,27 -workers 1 -payload 0 -rate 0 -benchmarks SymmetricQuorumCall,SymmetricMulticast -stream-mode baseline -binary /tmp/benchmark-baseline -duration 20s -trim 5s -interval 500ms -stats-mode hdr -reps 3</pre>
     </div>
     <p>After collecting both runs, merge their <code>plotdata.binpb</code> files into one folder; every figure then
         shows <code>baseline</code>, <code>dual</code>, and <code>dedup</code> as separate series because
@@ -2156,7 +2183,7 @@ git worktree remove /tmp/gorums-baseline</pre>
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
         <pre>mkdir -p combined/plotdata
 cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plotdata.binpb &gt; combined/plotdata/plotdata.binpb
-./cmd/sweep/sweep -plot combined</pre>
+./cmd/sweep/sweep plot combined</pre>
     </div>
     <p>Interpretation: a gap between <code>baseline</code> and <code>dual</code> flags overhead introduced by the
         dedup implementation itself (it should be near zero); the <code>dual</code> vs <code>dedup</code> gap
@@ -2165,7 +2192,7 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
     <h3>Node scaling - <code>throughput_vs_nodes</code>, <code>latency_vs_nodes</code>, <code>mem_per_op_vs_nodes</code>, <code>allocs_per_op_vs_nodes</code></h3>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-25]' -sweep nscale \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-25]' -sweep nscale \
     -n 3,5,9,17,25 -workers 4 -duration 10s -trim 1s \
     -benchmarks SymmetricQuorumCall,SymmetricMulticast</pre>
     </div>
@@ -2197,7 +2224,7 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
     <h3>Concurrency scaling - <code>throughput_vs_workers</code>, <code>latency_vs_workers</code></h3>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep concurrency \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep concurrency \
     -n 9 -workers 1,2,4,8,16,32 -duration 10s -trim 1s</pre>
     </div>
 
@@ -2207,25 +2234,25 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
         as a worker sweep does, traced along the rate instead.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-17]' -sweep tlcurve \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-17]' -sweep tlcurve \
     -n 5,9,17 -workers 1,2,4,8,16 -duration 10s -trim 1s</pre>
     </div>
 
     <h3>Payload scaling - <code>throughput_vs_payload</code></h3>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep payload \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep payload \
     -n 9 -payload 0,64,256,1024,4096,16384 -duration 10s -trim 1s</pre>
     </div>
 
     <h3>Paced (rate-limited) runs</h3>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep rate \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep rate \
     -n 9 -rate 1000,2000,5000,10000,0 -benchmarks SymmetricMulticast \
     -duration 10s -trim 1s</pre>
     </div>
-    <p>Rate 0 is the saturating reference point. <code>sweep -plot</code> treats rate as a sweep dimension:
+    <p>Rate 0 is the saturating reference point. <code>sweep plot</code> treats rate as a sweep dimension:
         with two or more non-zero rates it produces the <code>throughput_vs_rate</code> and
         <code>latency_vs_rate</code> figures (rate 0 is excluded from the load axis), and in the other figures runs
         differing in rate stay separate, with the legend annotating each series' rate.</p>
@@ -2238,18 +2265,18 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
         the capacity. This is what E3 and E4 measure - combine with node scaling to see both dimensions.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep workers-n9 \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep workers-n9 \
     -n 9 -workers 1,2,4,8,16,32,64 -duration 10s -trim 1s \
     -benchmarks 'SymmetricQuorumCall,SymmetricMulticast' -reps 3</pre>
     </div>
     <p><strong>Rate sweep (open-loop).</strong> Hold workers fixed at a level above the saturation point (for
-        example <code>-workers 64</code>) and vary <code>-rate</code>. <code>sweep -plot</code> produces
+        example <code>-workers 64</code>) and vary <code>-rate</code>. <code>sweep plot</code> produces
         <code>throughput_vs_rate</code> and <code>latency_vs_rate</code>; the knee where delivered throughput
         diverges from offered rate is the saturation point. The pacer fall-behind warning (<a href="#flags">§9</a>)
         tells you when workers are too few to sustain the requested rate.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep rate-n9 \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep rate-n9 \
     -n 9 -workers 64 \
     -rate 5000,10000,20000,40000,80000,0 \
     -benchmarks 'SymmetricQuorumCall,SymmetricMulticast' \
@@ -2261,18 +2288,18 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
         per-op latency <em>L</em> requires workers ≥ R × L (<a href="#flags">§9</a>).</p>
 
     <h3>Error bands</h3>
-    <p>Add <code>-reps 3</code> (or more) to any recipe; <code>sweep -plot</code> averages repetitions and draws the
+    <p>Add <code>-reps 3</code> (or more) to any recipe; <code>sweep plot</code> averages repetitions and draws the
         mean with a 95% CI band.</p>
 
     <h3>Rendering the report</h3>
     <p>A local sweep and a driver collection generate the report automatically. Regenerate it by hand — for example
-        to apply different filters — by pointing <code>sweep -plot</code> at the sweep directory; it writes the CSVs
+        to apply different filters — by pointing <code>sweep plot</code> at the sweep directory; it writes the CSVs
         and <code>report.typ</code> under <code>&lt;dir&gt;/report</code> and compiles <code>report.pdf</code> when
         Typst is installed. Driver compact results are enough for the report; collect the retained raw
         <code>.binpb</code> archive only when you need archival data or custom analysis.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot out/&lt;label&gt;</pre>
+        <pre>./cmd/sweep/sweep plot out/&lt;label&gt;</pre>
     </div>
 
     <h3 id="ramp-sweep">Saturation curve via rate ramping</h3>
@@ -2282,13 +2309,13 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
         benchmark run.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep saturation \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep saturation \
     -n 9 -benchmarks SymmetricQuorumCall -duration 10s \
     -rate-step 1000 -rate-step-max 10000</pre>
     </div>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot out/saturation</pre>
+        <pre>./cmd/sweep/sweep plot out/saturation</pre>
     </div>
     <p>The same ramp flags also work for a standalone local benchmark run, which writes one result file with the
         rate-ramp event stream; build the local binary first.</p>
@@ -2310,7 +2337,7 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
         optimize.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep profile \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep profile \
     -n 9 -workers 8 -duration 30s -pgo</pre>
     </div>
     <div class="command-block">
@@ -2329,7 +2356,7 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
         than <code>-duration</code> and read the per-interval data rather than the aggregate.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-5]' -sweep faults \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-5]' -sweep faults \
     -n 5 -benchmarks SymmetricQuorumCall -duration 15s \
     -extra-args '-fault-kill-after=10s'</pre>
     </div>
@@ -2341,13 +2368,13 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
         Linux binary for the hosts' architecture, or a build command with the <code>{{output}}</code> token.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep paxos \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep paxos \
     -n 9 -binary ./paxos-linux-amd64 -benchmarks Commit \
     -extra-args '-leader-timeout=500ms'</pre>
     </div>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep paxos \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep paxos \
     -build 'go build -o {{output}} ./cmd/paxos' -n 9</pre>
     </div>
     <p>A protocol in its own repository runs sweep from there as a Go tool
@@ -2358,7 +2385,7 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
         <code>sweep.sh</code> and <code>collect.sh</code> then call <code>go tool sweep</code>.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>go tool sweep -hosts 'bb[1-9]' -detach -sweep paxos \
+        <pre>go tool sweep run -hosts 'bb[1-9]' -detach -sweep paxos \
     -build 'go build -o {{output}} ./cmd/paxos' -n 9</pre>
     </div>
 
@@ -2369,44 +2396,33 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
         throughput columns via the event stream.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep soak \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep soak \
     -n 9 -workers 4 -duration 5m -stats-mode hdr -interval 1s -trim 5s</pre>
     </div>
 
     <h3>LLM failure triage</h3>
-    <p>Add <code>-explain</code> to a sweep to have a model diagnose its failed runs (<a href="#tasks">§17</a>).
+    <p><code>sweep explain</code> has a model diagnose the failed runs of a run directory (<a href="#tasks">§17</a>).
         The diagnosis is printed and written into each failed run's <code>manifest.json</code> as a
-        <code>diagnosis</code> field. With <code>-detach</code> the triage runs on the driver, which is the only
-        side of the firewall that can reach the UiS Ollama server; the diagnosed manifests then travel back with the
-        results. The API key comes from the environment, never a flag: on a plain run it must be set on the laptop,
-        and with <code>-detach</code> the laptop's <code>OLLAMA_API_KEY</code> is forwarded to the driver over the
-        SSH channel (never written to disk or the streamed log).</p>
+        <code>diagnosis</code> field. A run and a collect list the failed runs and print the
+        <code>sweep explain</code> command that triages them. The API key comes from the environment, never a
+        flag.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>export OLLAMA_API_KEY=...   # from Open WebUI: Settings &#8594; Account
-./cmd/sweep/sweep -hosts 'bb[1-25]' -detach -sweep nscale \
-    -n 3,5,9,17,25 -workers 4 -explain -explain-model llama3.3</pre>
+        <pre>ANTHROPIC_API_KEY=... ./cmd/sweep/sweep explain -provider claude -model claude-opus-4-8 out/nscale</pre>
     </div>
-    <p>Because triage runs only after a sweep, a broken provider, model name, key, or endpoint would otherwise
-        surface only at the very end - too late to re-triage the failed runs cheaply. Two safeguards address this.
-        When <code>-explain</code> is set, the sweep runs a connectivity preflight before doing any work: it sends a
-        trivial prompt to the configured model and requires a non-empty reply. This runs where triage will run - on
-        the driver for a <code>-detach</code> sweep, the side that can reach the Ollama server - so an unreachable
-        endpoint, empty reply, or error page aborts the sweep at minute 0 instead of after the run. A missing key or
-        model is caught even earlier, in flag validation on the laptop, before anything is built or shipped.</p>
-    <p>For an on-demand check, <code>-explain-check</code> sends the same prompt and prints the reply and latency,
-        then exits. With <code>-detach</code> it ships the check to the driver - building and uploading just the
-        sweep binary, running the check there with the forwarded key, then removing the temp dir - so the laptop can
-        verify the firewalled UiS Ollama server it cannot reach itself. Without <code>-detach</code> it runs locally
-        against a provider the laptop can reach (OpenAI, Claude, or a local Ollama). Either way a missing key or
-        model fails fast, before anything is built or shipped.</p>
+    <p><code>sweep explain -check</code> sends a trivial prompt and prints the reply and latency, then exits.
+        With a host argument, it ships the check to that host - building and uploading just the sweep binary,
+        running the check there with the forwarded key, then removing the temp dir - so the laptop can verify the
+        firewalled UiS Ollama server that it cannot reach itself. Without a host, it runs locally against a provider
+        the laptop can reach (OpenAI, Claude, or a local Ollama). A missing key or model fails at once, before
+        anything is built or shipped.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre># from the laptop, checks the UiS Ollama server on the driver:
-OLLAMA_API_KEY=... ./cmd/sweep/sweep -hosts 'bb[1-25]' -detach -explain-check -explain-model llama3.3
+        <pre># from the laptop, checks the UiS Ollama server on a cluster host:
+OLLAMA_API_KEY=... ./cmd/sweep/sweep explain -check -model llama3.3 bb1
 
 # locally against a provider the laptop can reach:
-ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude -explain-model claude-opus-4-8</pre>
+ANTHROPIC_API_KEY=... ./cmd/sweep/sweep explain -check -provider claude -model claude-opus-4-8</pre>
     </div>
     <hr>
     <h2 id="paper-plan">16. Paper experiment plan</h2>
@@ -2424,7 +2440,7 @@ ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude 
             its link is fixed (<a href="benchkit-troubleshooting.html#slow-node">troubleshooting §5</a>).</p>
         <div class="command-block" style="margin:8px 0 0">
             <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-            <pre>./cmd/sweep/sweep -hosts 'bb[1-30]' -check</pre>
+            <pre>./cmd/sweep/sweep check -hosts 'bb[1-30]'</pre>
         </div>
     </div>
 
@@ -2453,13 +2469,13 @@ ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude 
         operation scale with quorum size? Uses the coordinator topology (one client against N servers).</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-25]' -sweep e1-coord-nscale \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-25]' -sweep e1-coord-nscale \
     -n 3,5,9,13,17,25 -workers 4 -duration 10s -trim 1s \
     -benchmarks 'QuorumCall,Multicast' -reps 3</pre>
     </div>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot out/e1-coord-nscale</pre>
+        <pre>./cmd/sweep/sweep plot out/e1-coord-nscale</pre>
     </div>
     <p class="small">Needs up to 25 nodes. The cost figure requires server memory stats, which are collected
         automatically by <code>StopRemote</code> in client-measured runs. The <code>-benchmarks</code> flag is a
@@ -2472,13 +2488,13 @@ ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude 
         overhead removed by the symmetric design.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-25]' -sweep e2-sym-nscale \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-25]' -sweep e2-sym-nscale \
     -n 3,5,9,13,17,25 -workers 4 -duration 10s -trim 1s \
     -benchmarks 'SymmetricQuorumCall,SymmetricMulticast' -reps 3</pre>
     </div>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot out/e2-sym-nscale</pre>
+        <pre>./cmd/sweep/sweep plot out/e2-sym-nscale</pre>
     </div>
     <p class="small">At <code>-workers 4</code> and <code>-rate 0</code>, the <code>throughput_vs_nodes</code>
         figures reflect latency scaling under Little's Law (throughput ≈ N × 4 / mean_latency), not cluster
@@ -2495,13 +2511,13 @@ ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude 
         <code>QuorumCall</code> side-by-side to show both topologies in a single figure.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-17]' -sweep e3-tlcurve \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-17]' -sweep e3-tlcurve \
     -n 5,9,17 -workers 1,2,4,8,16,32 -duration 10s -trim 1s \
     -benchmarks 'SymmetricQuorumCall,QuorumCall' -reps 3</pre>
     </div>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot out/e3-tlcurve</pre>
+        <pre>./cmd/sweep/sweep plot out/e3-tlcurve</pre>
     </div>
     <p class="small">Needs up to 17 nodes. Workers must be sized for the worst-case latency at the highest
         concurrency level (<a href="#flags">§9</a>).</p>
@@ -2512,13 +2528,13 @@ ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude 
         coordinator/symmetric designs.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep e4-concurrency \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep e4-concurrency \
     -n 9 -workers 1,2,4,8,16,32,64 -duration 10s -trim 1s \
     -benchmarks 'QuorumCall,AsyncQuorumCall,Multicast,SymmetricQuorumCall,SymmetricMulticast' -reps 3</pre>
     </div>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot out/e4-concurrency</pre>
+        <pre>./cmd/sweep/sweep plot out/e4-concurrency</pre>
     </div>
 
     <h3>E5 — Payload scaling</h3>
@@ -2526,7 +2542,7 @@ ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude 
         Include all four main variants so the per-benchmark sensitivity to payload is visible in one figure.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep e5-payload \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep e5-payload \
     -n 9 -workers 4 \
     -payload 0,64,256,1024,4096,16384,65536 \
     -duration 10s -trim 1s \
@@ -2534,7 +2550,7 @@ ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude 
     </div>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot out/e5-payload</pre>
+        <pre>./cmd/sweep/sweep plot out/e5-payload</pre>
     </div>
     <p class="small">The <code>0</code>-byte point is the framework overhead floor with no user data. The
         <code>65536</code>-byte point probes the network-bandwidth regime.</p>
@@ -2546,14 +2562,14 @@ ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude 
         trace there and gets two panels.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep e6-saturation \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep e6-saturation \
     -n 9 -workers 32 -duration 60s \
     -benchmarks 'SymmetricQuorumCall,QuorumCall' \
     -rate-step 500 -rate-step-max 15000</pre>
     </div>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot out/e6-saturation</pre>
+        <pre>./cmd/sweep/sweep plot out/e6-saturation</pre>
     </div>
     <p class="small">Workers must cover the worst-case latency at the ceiling rate: <code>workers ≥ rate_max × L</code>.
         At 15 000 ops/s and ~1 ms latency, 32 workers provides headroom; revisit if the pacer fall-behind warning
@@ -2567,26 +2583,26 @@ ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude 
         the async API when many operations are in flight.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -hosts 'bb[1-9]' -sweep e7-async \
+        <pre>./cmd/sweep/sweep run -hosts 'bb[1-9]' -sweep e7-async \
     -n 9 -workers 1,2,4,8,16,32,64 -duration 10s -trim 1s \
     -benchmarks 'QuorumCall,AsyncQuorumCall' -reps 3</pre>
     </div>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot out/e7-async</pre>
+        <pre>./cmd/sweep/sweep plot out/e7-async</pre>
     </div>
 
     <h3>Rendering all runs</h3>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>./cmd/sweep/sweep -plot out/&lt;label&gt;</pre>
+        <pre>./cmd/sweep/sweep plot out/&lt;label&gt;</pre>
     </div>
     <p class="small">The CSVs, <code>report.typ</code>, and (when Typst is installed) <code>report.pdf</code> land in
         <code>out/&lt;label&gt;/report/</code>.</p>
 
     <div class="callout rec">
         <h4>Reproducibility checklist</h4>
-        <p>Before including any figure in the paper: (1) confirm <code>sweep -check</code> showed clock skew below 1
+        <p>Before including any figure in the paper: (1) confirm <code>sweep check</code> showed clock skew below 1
             ms; (2) confirm no pacer fall-behind warnings in the sweep log; (3) confirm CV (σ/μ of interval
             throughputs) is low (≲ 5%) - visible in the summary table's CV column and in the time-series plots; (4)
             confirm -reps ≥ 3 error bands are tight; (5) confirm no manifest carries <code>degraded_nodes</code>
@@ -2684,7 +2700,7 @@ ANTHROPIC_API_KEY=... ./cmd/sweep/sweep -explain-check -explain-provider claude 
         <h3>Orchestration &amp; tooling</h3>
 
         <h4>Failure-triage follow-ups <span class="tag prop">idea</span></h4>
-        <p>LLM failure triage (<code>-explain</code>) ships today: it diagnoses failed runs after a sweep and writes
+        <p>LLM failure triage (<code>sweep explain</code>) ships today: it diagnoses the failed runs of a sweep and writes
             the verdict back into each run's <code>manifest.json</code> (<a href="#sweep">§13</a>, recipe in
             <a href="#recipes">§15</a>). Two extensions remain open: auto-triage of a single failed run mid-sweep
             (before the remaining runs finish); and anomaly triage of <em>successful</em> runs flagged by their

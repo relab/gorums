@@ -47,8 +47,8 @@ type verifyFinding struct {
 //   - every agg.csv row has throughput and a p50 latency above zero;
 //   - the largest absolute clock drift in the node logs is at most opts.maxDrift.
 //
-// It reads the manifests at the top level of dir, where every -collect mode
-// puts them; copies in subdirectories, such as a -collect-now snapshot, are
+// It reads the manifests at the top level of dir, where every collect mode
+// puts them; copies in subdirectories, such as a collect -now snapshot, are
 // ignored. A manifest it cannot read or parse is a finding. It returns the
 // failed criteria as findings, and the names of the criteria it could not check
 // (hosts when opts.hosts is 0, drift when the logs have no offset lines). The
@@ -259,7 +259,7 @@ func aggRowMatches(schema dimensionSchema, row map[string]string, spec runSpec) 
 	return true
 }
 
-// runVerify runs the -verify mode: it checks cfg.verifyDir against the runs the
+// runVerify runs the verify command: it checks cfg.verifyDir against the runs the
 // sweep flags in cfg describe, logs the verdict, and writes it to
 // cfg.summaryPath when set. It returns whether every criterion passed.
 func runVerify(cfg *config) (bool, error) {

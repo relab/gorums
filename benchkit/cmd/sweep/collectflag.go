@@ -66,28 +66,8 @@ func normalizeOptionalArgs(fs *flag.FlagSet, args []string) []string {
 	return out
 }
 
-// removedFlagError reports a flag that sweep no longer accepts, with the
-// replacement to use. Replay and collect scripts from older runs still pass
-// -driver, so they get a migration hint instead of a bare usage error.
-func removedFlagError(args []string) error {
-	for _, arg := range args {
-		if arg == "--" {
-			break
-		}
-		name, ok := strings.CutPrefix(arg, "-")
-		if !ok {
-			continue
-		}
-		name, _, _ = strings.Cut(strings.TrimPrefix(name, "-"), "=")
-		if name == "driver" {
-			return errors.New("-driver was removed: launch with -detach <host> (remote runs always detach), and collect with -collect <host>:<path>")
-		}
-	}
-	return nil
-}
-
-// splitRemoteRun splits a "host:path" run reference, as taken by -collect and
-// -collect-now, into the driver host and its absolute remote work directory.
+// splitRemoteRun splits a "host:path" run reference into the driver host and
+// its absolute remote work directory.
 func splitRemoteRun(ref string) (host, workDir string, err error) {
 	host, workDir, ok := strings.Cut(ref, ":")
 	if !ok || host == "" || !path.IsAbs(workDir) {

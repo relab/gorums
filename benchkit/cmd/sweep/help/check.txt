@@ -1,0 +1,8 @@
+Usage:
+  sweep check -hosts HOSTS [flags]
+
+Check runs connectivity and host diagnostics on HOSTS, then exits. It uses the
+same SSH path as 'sweep run', so a clean result means the run will connect.
+
+Flags:
+{{flags "hosts" "port" "config" "remote-dir" "transfer" "binary" "strict" "detach"}}

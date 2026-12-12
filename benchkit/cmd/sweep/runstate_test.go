@@ -40,7 +40,7 @@ func TestLastRunStateRoundTripAndCollectScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) == "" || !containsAll(string(data), "'-collect=bb1:/local/sweep-me/run one'") || strings.Contains(string(data), "-detach") {
+	if string(data) == "" || !strings.HasSuffix(string(data), " 'bb1:/local/sweep-me/run one'\n") || !containsAll(string(data), "'collect' '-outdir'") || strings.Contains(string(data), "-detach") {
 		t.Fatalf("unexpected collect script:\n%s", data)
 	}
 }

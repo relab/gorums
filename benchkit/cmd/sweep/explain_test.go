@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -136,7 +137,7 @@ func TestGatherArtifacts(t *testing.T) {
 
 // TestSummaryRowsReadsCompactPlotData verifies that summaryRows reads the
 // compact plotdata.binpb the sweep pipeline actually writes, not
-// plotdata/runs.csv (which exists only after a manual -export-csv and was
+// plotdata/runs.csv (which exists only after a manual export csv and was
 // previously always empty on a fresh output directory), and filters to the
 // requested run's base.
 func TestSummaryRowsReadsCompactPlotData(t *testing.T) {
@@ -237,4 +238,77 @@ func TestPingProvider(t *testing.T) {
 			t.Error("want error for empty reply")
 		}
 	})
+}
+
+// fakeProvider answers each prompt with diagnosis, or fails for a prompt that
+// contains failFor.
+type fakeProvider struct {
+	diagnosis, failFor string
+}
+
+func (p fakeProvider) Diagnose(_ context.Context, _, user string) (string, error) {
+	if p.failFor != "" && strings.Contains(user, p.failFor) {
+		return "", errors.New("model unavailable")
+	}
+	return p.diagnosis, nil
+}
+
+// TestTriageRunsErrors checks that a failed diagnosis is an error, and that it
+// does not stop the diagnosis of the other failed runs.
+func TestTriageRunsErrors(t *testing.T) {
+	dir := t.TempDir()
+	writeFailedManifest(t, dir, "run_Symmetric_N2_W1_r1", failurePhaseSetup)
+	writeFailedManifest(t, dir, "run_Symmetric_N2_W1_r2", failurePhaseSetup)
+	cfg := &config{explainProvider: "fake", explainModel: "m", explainMaxLog: 1024}
+
+	err := triageRuns(cfg, fakeProvider{diagnosis: "cause", failFor: "run_Symmetric_N2_W1_r1"}, dir)
+	if err == nil || !strings.Contains(err.Error(), "1 of 2 run(s) not diagnosed") {
+		t.Fatalf("triageRuns error = %v, want 1 of 2 runs not diagnosed", err)
+	}
+	manifests, _, err := readRunManifests(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := manifests["run_Symmetric_N2_W1_r1"].Diagnosis; got != "" {
+		t.Errorf("failed diagnosis recorded %q, want none", got)
+	}
+	if got := manifests["run_Symmetric_N2_W1_r2"].Diagnosis; got != "cause" {
+		t.Errorf("diagnosis = %q, want %q", got, "cause")
+	}
+
+	if err := triageRuns(cfg, fakeProvider{diagnosis: "cause"}, dir); err != nil {
+		t.Fatalf("triageRuns = %v, want nil", err)
+	}
+}
+
+// TestKeepDiagnoses covers collect, then explain of the local copy, then a
+// collect that downloads the run's manifests again: the second download keeps
+// the local diagnosis.
+func TestKeepDiagnoses(t *testing.T) {
+	remote, local := t.TempDir(), t.TempDir()
+	const base = "run_Symmetric_N2_W1_r1"
+	writeFailedManifest(t, remote, base, failurePhaseSetup)
+	download := func() error {
+		data, err := os.ReadFile(manifestPath(remote, base))
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(manifestPath(local, base), data, 0o644)
+	}
+	if err := keepDiagnoses(local, download); err != nil {
+		t.Fatalf("first collect: %v", err)
+	}
+	if err := updateManifestDiagnosis(local, base, "cause"); err != nil {
+		t.Fatal(err)
+	}
+	if err := keepDiagnoses(local, download); err != nil {
+		t.Fatalf("second collect: %v", err)
+	}
+	manifests, _, err := readRunManifests(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := manifests[base].Diagnosis; got != "cause" {
+		t.Errorf("diagnosis after the second collect = %q, want %q", got, "cause")
+	}
 }

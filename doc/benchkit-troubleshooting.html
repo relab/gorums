@@ -194,7 +194,7 @@
     </ul>
     <p>Read the manifest first: <code>failure_phase</code> plus <code>collected_files</code> classifies the run
     (<a href="#taxonomy">&sect;3</a>), the per-run log gives the cross-node timeline, and the snapshot gives host
-    state. <code>sweep -explain</code> automates exactly this reading (<a href="benchkit.html#recipes">benchkit
+    state. <code>sweep explain</code> automates exactly this reading (<a href="benchkit.html#recipes">benchkit
     &sect;15</a>).</p>
 </div>
 
@@ -311,7 +311,7 @@ outcome afterward. Fields beyond the run configuration, timestamp, repository HE
             <code>reason</code> it was flagged, its throughput, and <code>relative_to_median</code> for the metric
             that tripped, plus every host's TCP counter deltas over the run. Degraded runs are excluded from aggregate plots but kept in per-node figures.</td></tr>
         <tr><td><code>diagnosis</code></td>
-            <td>The LLM triage verdict when the sweep ran with <code>-explain</code>.</td></tr>
+            <td>The LLM triage verdict that <code>sweep explain</code> wrote.</td></tr>
     </tbody>
 </table>
 
@@ -330,14 +330,14 @@ persist ~60&nbsp;s after a connection closes, so the snapshot still shows who wa
 processes have exited. Best-effort: a snapshot failure never masks the original run failure.</p>
 
 <h3>Node-health heatmap</h3>
-<p>The report's <code>node_health</code> figure (from <code>sweep -plot</code>): hosts &times; runs, colored by each
+<p>The report's <code>node_health</code> figure (from <code>sweep plot</code>): hosts &times; runs, colored by each
 node's throughput relative to the run median. A sick host shows as a red row across the sweep; a one-off hiccup shows
 as a single red cell. This is the fastest way to spot the infrastructure faults of <a href="#slow-node">&sect;5</a>.</p>
 
 <h2 id="taxonomy">3. Failure taxonomy</h2>
 
 <p>Failures fall into three classes, distinguishable from the manifest alone. This taxonomy doubles as the
-few-shot context for <code>sweep -explain</code>: a distilled form of it is embedded in the triage model's system
+few-shot context for <code>sweep explain</code>: a distilled form of it is embedded in the triage model's system
 prompt, so keeping this section accurate improves automated diagnoses, not just human ones.</p>
 
 <table>
@@ -456,7 +456,7 @@ launcher that drains only stderr.</p>
 <ul>
     <li><strong>Busy ports and stale binaries.</strong> A busy benchmark port is skipped by the per-run port
         preflight in ~1&nbsp;s with a message naming the listener; a peer that dies at startup fails the run in
-        ~20&nbsp;s via the progress-based stall check of the readiness check. <code>sweep -check</code> reports
+        ~20&nbsp;s via the progress-based stall check of the readiness check. <code>sweep check</code> reports
         busy ports and lingering processes per host before a sweep, and sweep warns "rebuild with 'just sweep'"
         when the running binary's embedded VCS revision differs from the repository HEAD.</li>
     <li><strong>File-descriptor limits.</strong> A full N-node mesh holds N&minus;1 persistent gRPC connections
@@ -466,7 +466,7 @@ launcher that drains only stderr.</p>
     <li><strong>SSH-config footguns.</strong> SSH config is first-match-wins per key, so an empty
         <code>Host bbN</code> stanza <em>after</em> <code>Host bb*</code> cannot override anything; overriding a
         proxy for directly reachable hosts requires <code>ProxyJump none</code> in a stanza placed <em>before</em>
-        the wildcard. (iago shares one jump connection per unique proxy, so a <code>-check</code> across many
+        the wildcard. (iago shares one jump connection per unique proxy, so a <code>sweep check</code> across many
         hosts behind a <code>ProxyJump</code> no longer trips the jump server's <code>MaxStartups</code> limit.)</li>
 </ul>
 
@@ -566,7 +566,7 @@ ssh bbN 'atopsar -r /var/log/atop/atop_&lt;date&gt; -b &lt;HH:MM&gt; -e &lt;HH:M
 <hr>
 <p class="small">Troubleshooting and log-analysis companion to <a href="benchkit.html">benchkit.html</a>.
 &sect;1&ndash;2 document the run lifecycle and diagnostic artifacts, &sect;3 the failure taxonomy (kept in sync
-with the <code>sweep -explain</code> system prompt), &sect;4 the failure catalog, &sect;5 the slow-node triage
+with the <code>sweep explain</code> system prompt), &sect;4 the failure catalog, &sect;5 the slow-node triage
 ladder, &sect;6 open improvements.</p>
 
 </div>

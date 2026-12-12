@@ -1,0 +1,7 @@
+Usage:
+  sweep plot [flags] DIR
+
+Plot regenerates the Typst report of the run directory DIR.
+
+Flags:
+{{flags "include-degraded" "exclude" "exclude-run"}}

@@ -2,10 +2,9 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
-	"flag"
+	"errors"
+	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -60,35 +59,9 @@ func TestValidateDistributedBenchmarks(t *testing.T) {
 	}
 }
 
-// TestMainParseFlags exercises the actual CLI parser in a child process because
-// invalid flags and validation failures exit the process.
-func TestMainParseFlags(t *testing.T) {
-	type parsed struct {
-		Driver, Collect, CollectNow, OutDir, SSHConfig, Transfer string
-		Hosts                                                    []string
-		Check, List, ExplainCheck                                bool
-		Label, VerifyDir                                         string
-		VerifyHosts                                              int
-	}
-	if os.Getenv("SWEEP_TEST_PARSE_FLAGS") == "1" {
-		i := slices.Index(os.Args, "--")
-		os.Args = append([]string{"sweep"}, os.Args[i+1:]...)
-		flag.CommandLine = flag.NewFlagSet("sweep", flag.ExitOnError)
-		cfg, hosts := parseFlags()
-		if err := json.NewEncoder(os.Stdout).Encode(parsed{
-			Driver: cfg.driver, Collect: cfg.collect, CollectNow: cfg.collectNow,
-			OutDir: cfg.outDir, SSHConfig: cfg.sshConfig, Transfer: cfg.transferMode,
-			Hosts: hosts, Check: cfg.check, List: cfg.list != "", ExplainCheck: cfg.explainCheck,
-			Label: cfg.sweepLabel, VerifyDir: cfg.verifyDir, VerifyHosts: cfg.verifyHosts,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+// TestMainParseArgs checks the command line parser: the arguments that each
+// command takes, the flag combinations it rejects, and the values it resolves.
+func TestMainParseArgs(t *testing.T) {
 	bb12 := []string{"bb1", "bb2"}
 	tests := []struct {
 		name                                 string
@@ -96,52 +69,67 @@ func TestMainParseFlags(t *testing.T) {
 		saved                                bool
 		driver, collect, collectNow, wantErr string
 		hosts                                []string
-		check, list, explainCheck            bool
+		list                                 bool
 		label                                string // "" = not checked
 		verifyHosts                          int
 		emptyOutdir                          bool // the parser leaves -outdir empty
 	}{
-		// -export-compact needs no -hosts and creates no run directory.
-		{name: "ExportCompactWithoutHosts", args: []string{"-export-compact", "/remote/work"}, emptyOutdir: true},
-		// -verify needs no -hosts; -test N sets the expected host count, and an
+		// export compact needs no -hosts and creates no run directory.
+		{name: "ExportCompact", args: []string{"export", "compact", "-profiles", "/remote/work"}, emptyOutdir: true},
+		{name: "ExportCSVProfiles", args: []string{"export", "csv", "-profiles", "/run"}, wantErr: "-profiles applies only to export compact"},
+		{name: "ExportUnknownKind", args: []string{"export", "json", "/run"}, wantErr: `unknown export kind "json"`},
+		{name: "ExportMissingDir", args: []string{"export", "csv"}, wantErr: "missing argument"},
+		// verify needs no -hosts; -test N sets the expected host count, and an
 		// explicit -sweep label is kept, so the verifier finds the run's files.
-		{name: "VerifyWithoutHosts", args: []string{"-verify", "/collected/run", "-test", "9", "-sweep", "release-smoke"}, label: "release-smoke", verifyHosts: 9},
-		{name: "VerifyDefaultTestLabel", args: []string{"-verify", "/collected/run", "-test", "3"}, label: "test", verifyHosts: 3},
-		{name: "Local", args: []string{"-hosts", "bb1,bb2"}, hosts: bb12},
-		{name: "CoordinatorBenchmarkRejected", args: []string{"-hosts", "bb1,bb2", "-benchmarks", "QuorumCall"}, wantErr: "QuorumCall requires coordinator mode"},
-		{name: "CustomBinaryNamesAllowed", args: []string{"-hosts", "bb1,bb2", "-binary", "/tmp/custom-benchmark", "-benchmarks", "QuorumCall"}, hosts: bb12},
-		{name: "CustomBuildNamesAllowed", args: []string{"-hosts", "bb1,bb2", "-build", "go build ./cmd/custom", "-benchmarks", "QuorumCall"}, hosts: bb12},
-		// parseFlags keeps the driver in hosts; runDriver removes it from the pool.
-		{name: "BareDetach", args: []string{"-hosts", "bb1,bb2", "-detach"}, driver: "bb1", hosts: bb12},
-		{name: "ExplicitDetach", args: []string{"-detach", "head", "-hosts", "bb1,bb2"}, driver: "head", hosts: bb12},
-		{name: "EqualsDetach", args: []string{"-hosts", "bb1,bb2", "-detach=head"}, driver: "head"},
-		{name: "DoubleDashDetach", args: []string{"--detach", "head", "-hosts", "bb1,bb2"}, driver: "head"},
-		{name: "FirstDetach", args: []string{"-detach=first", "-hosts", "bb1,bb2"}, driver: "bb1"},
-		{name: "CollectExplicit", args: []string{"-collect", "head:/remote/run"}, driver: "head", collect: "/remote/run"},
-		{name: "SnapshotExplicit", args: []string{"-collect-now=head:/remote/run"}, driver: "head", collectNow: "/remote/run"},
-		{name: "CollectLatest", args: []string{"-collect"}, saved: true, driver: "head", collect: "/remote/saved"},
-		{name: "SnapshotLatest", args: []string{"--collect-now"}, saved: true, driver: "head", collectNow: "/remote/saved"},
-		{name: "ListLatest", args: []string{"-list"}, saved: true, driver: "head", list: true},
-		{name: "ListExplicit", args: []string{"-list", "other"}, driver: "other", list: true},
-		{name: "ListExplicitIgnoresSaved", args: []string{"-list=other"}, saved: true, driver: "other", list: true},
-		{name: "CheckFirst", args: []string{"-detach", "-hosts", "bb1,bb2", "-check"}, driver: "bb1", check: true},
-		{name: "CheckExplicit", args: []string{"-detach=head", "-hosts", "bb1,bb2", "-check"}, driver: "head", check: true},
-		{name: "ExplainCheck", args: []string{"-detach=head", "-explain-check", "-explain-model", "test"}, driver: "head", explainCheck: true},
-		{name: "MissingDefaultHost", args: []string{"-detach", "-explain-check", "-explain-model", "test"}, wantErr: "-detach without a hostname requires -hosts"},
-		{name: "CollectWithoutHost", args: []string{"-collect=/remote/run"}, wantErr: "want <host>:<remote-work-dir>"},
-		{name: "CollectRelativePath", args: []string{"-collect", "head:remote/run"}, wantErr: "want <host>:<remote-work-dir>"},
-		{name: "DetachCollect", args: []string{"-detach", "head", "-collect", "head:/remote/run"}, wantErr: "-detach launches a run"},
-		{name: "DetachList", args: []string{"-detach=head", "-list"}, wantErr: "-detach launches a run"},
-		{name: "RemovedDriver", args: []string{"-driver=head", "-hosts", "bb1,bb2"}, wantErr: "-driver was removed"},
-		{name: "EmptyDetach", args: []string{"-detach=", "-hosts", "bb1,bb2"}, wantErr: "invalid boolean value"},
-		{name: "BooleanFalse", args: []string{"-detach=false", "-hosts", "bb1,bb2"}, wantErr: "invalid boolean value"},
-		{name: "DrivenDetach", args: []string{"-driven", "-detach=head", "-hosts", "bb1,bb2"}, wantErr: "-detach cannot be combined with -driven"},
-		{name: "CustomDimensions", args: []string{"-hosts", "bb1,bb2", "-binary", "/tmp/custom", "-dim", "d=20,22", "-dim", "ready=all,tree"}, hosts: bb12},
-		{name: "CustomDimensionReserved", args: []string{"-hosts", "bb1,bb2", "-dim", "workers=1,2"}, wantErr: `name "workers" is reserved`},
-		{name: "CustomDimensionInExtraArgs", args: []string{"-hosts", "bb1,bb2", "-binary", "/tmp/custom", "-dim", "d=20", "-extra-args", "-d=22"}, wantErr: "-dim d: also given in -extra-args"},
+		{name: "Verify", args: []string{"verify", "-test", "9", "-sweep", "release-smoke", "/collected/run"}, label: "release-smoke", verifyHosts: 9},
+		{name: "VerifyDefaultTestLabel", args: []string{"verify", "-test", "3", "/collected/run"}, label: "test", verifyHosts: 3},
+		{name: "FlagAfterArgument", args: []string{"plot", "/run", "-include-degraded"}, wantErr: "flags go before the arguments"},
+		{name: "PlotMissingDir", args: []string{"plot"}, wantErr: "missing argument"},
+		{name: "Run", args: []string{"run", "-hosts", "bb1,bb2"}, hosts: bb12},
+		{name: "RunWithoutHosts", args: []string{"run"}, wantErr: "-hosts is required"},
+		{name: "RunArgument", args: []string{"run", "-hosts", "bb1,bb2", "extra"}, wantErr: "unexpected argument(s): extra"},
+		{name: "CoordinatorBenchmarkRejected", args: []string{"run", "-hosts", "bb1,bb2", "-benchmarks", "QuorumCall"}, wantErr: "QuorumCall requires coordinator mode"},
+		{name: "CustomBinaryNamesAllowed", args: []string{"run", "-hosts", "bb1,bb2", "-binary", "/tmp/custom-benchmark", "-benchmarks", "QuorumCall"}, hosts: bb12},
+		{name: "CustomBuildNamesAllowed", args: []string{"run", "-hosts", "bb1,bb2", "-build", "go build ./cmd/custom", "-benchmarks", "QuorumCall"}, hosts: bb12},
+		// The parser keeps the driver in hosts; runDriver removes it from the pool.
+		{name: "BareDetach", args: []string{"run", "-hosts", "bb1,bb2", "-detach"}, driver: "bb1", hosts: bb12},
+		{name: "ExplicitDetach", args: []string{"run", "-detach", "head", "-hosts", "bb1,bb2"}, driver: "head", hosts: bb12},
+		{name: "EqualsDetach", args: []string{"run", "-hosts", "bb1,bb2", "-detach=head"}, driver: "head"},
+		{name: "DoubleDashDetach", args: []string{"run", "--detach", "head", "-hosts", "bb1,bb2"}, driver: "head"},
+		{name: "FirstDetach", args: []string{"run", "-detach=first", "-hosts", "bb1,bb2"}, driver: "bb1"},
+		{name: "EmptyDetach", args: []string{"run", "-detach=", "-hosts", "bb1,bb2"}, wantErr: "invalid boolean value"},
+		{name: "BooleanFalse", args: []string{"run", "-detach=false", "-hosts", "bb1,bb2"}, wantErr: "invalid boolean value"},
+		{name: "DrivenDetach", args: []string{"run", "-driven", "-detach=head", "-hosts", "bb1,bb2"}, wantErr: "-detach cannot be combined with -driven"},
+		{name: "CollectExplicit", args: []string{"collect", "head:/remote/run"}, driver: "head", collect: "/remote/run"},
+		{name: "SnapshotExplicit", args: []string{"collect", "-now", "head:/remote/run"}, driver: "head", collectNow: "/remote/run"},
+		{name: "CollectLatest", args: []string{"collect"}, saved: true, driver: "head", collect: "/remote/saved"},
+		{name: "SnapshotLatest", args: []string{"collect", "--now"}, saved: true, driver: "head", collectNow: "/remote/saved"},
+		{name: "CollectNowWait", args: []string{"collect", "-now", "-wait"}, wantErr: "-now and -wait cannot be combined"},
+		{name: "CollectWithoutHost", args: []string{"collect", "/remote/run"}, wantErr: "want <host>:<remote-work-dir>"},
+		{name: "CollectRelativePath", args: []string{"collect", "head:remote/run"}, wantErr: "want <host>:<remote-work-dir>"},
+		{name: "CollectDetach", args: []string{"collect", "-detach", "head:/remote/run"}, wantErr: "flag provided but not defined: -detach"},
+		{name: "ListLatest", args: []string{"list"}, saved: true, driver: "head", list: true},
+		{name: "ListExplicit", args: []string{"list", "other"}, driver: "other", list: true},
+		{name: "ListExplicitIgnoresSaved", args: []string{"list", "other"}, saved: true, driver: "other", list: true},
+		{name: "Check", args: []string{"check", "-hosts", "bb1,bb2"}, hosts: bb12},
+		{name: "CheckFirst", args: []string{"check", "-detach", "-hosts", "bb1,bb2"}, driver: "bb1"},
+		{name: "CheckExplicit", args: []string{"check", "-detach=head", "-hosts", "bb1,bb2"}, driver: "head"},
+		{name: "CheckWithoutHosts", args: []string{"check"}, wantErr: "-hosts is required"},
+		{name: "Explain", args: []string{"explain", "-model", "test", "/run"}},
+		{name: "ExplainWithoutModel", args: []string{"explain", "/run"}, wantErr: "-model is required"},
+		{name: "ExplainMissingDir", args: []string{"explain", "-model", "test"}, wantErr: "missing argument"},
+		{name: "ExplainCheckLocal", args: []string{"explain", "-check", "-model", "test"}},
+		{name: "ExplainCheckRemote", args: []string{"explain", "-check", "-model", "test", "head"}, driver: "head"},
+		{name: "OldFlagForm", args: []string{"-hosts", "bb1,bb2"}, wantErr: "sweep takes a command first"},
+		{name: "UnknownCommand", args: []string{"sweeps"}, wantErr: `unknown command "sweeps"`},
+		{name: "NoCommand", args: nil, wantErr: "missing command"},
+		{name: "CustomDimensions", args: []string{"run", "-hosts", "bb1,bb2", "-binary", "/tmp/custom", "-dim", "d=20,22", "-dim", "ready=all,tree"}, hosts: bb12},
+		{name: "CustomDimensionReserved", args: []string{"run", "-hosts", "bb1,bb2", "-dim", "workers=1,2"}, wantErr: `name "workers" is reserved`},
+		{name: "CustomDimensionInExtraArgs", args: []string{"run", "-hosts", "bb1,bb2", "-binary", "/tmp/custom", "-dim", "d=20", "-extra-args", "-d=22"}, wantErr: "-dim d: also given in -extra-args"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("OLLAMA_API_KEY", "test")
 			root := t.TempDir()
 			state := lastRunState{Driver: "head", RemoteWorkDir: "/remote/saved", LocalRunDir: filepath.Join(root, "saved"), SSHConfig: filepath.Join(root, "ssh.config"), TransferMode: "sftp"}
 			if tt.saved {
@@ -149,81 +137,82 @@ func TestMainParseFlags(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			args := append([]string{"-test.run=^TestMainParseFlags$", "--", "-outdir", root}, tt.args...)
-			cmd := exec.Command(exe, args...)
-			cmd.Env = append(os.Environ(), "SWEEP_TEST_PARSE_FLAGS=1", "OLLAMA_API_KEY=test")
-			// Keep stderr apart, so a log line can never precede the JSON on stdout.
-			var stderr strings.Builder
-			cmd.Stderr = &stderr
-			out, err := cmd.Output()
+			args := slices.Clone(tt.args)
+			// Pass -outdir to the commands that take it, before any argument.
+			if len(args) > 0 {
+				if cmd, ok := lookupCommand(args[0]); ok && newFlagSet(cmd, newConfig(), &inputs{}).Lookup("outdir") != nil {
+					args = slices.Insert(args, 1, "-outdir", root)
+				}
+			}
+			cfg, hosts, err := parseArgs(io.Discard, args)
 			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(stderr.String(), tt.wantErr) {
-					t.Fatalf("got %v, %s; want %q", err, stderr.String(), tt.wantErr)
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("parseArgs(%q) error = %v, want %q", args, err, tt.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("parse flags: %v\n%s", err, stderr.String())
+				t.Fatalf("parseArgs(%q) error = %v", args, err)
 			}
-			var got parsed
-			if err := json.NewDecoder(bytes.NewReader(out)).Decode(&got); err != nil {
-				t.Fatalf("decode: %v\n%s", err, out)
+			if cfg.driver != tt.driver || cfg.collect != tt.collect || cfg.collectNow != tt.collectNow || (cfg.list != "") != tt.list {
+				t.Fatalf("driver, collect, snapshot, list = %q, %q, %q, %v; want %q, %q, %q, %v",
+					cfg.driver, cfg.collect, cfg.collectNow, cfg.list != "", tt.driver, tt.collect, tt.collectNow, tt.list)
 			}
-			if got.Driver != tt.driver || got.Collect != tt.collect || got.CollectNow != tt.collectNow || got.Check != tt.check || got.List != tt.list || got.ExplainCheck != tt.explainCheck {
-				t.Fatalf("got %+v; want driver=%q collect=%q snapshot=%q check=%v list=%v explain-check=%v", got, tt.driver, tt.collect, tt.collectNow, tt.check, tt.list, tt.explainCheck)
+			if tt.hosts != nil && !slices.Equal(hosts, tt.hosts) {
+				t.Fatalf("hosts = %v, want %v", hosts, tt.hosts)
 			}
-			if tt.hosts != nil && !slices.Equal(got.Hosts, tt.hosts) {
-				t.Fatalf("hosts = %v, want %v", got.Hosts, tt.hosts)
-			}
-			if tt.saved && tt.driver == state.Driver && (got.OutDir != state.LocalRunDir || got.SSHConfig != state.SSHConfig || got.Transfer != state.TransferMode) {
-				t.Fatalf("saved recovery settings not restored: %+v", got)
+			if tt.saved && tt.driver == state.Driver && (cfg.outDir != state.LocalRunDir || cfg.sshConfig != state.SSHConfig || cfg.transferMode != state.TransferMode) {
+				t.Fatalf("saved recovery settings not restored: outdir %q, config %q, transfer %q", cfg.outDir, cfg.sshConfig, cfg.transferMode)
 			}
 			if tt.emptyOutdir {
 				if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 					t.Fatalf("-outdir entries = %v, %v; want none", entries, err)
 				}
 			}
-			if tt.label != "" && (got.Label != tt.label || got.VerifyHosts != tt.verifyHosts) {
-				t.Fatalf("label, verify hosts = %q, %d; want %q, %d", got.Label, got.VerifyHosts, tt.label, tt.verifyHosts)
+			if tt.label != "" && (cfg.sweepLabel != tt.label || cfg.verifyHosts != tt.verifyHosts) {
+				t.Fatalf("label, verify hosts = %q, %d; want %q, %d", cfg.sweepLabel, cfg.verifyHosts, tt.label, tt.verifyHosts)
 			}
 		})
 	}
 }
 
-// TestMainUsage checks the help paths of the CLI parser in a child process:
-// -h prints the full help and exits 0, and an unknown flag prints only the
-// one-line synopsis and exits 2.
-func TestMainUsage(t *testing.T) {
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+// TestMainHelp checks the help that each help request prints, and that a
+// command line error is a usage error that names the help to read.
+func TestMainHelp(t *testing.T) {
 	tests := []struct {
-		name     string
-		arg      string
-		wantCode int
-		want     string
-		wantFull bool
+		name    string
+		args    []string
+		want    string
+		wantCmd string // the command whose help a usage error names
+		wantErr bool
 	}{
-		{name: "Help", arg: "-h", wantCode: 0, want: "Sweep dimensions:", wantFull: true},
-		{name: "UnknownFlag", arg: "-nosuch", wantCode: 2, want: "run 'sweep -h' for help"},
+		{name: "Help", args: []string{"help"}, want: "Commands:"},
+		{name: "DashH", args: []string{"-h"}, want: "Commands:"},
+		{name: "HelpRun", args: []string{"help", "run"}, want: "Sweep dimensions:"},
+		{name: "RunDashH", args: []string{"run", "-h"}, want: "Sweep dimensions:"},
+		{name: "ExportDashH", args: []string{"export", "-h"}, want: "sweep export compact"},
+		{name: "ExportCompactDashH", args: []string{"export", "compact", "-h"}, want: "-profiles"},
+		{name: "HelpBinary", args: []string{"help", "binary"}, want: "-remotes=addr"},
+		{name: "HelpHosts", args: []string{"help", "hosts"}, want: "PREFIX[lo-hi]SUFFIX"},
+		{name: "HelpUnknown", args: []string{"help", "nosuch"}, wantErr: true},
+		{name: "UnknownFlag", args: []string{"plot", "-nosuch", "/run"}, wantCmd: "plot", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := exec.Command(exe, "-test.run=^TestMainParseFlags$", "--", tt.arg)
-			cmd.Env = append(os.Environ(), "SWEEP_TEST_PARSE_FLAGS=1")
-			var stderr strings.Builder
-			cmd.Stderr = &stderr
-			err := cmd.Run()
-			if code := cmd.ProcessState.ExitCode(); code != tt.wantCode {
-				t.Fatalf("exit code = %d (%v), want %d\n%s", code, err, tt.wantCode, stderr.String())
+			var buf bytes.Buffer
+			_, _, err := parseArgs(&buf, tt.args)
+			if tt.wantErr {
+				ue, ok := errors.AsType[usageError](err)
+				if !ok || ue.cmd != tt.wantCmd {
+					t.Fatalf("parseArgs(%q) error = %#v, want a usage error for %q", tt.args, err, tt.wantCmd)
+				}
+				return
 			}
-			out := stderr.String()
-			if !strings.Contains(out, tt.want) {
-				t.Errorf("stderr lacks %q:\n%s", tt.want, out)
+			if !errors.Is(err, errHelpShown) {
+				t.Fatalf("parseArgs(%q) error = %v, want errHelpShown", tt.args, err)
 			}
-			if full := strings.Contains(out, "Detached runs:"); full != tt.wantFull {
-				t.Errorf("full help printed = %v, want %v:\n%s", full, tt.wantFull, out)
+			if !strings.Contains(buf.String(), tt.want) {
+				t.Errorf("help for %q lacks %q:\n%s", tt.args, tt.want, buf.String())
 			}
 		})
 	}

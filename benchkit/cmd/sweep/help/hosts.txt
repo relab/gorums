@@ -1,0 +1,7 @@
+HOSTS is a comma-separated list of SSH host aliases. Each token is one of:
+  PREFIX[lo-hi]SUFFIX   one alias per integer: 'bb[1-30]' is bb1, ..., bb30
+  glob (*, ?)           the explicit Host entries in the SSH config that match
+  literal               the alias itself
+
+For example, 'bb[1-7],nebula' is bb1, ..., bb7 and nebula.
+Quote the value so the shell does not interpret the brackets.

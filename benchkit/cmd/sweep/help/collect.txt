@@ -1,0 +1,12 @@
+Usage:
+  sweep collect [flags] [host:path]
+
+Collect downloads a detached run. Without host:path, it collects the latest
+run recorded in <outdir>/.sweep-last.json.
+
+The first collection of a finished run downloads compact plot data and the
+results of failed runs; a later collection archives the results and removes
+the remote work directory.
+
+Flags:
+{{flags "now" "wait" "wait-timeout" "outdir" "config" "remote-dir" "transfer"}}
