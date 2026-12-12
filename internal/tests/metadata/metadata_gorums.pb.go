@@ -26,9 +26,21 @@ const (
 // call fails with [gorums.ErrNoNode].
 type MetadataTestNodeClient interface {
 	// IDFromMD returns the 'id' field from the metadata.
+	//
+	// IDFromMD is a remote call on the client's node.
+	//
+	// Example:
+	//
+	//	resp, err := nodeClient.IDFromMD(ctx, in)
 	IDFromMD(ctx context.Context, in *emptypb.Empty) (*NodeID, error)
 
 	// WhatIP returns the address of the client that calls it.
+	//
+	// WhatIP is a remote call on the client's node.
+	//
+	// Example:
+	//
+	//	resp, err := nodeClient.WhatIP(ctx, in)
 	WhatIP(ctx context.Context, in *emptypb.Empty) (*IPAddr, error)
 }
 

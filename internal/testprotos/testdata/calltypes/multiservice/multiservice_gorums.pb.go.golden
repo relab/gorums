@@ -28,9 +28,8 @@ var _ emptypb.Empty
 // multicasts on the client's configuration. If the configuration is empty, no
 // message is sent and the call fails with [gorums.ErrEmptyConfig].
 type AlphaClient interface {
-	// Heartbeat returns a quorum-call handle for the client's configuration.
-	// A terminal method such as Majority(), First(), or Threshold(n) dispatches
-	// the call and retrieves the aggregated result.
+	// Heartbeat is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
 	//
 	// Example:
 	//
@@ -52,8 +51,7 @@ type alphaClient struct {
 // unicasts on the client's node. If the node is nil, no message is sent and the
 // call fails with [gorums.ErrNoNode].
 type AlphaNodeClient interface {
-	// Read executes a remote call on the client's node and returns its
-	// reply.
+	// Read is a remote call on the client's node.
 	//
 	// Example:
 	//
@@ -76,23 +74,16 @@ type alphaNodeClient struct {
 // multicasts on the client's configuration. If the configuration is empty, no
 // message is sent and the call fails with [gorums.ErrEmptyConfig].
 type BetaClient interface {
-	// Heartbeat returns a quorum-call handle for the client's configuration.
-	// A terminal method such as Majority(), First(), or Threshold(n) dispatches
-	// the call and retrieves the aggregated result.
+	// Heartbeat is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
 	//
 	// Example:
 	//
 	//	resp, err := client.Heartbeat(ctx, in).Majority()
 	Heartbeat(ctx context.Context, in *Request) *gorums.Call[*Request, *Response]
 
-	// Write returns a one-way call handle for the client's configuration.
-	// The call has no application reply.
-	//
-	// To dispatch the call, use Send or Async. If a destination rejects the call,
-	// Gorums continues with the remaining destinations. Send reports errors up to
-	// and including queue admission. Async returns a handle whose Wait method
-	// reports any errors from queue admission or from writing queued calls to the
-	// local stream.
+	// Write is a multicast on the client's configuration.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//

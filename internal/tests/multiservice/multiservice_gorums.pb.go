@@ -24,9 +24,8 @@ const (
 // multicasts on the client's configuration. If the configuration is empty, no
 // message is sent and the call fails with [gorums.ErrEmptyConfig].
 type AlphaClient interface {
-	// Heartbeat returns a quorum-call handle for the client's configuration.
-	// A terminal method such as Majority(), First(), or Threshold(n) dispatches
-	// the call and retrieves the aggregated result.
+	// Heartbeat is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
 	//
 	// Example:
 	//
@@ -48,8 +47,7 @@ type alphaClient struct {
 // unicasts on the client's node. If the node is nil, no message is sent and the
 // call fails with [gorums.ErrNoNode].
 type AlphaNodeClient interface {
-	// Read executes a remote call on the client's node and returns its
-	// reply.
+	// Read is a remote call on the client's node.
 	//
 	// Example:
 	//
@@ -72,18 +70,16 @@ type alphaNodeClient struct {
 // multicasts on the client's configuration. If the configuration is empty, no
 // message is sent and the call fails with [gorums.ErrEmptyConfig].
 type BetaClient interface {
-	// Heartbeat returns a quorum-call handle for the client's configuration.
-	// A terminal method such as Majority(), First(), or Threshold(n) dispatches
-	// the call and retrieves the aggregated result.
+	// Heartbeat is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
 	//
 	// Example:
 	//
 	//	resp, err := client.Heartbeat(ctx, in).Majority()
 	Heartbeat(ctx context.Context, in *Request) *gorums.Call[*Request, *Response]
 
-	// Write returns a quorum-call handle for the client's configuration.
-	// A terminal method such as Majority(), First(), or Threshold(n) dispatches
-	// the call and retrieves the aggregated result.
+	// Write is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
 	//
 	// Example:
 	//

@@ -24,8 +24,7 @@ const (
 // unicasts on the client's node. If the node is nil, no message is sent and the
 // call fails with [gorums.ErrNoNode].
 type UnresponsiveNodeClient interface {
-	// TestUnresponsive executes a remote call on the client's node and returns its
-	// reply.
+	// TestUnresponsive is a remote call on the client's node.
 	//
 	// Example:
 	//

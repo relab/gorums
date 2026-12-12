@@ -37,16 +37,40 @@ var _ emptypb.Empty
 // multiple RPCs reusing the same input and output types.
 type ZorumsServiceClient interface {
 	// QuorumCall tests a plain quorum call.
+	//
+	// QuorumCall is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.QuorumCall(ctx, in).Majority()
 	QuorumCall(ctx context.Context, in *Request) *gorums.Call[*Request, *Response]
 
 	// QuorumCallWithEmptyRequest tests an imported message type as the request.
+	//
+	// QuorumCallWithEmptyRequest is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.QuorumCallWithEmptyRequest(ctx, in).Majority()
 	QuorumCallWithEmptyRequest(ctx context.Context, in *emptypb.Empty) *gorums.Call[*emptypb.Empty, *Response]
 
 	// QuorumCallWithEmptyResponse tests an imported message type as the response.
+	//
+	// QuorumCallWithEmptyResponse is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.QuorumCallWithEmptyResponse(ctx, in).Majority()
 	QuorumCallWithEmptyResponse(ctx context.Context, in *Request) *gorums.Call[*Request, *emptypb.Empty]
 
 	// MulticastWithEmptyResponse tests a plain multicast, which requires
 	// google.protobuf.Empty as its response type.
+	//
+	// MulticastWithEmptyResponse is a multicast on the client's configuration.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//
@@ -59,6 +83,9 @@ type ZorumsServiceClient interface {
 	MulticastWithEmptyResponse(ctx context.Context, in *Request) *gorums.OnewayCall[*Request]
 
 	// MulticastSecondMethod tests multiple multicast methods on one service.
+	//
+	// MulticastSecondMethod is a multicast on the client's configuration.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//
@@ -73,6 +100,9 @@ type ZorumsServiceClient interface {
 	// MulticastWithEmptyRequestAndResponse tests an imported message type as the
 	// request, with the same response type as the other multicasts.
 	//
+	// MulticastWithEmptyRequestAndResponse is a multicast on the client's configuration.
+	// See [gorums.OnewayCall] for dispatch and errors.
+	//
 	// Example:
 	//
 	//	err := client.MulticastWithEmptyRequestAndResponse(ctx, in).Send()
@@ -84,18 +114,52 @@ type ZorumsServiceClient interface {
 	MulticastWithEmptyRequestAndResponse(ctx context.Context, in *emptypb.Empty) *gorums.OnewayCall[*emptypb.Empty]
 
 	// QuorumCallStream tests a plain streaming quorum call.
+	//
+	// QuorumCallStream is a streaming quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	corr := client.QuorumCallStream(ctx, in).Correctable(2)
+	//	<-corr.Watch(2)
+	//	resp, level, err := corr.Get()
 	QuorumCallStream(ctx context.Context, in *Request) *gorums.Call[*Request, *Response]
 
 	// QuorumCallStreamWithEmptyResponse tests an imported message type as the
 	// streamed response.
+	//
+	// QuorumCallStreamWithEmptyResponse is a streaming quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	corr := client.QuorumCallStreamWithEmptyResponse(ctx, in).Correctable(2)
+	//	<-corr.Watch(2)
+	//	resp, level, err := corr.Get()
 	QuorumCallStreamWithEmptyResponse(ctx context.Context, in *Request) *gorums.Call[*Request, *emptypb.Empty]
 
 	// QuorumCallStreamWithEmptyRequest tests an imported message type as the
 	// request, with the same streamed response type as QuorumCallStream.
+	//
+	// QuorumCallStreamWithEmptyRequest is a streaming quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	corr := client.QuorumCallStreamWithEmptyRequest(ctx, in).Correctable(2)
+	//	<-corr.Watch(2)
+	//	resp, level, err := corr.Get()
 	QuorumCallStreamWithEmptyRequest(ctx context.Context, in *emptypb.Empty) *gorums.Call[*emptypb.Empty, *Response]
 
 	// QuorumCallPerNode tests a quorum call with the scatter option, which
 	// adds QuorumCallPerNodeScatter to the client.
+	//
+	// QuorumCallPerNode is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.QuorumCallPerNode(ctx, in).Majority()
 	QuorumCallPerNode(ctx context.Context, in *Request) *gorums.Call[*Request, *Response]
 
 	// QuorumCallPerNodeScatter is the scatter variant of QuorumCallPerNode.
@@ -111,6 +175,15 @@ type ZorumsServiceClient interface {
 
 	// QuorumCallStreamPerNode tests a streaming quorum call with the scatter
 	// option.
+	//
+	// QuorumCallStreamPerNode is a streaming quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	corr := client.QuorumCallStreamPerNode(ctx, in).Correctable(2)
+	//	<-corr.Watch(2)
+	//	resp, level, err := corr.Get()
 	QuorumCallStreamPerNode(ctx context.Context, in *Request) *gorums.Call[*Request, *Response]
 
 	// QuorumCallStreamPerNodeScatter is the scatter variant of QuorumCallStreamPerNode.
@@ -125,6 +198,10 @@ type ZorumsServiceClient interface {
 	QuorumCallStreamPerNodeScatter(ctx context.Context, in []*Request) *gorums.Call[*Request, *Response]
 
 	// MulticastPerNode tests a multicast with the scatter option.
+	//
+	// MulticastPerNode is a multicast on the client's configuration.
+	// Use MulticastPerNodeScatter to send a different message to each node.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//
@@ -174,10 +251,19 @@ type ZorumsServiceNodeClient interface {
 	// RemoteCall tests a method without a Gorums option. Gorums generates a
 	// remote call for it, which replaces gRPC's unary RPC; no separate
 	// _grpc.pb.go file from protoc-gen-go-grpc is needed.
+	//
+	// RemoteCall is a remote call on the client's node.
+	//
+	// Example:
+	//
+	//	resp, err := nodeClient.RemoteCall(ctx, in)
 	RemoteCall(ctx context.Context, in *Request) (*Response, error)
 
 	// Unicast tests a plain unicast, which requires google.protobuf.Empty as
 	// its response type.
+	//
+	// Unicast is a unicast on the client's node.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//

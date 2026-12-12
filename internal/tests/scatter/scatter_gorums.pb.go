@@ -28,9 +28,8 @@ var _ emptypb.Empty
 // multicasts on the client's configuration. If the configuration is empty, no
 // message is sent and the call fails with [gorums.ErrEmptyConfig].
 type ScatterTestClient interface {
-	// Write returns a quorum-call handle for the client's configuration.
-	// A terminal method such as Majority(), First(), or Threshold(n) dispatches
-	// the call and retrieves the aggregated result.
+	// Write is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
 	//
 	// Example:
 	//
@@ -48,9 +47,8 @@ type ScatterTestClient interface {
 	//	resp, err := client.WriteScatter(ctx, in).Majority()
 	WriteScatter(ctx context.Context, in []*Request) *gorums.Call[*Request, *Response]
 
-	// WriteStream returns a streaming quorum-call handle for the client's
-	// configuration. The server can send multiple responses, and the response
-	// iterator continues until the context is canceled.
+	// WriteStream is a streaming quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
 	//
 	// Example:
 	//
@@ -70,15 +68,9 @@ type ScatterTestClient interface {
 	//	corr := client.WriteStreamScatter(ctx, in).Correctable(2)
 	WriteStreamScatter(ctx context.Context, in []*Request) *gorums.Call[*Request, *Response]
 
-	// Send returns a one-way call handle for the client's configuration.
-	// The call has no application reply.
+	// Send is a multicast on the client's configuration.
 	// Use SendScatter to send a different message to each node.
-	//
-	// To dispatch the call, use Send or Async. If a destination rejects the call,
-	// Gorums continues with the remaining destinations. Send reports errors up to
-	// and including queue admission. Async returns a handle whose Wait method
-	// reports any errors from queue admission or from writing queued calls to the
-	// local stream.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//

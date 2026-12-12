@@ -24,9 +24,8 @@ const (
 // multicasts on the client's configuration. If the configuration is empty, no
 // message is sent and the call fails with [gorums.ErrEmptyConfig].
 type OrderingClient interface {
-	// QuorumCall returns a quorum-call handle for the client's configuration.
-	// A terminal method such as Majority(), First(), or Threshold(n) dispatches
-	// the call and retrieves the aggregated result.
+	// QuorumCall is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
 	//
 	// Example:
 	//
@@ -48,8 +47,7 @@ type orderingClient struct {
 // unicasts on the client's node. If the node is nil, no message is sent and the
 // call fails with [gorums.ErrNoNode].
 type OrderingNodeClient interface {
-	// UnaryRPC executes a remote call on the client's node and returns its
-	// reply.
+	// UnaryRPC is a remote call on the client's node.
 	//
 	// Example:
 	//
