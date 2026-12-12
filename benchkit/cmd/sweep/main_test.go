@@ -68,6 +68,7 @@ func TestMainParseArgs(t *testing.T) {
 		args                                 []string
 		saved                                bool
 		driver, collect, collectNow, wantErr string
+		explainDir, explainWorkDir           string
 		hosts                                []string
 		list                                 bool
 		label                                string // "" = not checked
@@ -115,9 +116,14 @@ func TestMainParseArgs(t *testing.T) {
 		{name: "CheckFirst", args: []string{"check", "-detach", "-hosts", "bb1,bb2"}, driver: "bb1"},
 		{name: "CheckExplicit", args: []string{"check", "-detach=head", "-hosts", "bb1,bb2"}, driver: "head"},
 		{name: "CheckWithoutHosts", args: []string{"check"}, wantErr: "-hosts is required"},
-		{name: "Explain", args: []string{"explain", "-model", "test", "/run"}},
+		{name: "Explain", args: []string{"explain", "-model", "test", "."}, explainDir: ".", emptyOutdir: true},
+		{name: "ExplainMissingDir", args: []string{"explain", "-model", "test", "./nonexistent"}, wantErr: "./nonexistent: not a directory"},
+		{name: "ExplainRelativeRemote", args: []string{"explain", "-model", "test", "head:relative/run"}, wantErr: "want <host>:<remote-work-dir>"},
 		{name: "ExplainWithoutModel", args: []string{"explain", "/run"}, wantErr: "-model is required"},
-		{name: "ExplainMissingDir", args: []string{"explain", "-model", "test"}, wantErr: "missing argument"},
+		{name: "ExplainRemote", args: []string{"explain", "-model", "test", "head:/remote/run"}, driver: "head", explainWorkDir: "/remote/run"},
+		{name: "ExplainLatest", args: []string{"explain", "-model", "test"}, saved: true, driver: "head", explainWorkDir: "/remote/saved"},
+		{name: "ExplainLatestUnsaved", args: []string{"explain", "-model", "test"}, wantErr: "no previous driver run"},
+		{name: "ExplainCheckIgnoresSaved", args: []string{"explain", "-check", "-model", "test"}, saved: true},
 		{name: "ExplainCheckLocal", args: []string{"explain", "-check", "-model", "test"}},
 		{name: "ExplainCheckRemote", args: []string{"explain", "-check", "-model", "test", "head"}, driver: "head"},
 		{name: "OldFlagForm", args: []string{"-hosts", "bb1,bb2"}, wantErr: "sweep takes a command first"},
@@ -157,6 +163,9 @@ func TestMainParseArgs(t *testing.T) {
 			if cfg.driver != tt.driver || cfg.collect != tt.collect || cfg.collectNow != tt.collectNow || (cfg.list != "") != tt.list {
 				t.Fatalf("driver, collect, snapshot, list = %q, %q, %q, %v; want %q, %q, %q, %v",
 					cfg.driver, cfg.collect, cfg.collectNow, cfg.list != "", tt.driver, tt.collect, tt.collectNow, tt.list)
+			}
+			if cfg.explainDir != tt.explainDir || cfg.explainWorkDir != tt.explainWorkDir {
+				t.Fatalf("explain dir, work dir = %q, %q; want %q, %q", cfg.explainDir, cfg.explainWorkDir, tt.explainDir, tt.explainWorkDir)
 			}
 			if tt.hosts != nil && !slices.Equal(hosts, tt.hosts) {
 				t.Fatalf("hosts = %v, want %v", hosts, tt.hosts)
