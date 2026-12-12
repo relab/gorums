@@ -25,8 +25,8 @@ func TestCorrectableEmptyConfigWatch(t *testing.T) {
 			default:
 				t.Fatal("empty correctable did not complete synchronously")
 			}
-			if _, level, err := corr.Get(); level != LevelNotSet || !errors.Is(err, ErrEmptyConfig) {
-				t.Fatalf("Get() level = %d, error = %v; want %d, %v", level, err, LevelNotSet, ErrEmptyConfig)
+			if _, level, err := corr.Get(); level != 0 || !errors.Is(err, ErrEmptyConfig) {
+				t.Fatalf("Get() level = %d, error = %v; want 0, %v", level, err, ErrEmptyConfig)
 			}
 			for _, level := range []int{1, 2} {
 				select {
