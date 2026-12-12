@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -174,6 +175,133 @@ func TestDriverCheckScriptStrict(t *testing.T) {
 	script := driverCheckScript("/tmp/wd", "bb1", 9000, "", "bb1", "/tmp", true)
 	if !strings.Contains(script, " -strict") {
 		t.Errorf("script must forward -strict when set:\n%s", script)
+	}
+}
+
+// TestDriverExplainScript checks that the driver-side explain exports the
+// forwarded key and triages the run directory with the cached binary, and
+// keeps the key out of the argv.
+func TestDriverExplainScript(t *testing.T) {
+	cfg := &config{explainProvider: "local", explainModel: "llama3.3", explainMaxLog: 4096}
+	script := driverExplainScript("/tmp/sweep-me/cache", "/tmp/sweep-me/wd", "/tmp/sweep-me/wd/out/e1", "OLLAMA_API_KEY='secret'", cfg)
+	for _, want := range []string{
+		"export OLLAMA_API_KEY='secret'\n",
+		"'/tmp/sweep-me/cache'/sweep explain -provider 'local' -model 'llama3.3' -max-log 4096 '/tmp/sweep-me/wd/out/e1' || status=$?",
+		`exit "$status"`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("script missing %q:\n%s", want, script)
+		}
+	}
+	if strings.Count(script, "secret") != 1 {
+		t.Errorf("key must appear only in the export:\n%s", script)
+	}
+}
+
+// TestDriverExplainScriptRuns runs the driver-side explain script with bash,
+// a stand-in sweep binary, and a stand-in cp. The manifests reach the explained
+// directory and the compact transfer even when explain fails; an empty run
+// copies nothing; and a failed copy fails the script.
+func TestDriverExplainScriptRuns(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+	tests := []struct {
+		name       string
+		explainOK  bool
+		manifests  bool
+		cpFails    bool
+		wantStatus int
+		wantCopies bool
+	}{
+		{name: "Diagnosed", explainOK: true, manifests: true, wantCopies: true},
+		{name: "ExplainFails", manifests: true, wantStatus: 1, wantCopies: true},
+		{name: "NoManifests", explainOK: true},
+		{name: "CopyFails", explainOK: true, manifests: true, cpFails: true, wantStatus: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			cache, wd, bin := filepath.Join(root, "cache"), filepath.Join(root, "wd"), filepath.Join(root, "bin")
+			runDir := filepath.Join(wd, "out", "e1")
+			for _, dir := range []string{cache, bin, filepath.Join(runDir, compactTransferDir)} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sweepStatus := map[bool]string{true: "0", false: "1"}[tt.explainOK]
+			writeScript(t, filepath.Join(cache, "sweep"), "exit "+sweepStatus)
+			if tt.cpFails {
+				writeScript(t, filepath.Join(bin, "cp"), "exit 1")
+			}
+			if tt.manifests {
+				if err := os.WriteFile(manifestPath(runDir, "e1_r1"), []byte("{}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg := &config{explainProvider: "local", explainModel: "m", explainMaxLog: 1}
+			cmd := exec.Command(bash, "-s")
+			cmd.Stdin = strings.NewReader(driverExplainScript(cache, wd, runDir, "KEY=x", cfg))
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			if got := cmd.ProcessState.ExitCode(); got != tt.wantStatus {
+				t.Fatalf("exit status = %d (%v), want %d\n%s", got, err, tt.wantStatus, out)
+			}
+			for _, dir := range []string{filepath.Join(wd, explainedDir), filepath.Join(runDir, compactTransferDir)} {
+				_, statErr := os.Stat(manifestPath(dir, "e1_r1"))
+				if copied := statErr == nil; copied != tt.wantCopies {
+					t.Errorf("manifest in %s = %v, want %v", dir, copied, tt.wantCopies)
+				}
+			}
+		})
+	}
+}
+
+// writeScript writes an executable shell script with the given body.
+func writeScript(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCheckLocalRunDir checks that a driver-side explain writes into a local
+// run directory only when it holds the files of the same run, or no manifests.
+func TestCheckLocalRunDir(t *testing.T) {
+	const ref = "head:/tmp/sweep-me/sweep-driver-test-20261213_100000"
+	tests := []struct {
+		name      string
+		recorded  string // "" = no driver-run file
+		manifests bool
+		wantErr   string
+	}{
+		{name: "SameRun", recorded: ref, manifests: true},
+		{name: "Empty"},
+		{name: "OtherRun", recorded: "head:/tmp/sweep-me/sweep-driver-test-20261213_120000", manifests: true, wantErr: "holds the files of run"},
+		{name: "UnknownManifests", manifests: true, wantErr: "holds the manifests of another run"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.recorded != "" {
+				if err := writeDriverRunFile(dir, tt.recorded); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.manifests {
+				if err := os.WriteFile(manifestPath(dir, "test_r1"), []byte("{}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := checkLocalRunDir(dir, ref)
+			if tt.wantErr == "" && err != nil {
+				t.Fatalf("checkLocalRunDir = %v, want nil", err)
+			}
+			if tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("checkLocalRunDir = %v, want %q", err, tt.wantErr)
+			}
+		})
 	}
 }
 

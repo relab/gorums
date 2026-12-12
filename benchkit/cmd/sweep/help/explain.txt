@@ -1,16 +1,22 @@
 Usage:
-  sweep explain -model M [flags] DIR
+  sweep explain -model M [flags] [DIR | host:path]
   sweep explain -check -model M [flags] [host]
 
-Explain triages the failed runs in the run directory DIR with an LLM. It prints
-each diagnosis and records it in the run's manifest.
+Explain triages the failed runs of a run with an LLM. It prints each diagnosis
+and records it in the run's manifest.
+
+With DIR, explain triages the run directory DIR on this host. With host:path,
+it triages the finished detached run on its driver, which may be the only side
+of a firewall that can reach the LLM, and downloads the diagnosed manifests.
+Without an argument, it triages the latest run recorded in
+<outdir>/.sweep-last.json on its driver.
 
 With -check, explain verifies that the LLM answers a trivial prompt, then
 exits. With host, the check runs on that host, which may be the only side of a
 firewall that can reach the LLM.
 
 Flags:
-{{flags "provider" "model" "max-log" "check" "config" "remote-dir" "transfer"}}
+{{flags "provider" "model" "max-log" "check" "outdir" "config" "remote-dir" "transfer"}}
 
   The local, openai, and claude providers read their API key from
   OLLAMA_API_KEY, OPENAI_API_KEY, and ANTHROPIC_API_KEY.

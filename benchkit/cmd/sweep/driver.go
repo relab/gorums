@@ -248,6 +248,9 @@ func runDriver(cfg *config, hosts []string) error {
 	if _, err := writeCollectScript(cfg.outDir, state); err != nil {
 		return fmt.Errorf("write collect script: %w", err)
 	}
+	if err := writeDriverRunFile(cfg.outDir, driver+":"+wd); err != nil {
+		return fmt.Errorf("record driver run: %w", err)
+	}
 	for _, u := range []struct {
 		local string
 		name  string
@@ -480,6 +483,168 @@ func runDriverExplainCheck(cfg *config) error {
 	return fmt.Errorf("connection to driver %s ended before the check finished: %w", driver, runErr)
 }
 
+// runDriverExplain triages the failed runs of the finished detached run in
+// cfg.explainWorkDir on its driver, which may be the only side of a firewall
+// that can reach the LLM. It ships the sweep binary to the driver's binary
+// cache, runs sweep explain there with the forwarded API key, and downloads
+// the diagnosed manifests into cfg.outDir. It also copies them into the run's
+// compact transfer, so a later collect downloads them.
+func runDriverExplain(cfg *config) error {
+	driver, wd := cfg.driver, cfg.explainWorkDir
+	llmEnv := driverLLMEnv(cfg)
+	if llmEnv == "" {
+		return fmt.Errorf("%s must be set on the laptop to forward to the driver", providerKeyEnv(cfg.explainProvider))
+	}
+	ref := driver + ":" + wd
+	if err := checkLocalRunDir(cfg.outDir, ref); err != nil {
+		return err
+	}
+	// No agent forwarding: triage does no peer SSH.
+	driverGroup, err := iago.NewSSHGroup([]string{driver}, cfg.sshConfig, iago.FailFast(), iago.KeepAlive(driverKeepAlive))
+	if err != nil {
+		return fmt.Errorf("connect to driver: %w", err)
+	}
+	defer driverGroup.Close()
+	host := driverGroup.Hosts[0]
+	ctx := context.Background()
+
+	// The driven sweep writes the manifests until it exits.
+	finished, err := iago.FileExists(ctx, host, wd+"/exit.code")
+	if err != nil {
+		return fmt.Errorf("check run status: %w", err)
+	}
+	if !finished {
+		return fmt.Errorf("run %s:%s is still active or its work directory is gone; explain needs a finished run", driver, wd)
+	}
+	runDir, err := remoteRunDir(ctx, host, wd+"/out")
+	if err != nil {
+		return fmt.Errorf("locate remote run dir under %s:%s/out: %w", driver, wd, err)
+	}
+	namespace, err := ensureRemoteNamespace(ctx, host, cfg.remoteDir)
+	if err != nil {
+		return err
+	}
+	cacheDir := namespace + "/" + driverCacheName
+	if err := driverExec(ctx, host, "mkdir -p "+iago.Quote(cacheDir)); err != nil {
+		return fmt.Errorf("create remote cache dir: %w", err)
+	}
+	stage, err := os.MkdirTemp("", "sweep-explain-")
+	if err != nil {
+		return fmt.Errorf("staging dir: %w", err)
+	}
+	defer os.RemoveAll(stage)
+	sweepLocal := filepath.Join(stage, "sweep")
+	if err := buildSweepBinary(sweepLocal); err != nil {
+		return fmt.Errorf("build sweep: %w", err)
+	}
+	if _, err := cachedUpload(ctx, cfg, driver, host, cacheDir, sweepLocal, "sweep", iago.NewPerm(0o755)); err != nil {
+		return err
+	}
+
+	log.Printf("running explain on %s (output streamed below)", driver)
+	runErr := iago.Shell{
+		Command: "bash -s",
+		Stdin:   strings.NewReader(driverExplainScript(cacheDir, wd, wd+"/out/"+runDir, llmEnv, cfg)),
+		Stdout:  os.Stderr,
+		Stderr:  os.Stderr,
+	}.Apply(ctx, host)
+	exitErr, exited := errors.AsType[iago.ExitStatus](runErr)
+	if runErr != nil && !exited {
+		return fmt.Errorf("connection to driver %s ended before explain finished: %w", driver, runErr)
+	}
+	// A run that some triage errors left partly diagnosed still downloads the
+	// diagnoses that succeeded.
+	if err := downloadDriverDir(cfg, host, wd+"/"+explainedDir, cfg.outDir); err != nil {
+		return fmt.Errorf("download diagnosed manifests: %w", err)
+	}
+	if err := writeDriverRunFile(cfg.outDir, ref); err != nil {
+		return err
+	}
+	log.Printf("manifests downloaded to %s", displayPath(cfg.outDir))
+	if exited {
+		return fmt.Errorf("explain failed on %s (exit status %d)", driver, exitErr.ExitStatus())
+	}
+	return nil
+}
+
+// driverRunFile is the file in a local run directory that names the detached
+// run whose files the directory holds, as host:path.
+const driverRunFile = "driver-run"
+
+// writeDriverRunFile records in the local run directory dir that it holds the
+// files of the detached run ref.
+func writeDriverRunFile(dir, ref string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, driverRunFile), []byte(ref+"\n"), 0o644)
+}
+
+// checkLocalRunDir returns an error if the local run directory dir holds the
+// files of a run other than the detached run ref. Runs with the same label
+// share a local run directory name, so the files of an older run must not
+// replace those of a newer run. A directory without a driver-run file must
+// hold no manifests.
+func checkLocalRunDir(dir, ref string) error {
+	data, err := os.ReadFile(filepath.Join(dir, driverRunFile))
+	switch {
+	case err == nil:
+		if got := strings.TrimSpace(string(data)); got != ref {
+			return fmt.Errorf("%s holds the files of run %s, not %s; pass another -outdir", displayPath(dir), got, ref)
+		}
+		return nil
+	case !errors.Is(err, os.ErrNotExist):
+		return err
+	}
+	manifests, err := filepath.Glob(filepath.Join(dir, "*"+manifestSuffix))
+	if err != nil {
+		return err
+	}
+	if len(manifests) > 0 {
+		return fmt.Errorf("%s holds the manifests of another run, not %s; pass another -outdir", displayPath(dir), ref)
+	}
+	return nil
+}
+
+// explainedDir is the subdirectory of a driver work directory that holds the
+// manifests that the last driver-side explain diagnosed.
+const explainedDir = "explained"
+
+// driverExplainScript exports the forwarded API key, runs the cached sweep
+// binary's explain on runDir, and copies the manifests into wd/explainedDir
+// for download, and into the run's compact transfer, if it exists. It copies
+// the manifests even when explain fails, so the diagnoses that succeeded reach
+// the launcher, and then exits with the status of explain. A failed copy
+// exits at once. A run that aborted before its first run has no manifests,
+// and copies nothing. Like explainCheckScript it keeps the key out of the
+// argv.
+func driverExplainScript(cacheDir, wd, runDir, llmEnv string, cfg *config) string {
+	explained := iago.Quote(wd + "/" + explainedDir)
+	compact := iago.Quote(runDir + "/" + compactTransferDir)
+	explain := fmt.Sprintf("%s/sweep explain -provider %s -model %s -max-log %d %s",
+		iago.Quote(cacheDir),
+		iago.Quote(cfg.explainProvider),
+		iago.Quote(cfg.explainModel),
+		cfg.explainMaxLog,
+		iago.Quote(runDir),
+	)
+	return strings.Join([]string{
+		"set -e",
+		"export " + llmEnv,
+		"status=0",
+		explain + " || status=$?",
+		"shopt -s nullglob",
+		"manifests=(" + iago.Quote(runDir) + "/*" + manifestSuffix + ")",
+		"rm -rf " + explained,
+		"mkdir " + explained,
+		`if [ ${#manifests[@]} -gt 0 ]; then`,
+		`	cp -- "${manifests[@]}" ` + explained + "/",
+		"	if [ -d " + compact + ` ]; then cp -- "${manifests[@]}" ` + compact + "/; fi",
+		"fi",
+		`exit "$status"`,
+	}, "\n") + "\n"
+}
+
 // explainCheckScript exports the forwarded API key and runs the uploaded sweep
 // binary's explain -check on the driver. The key is exported (not passed as a
 // flag or printed) so it stays out of the argv and the streamed console, the
@@ -666,7 +831,7 @@ func collectDriverResults(cfg *config, host iago.Host, wd string) error {
 func collectDriverSalvage(cfg *config, host iago.Host, wd, remoteOut, runDir string) error {
 	remoteDir := remoteOut + "/" + runDir
 	log.Printf("no compact transfer on %s — the sweep aborted before exporting results; salvaging partial output", host.Name())
-	if err := downloadRunDir(cfg, host, remoteDir); err != nil {
+	if err := downloadRunDir(cfg, host, wd, remoteDir); err != nil {
 		return fmt.Errorf("download partial output: %w (output remains on %s:%s)", err, host.Name(), wd)
 	}
 	if n, err := convertDirBinaryResults(cfg.outDir); err != nil {
@@ -707,7 +872,7 @@ func collectDriverSnapshot(cfg *config, host iago.Host, wd string) error {
 func collectDriverCompactResults(cfg *config, host iago.Host, wd, remoteOut, runDir string) error {
 	remoteCompact := remoteOut + "/" + runDir + "/" + compactTransferDir
 	log.Printf("downloading compact driver results via %s...", cfg.transferMode)
-	if err := downloadRunDir(cfg, host, remoteCompact); err != nil {
+	if err := downloadRunDir(cfg, host, wd, remoteCompact); err != nil {
 		return fmt.Errorf("download compact results: %w (raw results remain on %s:%s)", err, host.Name(), wd)
 	}
 	if err := os.WriteFile(filepath.Join(cfg.outDir, compactMarker), []byte(wd+"\n"), 0o644); err != nil {
@@ -733,7 +898,7 @@ func collectDriverCompactResults(cfg *config, host iago.Host, wd, remoteOut, run
 func collectDriverFullResults(cfg *config, host iago.Host, wd, remoteOut, runDir string) error {
 	log.Printf("compact results were already collected; downloading full raw archive via %s...", cfg.transferMode)
 	remoteDir := remoteOut + "/" + runDir
-	if err := downloadRunDir(cfg, host, remoteDir); err != nil {
+	if err := downloadRunDir(cfg, host, wd, remoteDir); err != nil {
 		return fmt.Errorf("download raw archive: %w (results remain on %s:%s)", err, host.Name(), wd)
 	}
 	if n, err := convertDirBinaryResults(cfg.outDir); err != nil {
@@ -752,10 +917,15 @@ func collectDriverFullResults(cfg *config, host iago.Host, wd, remoteOut, runDir
 	return nil
 }
 
-// downloadRunDir downloads remoteDir on host into the local run directory
-// cfg.outDir, and keeps the diagnoses of the local manifests.
-func downloadRunDir(cfg *config, host iago.Host, remoteDir string) error {
-	return keepDiagnoses(cfg.outDir, func() error { return downloadDriverDir(cfg, host, remoteDir, cfg.outDir) })
+// downloadRunDir downloads remoteDir of the detached run in wd on host into
+// the local run directory cfg.outDir. It keeps the diagnoses of the local
+// manifests, and records the run in the driver-run file.
+func downloadRunDir(cfg *config, host iago.Host, wd, remoteDir string) error {
+	err := keepDiagnoses(cfg.outDir, func() error { return downloadDriverDir(cfg, host, remoteDir, cfg.outDir) })
+	if err != nil {
+		return err
+	}
+	return writeDriverRunFile(cfg.outDir, host.Name()+":"+wd)
 }
 
 func downloadDriverDir(cfg *config, host iago.Host, remoteDir, localDir string) error {

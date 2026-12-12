@@ -109,6 +109,7 @@ type config struct {
 	// explain: diagnose the failed runs of a run directory with an LLM (see
 	// [triageFailedRuns] and [llmProvider]).
 	explainDir      string // the explain DIR argument
+	explainWorkDir  string // the remote work dir of a detached run to explain on its driver
 	explainCheck    bool   // explain -check: verify the LLM responds, then exit
 	explainProvider string // explain -provider: local, openai, or claude
 	explainModel    string // explain -model: model name passed to the provider
@@ -171,8 +172,11 @@ func runCommand(cfg *config, hosts []string) error {
 		return checkHosts(hosts, cfg.sshConfig, cfg.port, cfg.prog, cfg.selfHost, cfg.remoteDir, cfg.strict)
 
 	case "explain":
-		if !cfg.explainCheck {
+		switch {
+		case cfg.explainDir != "":
 			return triageFailedRuns(cfg, cfg.explainDir)
+		case !cfg.explainCheck:
+			return runDriverExplain(cfg)
 		}
 		// With a host, the check runs on that host, which may be the only side
 		// of a firewall that can reach the provider.
