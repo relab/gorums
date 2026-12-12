@@ -67,11 +67,10 @@ type config struct {
 
 	// verify: check a collected run directory against the smoke criteria of
 	// [verifyRun] and exit non-zero on any failure. The expected runs come from
-	// the same sweep flags that launched the run.
+	// the run plan in the directory.
 	verifyDir   string        // the verify DIR argument
 	summaryPath string        // -summary: write the Markdown verdict here
 	maxDrift    time.Duration // -max-drift: largest allowed absolute clock drift
-	verifyHosts int           // the -test N value: expected distinct hosts per run; 0 = unchecked
 
 	// The degradation bounds each node's measurement must respect, relative to
 	// the run median (see [findDegradedNodes]); a non-positive value disables that
@@ -224,6 +223,10 @@ func runSweep(cfg *config, hosts []string) {
 	}
 	defer logFile.Close()
 	log.SetOutput(io.MultiWriter(os.Stderr, logFile))
+
+	if err := writeRunPlan(cfg.outDir, newRunPlan(cfg.sweepLabel, cfg.sweep, len(hosts))); err != nil {
+		log.Fatalf("writing run plan: %v", err)
+	}
 
 	// The replay script and stale-binary check are laptop-only: on the driver
 	// os.Args is the driven command (not the user's) and there is no repo HEAD.

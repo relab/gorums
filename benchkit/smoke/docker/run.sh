@@ -145,9 +145,9 @@ just --justfile "$root/Justfile" sweep
 export GOARCH="${GOARCH:-$(go env GOARCH)}"
 cd "$root/benchkit"
 sweep=./cmd/sweep/sweep
-run_flags=(-test "$n" -sweep "$label" -stream-mode "dual,dedup" -benchmarks "SymmetricQuorumCall,SymmetricMulticast")
-
-"$sweep" run -config "$tmp/ssh_config" -outdir "$out" "${run_flags[@]}" -hosts "smoke-[1-$n]" -detach smoke-driver
+"$sweep" run -config "$tmp/ssh_config" -outdir "$out" -test "$n" -sweep "$label" \
+    -stream-mode "dual,dedup" -benchmarks "SymmetricQuorumCall,SymmetricMulticast" \
+    -hosts "smoke-[1-$n]" -detach smoke-driver
 "$sweep" collect -config "$tmp/ssh_config" -outdir "$out" -wait -wait-timeout 5m
 # shellcheck disable=SC2086 # SMOKE_VERIFY_ARGS holds separate flags
-"$sweep" verify "${run_flags[@]}" ${SMOKE_VERIFY_ARGS:-} -summary "$out/verdict.md" "$out/$label"
+"$sweep" verify ${SMOKE_VERIFY_ARGS:-} -summary "$out/verdict.md" "$out/$label"

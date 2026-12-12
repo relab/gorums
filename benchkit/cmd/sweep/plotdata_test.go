@@ -465,6 +465,9 @@ func TestPrepareCompactTransferExcludesSuccessfulRawResults(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "sweep.log"), []byte("log\n"), 0o644); err != nil {
 		t.Fatalf("write sweep.log: %v", err)
 	}
+	if err := writeRunPlan(dir, runPlan{Label: "plot"}); err != nil {
+		t.Fatalf("write run plan: %v", err)
+	}
 	if err := os.Mkdir(filepath.Join(dir, logSubdir), 0o755); err != nil {
 		t.Fatalf("mkdir logs: %v", err)
 	}
@@ -488,6 +491,10 @@ func TestPrepareCompactTransferExcludesSuccessfulRawResults(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(transfer, plotDataDir, plotDataFile)); err != nil {
 		t.Fatalf("plotdata.binpb missing: %v", err)
+	}
+	// verify reads the run plan from a collected run directory.
+	if _, err := os.Stat(filepath.Join(transfer, planFile)); err != nil {
+		t.Fatalf("run plan missing from compact transfer: %v", err)
 	}
 }
 

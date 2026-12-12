@@ -2,18 +2,14 @@ Usage:
   sweep verify [flags] DIR
 
 Verify checks the run directory DIR against the smoke criteria, and exits
-non-zero if a criterion fails. Pass verify the sweep dimensions that launched
-the run, so it knows which runs to expect:
-  sweep verify -sweep release-smoke -test 9 -benchmarks SymmetricQuorumCall \
-      -stream-mode dual,dedup -summary v.md out/release-smoke
+non-zero if a criterion fails. Run writes a run plan to DIR, which states
+which runs to expect.
 
-Every expected run must have succeeded on N distinct hosts (-test N) or been
-skipped by the binary, at least one run must have succeeded, every agg.csv row
-must have throughput and a p50 latency, and the clock drift in the node logs
-must be at most -max-drift.
+Every expected run must have succeeded or been skipped by the binary, and at
+least one run must have succeeded. A succeeded run with N nodes must have used
+min(N, H) distinct hosts, where H is the number of hosts in the run plan.
+Every agg.csv row must have throughput and a p50 latency, and the clock drift
+in the node logs must be at most -max-drift.
 
 Flags:
 {{flags "summary" "max-drift"}}
-
-Sweep dimensions:
-{{flags "n" "workers" "payload" "rate" "send-queue" "recv-queue" "benchmarks" "stream-mode" "dim" "reps" "test" "sweep"}}

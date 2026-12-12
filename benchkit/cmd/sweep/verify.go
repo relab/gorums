@@ -25,7 +25,7 @@ import (
 type verifyOptions struct {
 	label    string        // sweep label; manifests are <label>_….manifest.json
 	specs    []runSpec     // expected runs, from sweepConfig.runSpecs
-	hosts    int           // expected distinct hosts per run (the -test N value); 0 skips the check
+	hosts    int           // benchmark hosts in the pool; a run uses min(nodes, hosts) of them; 0 skips the check
 	maxDrift time.Duration // largest allowed absolute clock drift
 }
 
@@ -43,7 +43,7 @@ type verifyFinding struct {
 //     the binary ran;
 //   - every manifest has status succeeded or skipped, and at least one run
 //     succeeded;
-//   - every run used opts.hosts distinct hosts;
+//   - every succeeded run with N nodes used min(N, opts.hosts) distinct hosts;
 //   - every agg.csv row has throughput and a p50 latency above zero;
 //   - the largest absolute clock drift in the node logs is at most opts.maxDrift.
 //
@@ -86,8 +86,8 @@ func verifyRun(dir string, opts verifyOptions) (findings []verifyFinding, skippe
 			findings = append(findings, verifyFinding{"status", base, statusDetail(m)})
 		}
 		if opts.hosts > 0 {
-			if got := distinctHosts(m); got != opts.hosts {
-				findings = append(findings, verifyFinding{"hosts", base, fmt.Sprintf("%d of %d hosts", got, opts.hosts)})
+			if got, want := distinctHosts(m), min(spec.Nodes, opts.hosts); got != want {
+				findings = append(findings, verifyFinding{"hosts", base, fmt.Sprintf("%d of %d hosts", got, want)})
 			}
 		}
 	}
@@ -259,14 +259,19 @@ func aggRowMatches(schema dimensionSchema, row map[string]string, spec runSpec) 
 	return true
 }
 
-// runVerify runs the verify command: it checks cfg.verifyDir against the runs the
-// sweep flags in cfg describe, logs the verdict, and writes it to
+// runVerify runs the verify command: it checks cfg.verifyDir against the runs
+// that its run plan describes, logs the verdict, and writes it to
 // cfg.summaryPath when set. It returns whether every criterion passed.
 func runVerify(cfg *config) (bool, error) {
+	plan, err := readRunPlan(cfg.verifyDir)
+	if err != nil {
+		return false, err
+	}
+	sc := plan.sweepConfig()
 	opts := verifyOptions{
-		label:    cfg.sweepLabel,
-		specs:    slices.Collect(cfg.sweep.runSpecs()),
-		hosts:    cfg.verifyHosts,
+		label:    plan.Label,
+		specs:    slices.Collect(sc.runSpecs()),
+		hosts:    plan.Hosts,
 		maxDrift: cfg.maxDrift,
 	}
 	findings, skipped, err := verifyRun(cfg.verifyDir, opts)
