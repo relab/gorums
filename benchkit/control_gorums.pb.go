@@ -31,15 +31,36 @@ const (
 // protocol that benchkit measures.
 type ControlClient interface {
 	// Start resets the server-side op counter and Stats baseline.
+	//
+	// Start is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.Start(ctx, in).Majority()
 	Start(ctx context.Context, in *StartRequest) *gorums.Call[*StartRequest, *StartResponse]
 
 	// Stop ends measurement and returns this server's Result. For server-measured
 	// benchmarks (e.g. Multicast) the Result carries latency samples; for
 	// client-measured benchmarks (e.g. QuorumCall) it carries only memory stats.
+	//
+	// Stop is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.Stop(ctx, in).Majority()
 	Stop(ctx context.Context, in *StopRequest) *gorums.Call[*StopRequest, *Result]
 
 	// ClockSync returns the server's wall-clock time, enabling NTP-style
 	// clock-offset estimation between peers for one-way latency correction.
+	//
+	// ClockSync is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.ClockSync(ctx, in).Majority()
 	ClockSync(ctx context.Context, in *ClockSyncRequest) *gorums.Call[*ClockSyncRequest, *ClockSyncResponse]
 
 	// Barrier is one round of a barrier between two phases of a run. A server
@@ -47,12 +68,26 @@ type ControlClient interface {
 	// and round. A server handles the requests of a stream in order, so a reply
 	// also means that the server has handled every request that the caller sent
 	// it earlier. See benchkit.Peer.Run.
+	//
+	// Barrier is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.Barrier(ctx, in).Majority()
 	Barrier(ctx context.Context, in *BarrierRequest) *gorums.Call[*BarrierRequest, *emptypb.Empty]
 
 	// PeerView returns the server's current connected-peer view: the configured
 	// peers whose streams with the server are not connected. A caller uses it to
 	// check, before a run starts, that every peer has streams to all of its own
 	// peers. See benchkit.AwaitMesh.
+	//
+	// PeerView is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.PeerView(ctx, in).Majority()
 	PeerView(ctx context.Context, in *PeerViewRequest) *gorums.Call[*PeerViewRequest, *PeerViewResponse]
 }
 

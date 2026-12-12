@@ -28,21 +28,15 @@ var _ emptypb.Empty
 // unicasts on the client's node. If the node is nil, no message is sent and the
 // call fails with [gorums.ErrNoNode].
 type NodeOnlyNodeClient interface {
-	// Read executes a remote call on the client's node and returns its
-	// reply.
+	// Read is a remote call on the client's node.
 	//
 	// Example:
 	//
 	//	resp, err := nodeClient.Read(ctx, in)
 	Read(ctx context.Context, in *Request) (*Response, error)
 
-	// Write returns a one-way call handle for the client's node.
-	// The call has no application reply.
-	//
-	// To dispatch the call, use Send or Async. Send reports errors up to and
-	// including queue admission. Async returns a handle whose Wait method reports
-	// any error from queue admission or from writing the queued call to the local
-	// stream.
+	// Write is a unicast on the client's node.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//

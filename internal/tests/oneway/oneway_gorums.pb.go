@@ -28,14 +28,8 @@ var _ emptypb.Empty
 // multicasts on the client's configuration. If the configuration is empty, no
 // message is sent and the call fails with [gorums.ErrEmptyConfig].
 type OnewayTestClient interface {
-	// Multicast returns a one-way call handle for the client's configuration.
-	// The call has no application reply.
-	//
-	// To dispatch the call, use Send or Async. If a destination rejects the call,
-	// Gorums continues with the remaining destinations. Send reports errors up to
-	// and including queue admission. Async returns a handle whose Wait method
-	// reports any errors from queue admission or from writing queued calls to the
-	// local stream.
+	// Multicast is a multicast on the client's configuration.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//
@@ -62,13 +56,8 @@ type onewayTestClient struct {
 // unicasts on the client's node. If the node is nil, no message is sent and the
 // call fails with [gorums.ErrNoNode].
 type OnewayTestNodeClient interface {
-	// Unicast returns a one-way call handle for the client's node.
-	// The call has no application reply.
-	//
-	// To dispatch the call, use Send or Async. Send reports errors up to and
-	// including queue admission. Async returns a handle whose Wait method reports
-	// any error from queue admission or from writing the queued call to the local
-	// stream.
+	// Unicast is a unicast on the client's node.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//

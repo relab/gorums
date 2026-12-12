@@ -33,12 +33,29 @@ var _ emptypb.Empty
 // Control service; this service carries only the operations under test.
 type BenchmarkClient interface {
 	// QuorumCall performs an echo quorum call on all servers.
+	//
+	// QuorumCall is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.QuorumCall(ctx, in).Majority()
 	QuorumCall(ctx context.Context, in *Echo) *gorums.Call[*Echo, *Echo]
 
 	// SlowServer performs an echo quorum call on slow servers.
+	//
+	// SlowServer is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.SlowServer(ctx, in).Majority()
 	SlowServer(ctx context.Context, in *Echo) *gorums.Call[*Echo, *Echo]
 
 	// Multicast performs a multicast call to all servers.
+	//
+	// Multicast is a multicast on the client's configuration.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//

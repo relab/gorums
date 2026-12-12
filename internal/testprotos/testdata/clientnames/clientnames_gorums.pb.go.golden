@@ -29,9 +29,19 @@ var _ emptypb.Empty
 // message is sent and the call fails with [gorums.ErrEmptyConfig].
 type ClientNamesClient interface {
 	// Config is a quorum call.
+	//
+	// Config is a quorum call on the client's configuration.
+	// See [gorums.Call] for dispatch, results, and errors.
+	//
+	// Example:
+	//
+	//	resp, err := client.Config(ctx, in).Majority()
 	Config(ctx context.Context, in *Request) *gorums.Call[*Request, *Response]
 
 	// WithConfig is a multicast.
+	//
+	// WithConfig is a multicast on the client's configuration.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//
@@ -59,9 +69,18 @@ type clientNamesClient struct {
 // call fails with [gorums.ErrNoNode].
 type ClientNamesNodeClient interface {
 	// Node is a remote call.
+	//
+	// Node is a remote call on the client's node.
+	//
+	// Example:
+	//
+	//	resp, err := nodeClient.Node(ctx, in)
 	Node(ctx context.Context, in *Request) (*Response, error)
 
 	// ForNode is a unicast.
+	//
+	// ForNode is a unicast on the client's node.
+	// See [gorums.OnewayCall] for dispatch and errors.
 	//
 	// Example:
 	//

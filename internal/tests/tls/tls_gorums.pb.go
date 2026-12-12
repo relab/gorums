@@ -24,8 +24,7 @@ const (
 // unicasts on the client's node. If the node is nil, no message is sent and the
 // call fails with [gorums.ErrNoNode].
 type TLSNodeClient interface {
-	// TestTLS executes a remote call on the client's node and returns its
-	// reply.
+	// TestTLS is a remote call on the client's node.
 	//
 	// Example:
 	//
