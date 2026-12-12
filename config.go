@@ -2,12 +2,12 @@ package gorums
 
 import "github.com/relab/gorums/internal/conn"
 
-// NodeSource identifies the set of nodes to build a [Config] from. Create one
-// with [NodeMap] or [NodeList]; the interface is sealed so it can only
-// be implemented within the gorums module.
+// NodeSource is a set of nodes from which to build a configuration.
+// Create a node source using [NodeMap] or [NodeList].
 type NodeSource = conn.NodeSource
 
-// NodeAddress must be implemented by types that can be used as node addresses.
+// NodeAddress is a node type whose Addr method returns the node's network
+// address. [NodeMap] maps node IDs to NodeAddress values.
 type NodeAddress = conn.NodeAddress
 
 // TLSIdentity supplies the expected name in a peer's verified TLS certificate.
@@ -40,10 +40,9 @@ func NodeMap[T NodeAddress](nodes map[ID]T) NodeSource {
 	return conn.NodeMap(nodes)
 }
 
-// NodeList returns a NodeSource for the provided list of node addresses.
-// Unique Node IDs are generated sequentially starting from the maximum existing
-// node ID plus one, or from 1 if no nodes exist, preventing conflicts with
-// existing nodes.
+// NodeList returns a NodeSource for the given addresses. It assigns node IDs
+// in list order, starting after the highest ID in the configuration's
+// connection pool, or at 1 for a new pool.
 func NodeList(addrsList []string) NodeSource {
 	return conn.NodeList(addrsList)
 }
@@ -57,8 +56,8 @@ func NodeList(addrsList []string) NodeSource {
 // IDs. Under [WithStreamDedup], the peer with the lower ID dials the other.
 type ID = conn.ID
 
-// Node encapsulates the state of a node on which a remote procedure call can be
-// performed. Nodes are created as part of a [Config] built with [NewConfig].
+// Node is a client-side handle to a server. [NewConfig] creates the nodes of a
+// configuration, and [Config.Node] returns the node with a given ID.
 type Node = conn.Node
 
 // ByID compares nodes by their identifier in increasing order.
@@ -77,10 +76,10 @@ var ByLastError = conn.ByLastError
 // measurement. It is compatible with [slices.SortFunc] and [Config.Sort].
 var ByLatency = conn.ByLatency
 
-// Config represents a static set of nodes on which multicast or
-// quorum calls may be invoked. A configuration is created using [NewConfig].
-// A configuration should be treated as immutable. Therefore, methods that
-// operate on a configuration always return a new Config instance.
+// Config is an ordered set of nodes on which to invoke quorum calls and
+// multicasts. Create one with [NewConfig]. Methods such as [Config.Add] and
+// [Config.Remove] return a new Config and leave the receiver unchanged. Treat a
+// Config as immutable.
 type Config = conn.Config
 
 // NewConfig returns a new [Config] based on the provided nodes and dial
