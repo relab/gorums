@@ -37,7 +37,7 @@ type StorageClient interface {
 	//
 	//	err := client.WriteMulticast(ctx, in).Send()
 	//
-	// To wait for the stream writes:
+	// To wait for dispatch to finish:
 	//
 	//	h := client.WriteMulticast(ctx, in).Async()
 	//	err = h.Wait()
@@ -95,7 +95,7 @@ type StorageNodeClient interface {
 	//
 	//	err := nodeClient.WriteUnicast(ctx, in).Send()
 	//
-	// To wait for the stream write:
+	// To wait for dispatch to finish:
 	//
 	//	h := nodeClient.WriteUnicast(ctx, in).Async()
 	//	err = h.Wait()

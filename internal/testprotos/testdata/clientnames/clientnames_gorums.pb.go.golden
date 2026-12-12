@@ -37,7 +37,7 @@ type ClientNamesClient interface {
 	//
 	//	err := client.WithConfig(ctx, in).Send()
 	//
-	// To wait for the stream writes:
+	// To wait for dispatch to finish:
 	//
 	//	h := client.WithConfig(ctx, in).Async()
 	//	err = h.Wait()
@@ -67,7 +67,7 @@ type ClientNamesNodeClient interface {
 	//
 	//	err := nodeClient.ForNode(ctx, in).Send()
 	//
-	// To wait for the stream write:
+	// To wait for dispatch to finish:
 	//
 	//	h := nodeClient.ForNode(ctx, in).Async()
 	//	err = h.Wait()
