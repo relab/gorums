@@ -1604,7 +1604,7 @@ results, err := p.Run(ctx, sel, w, opts)
                 <tr><td><code>check -hosts HOSTS [flags]</code></td><td>Run host diagnostics and exit (<a href="#diagnostics">below</a>). Fails on unreachable hosts.</td></tr>
                 <tr><td><code>collect [flags] [host:path]</code></td><td>Download a detached run once. Without an argument, collect the latest run in <code>&lt;outdir&gt;/.sweep-last.json</code>.</td></tr>
                 <tr><td><code>list [flags] [host]</code></td><td>List active, completed, raw-pending, and recoverable driver runs on the host, newest first. Without an argument, use the driver in <code>&lt;outdir&gt;/.sweep-last.json</code>. The <code>PATH</code> column shows each run as <code>host:path</code>, ready for <code>collect</code>.</td></tr>
-                <tr><td><code>explain -model M [flags] DIR</code></td><td>Triage the failed runs of a run directory with an LLM (<a href="#recipes">§15</a>).</td></tr>
+                <tr><td><code>explain -model M [flags] [DIR | host:path]</code></td><td>Triage the failed runs of a run directory, or of a finished detached run on its driver, with an LLM (<a href="#recipes">§15</a>). Without an argument, triage the latest run in <code>&lt;outdir&gt;/.sweep-last.json</code> on its driver.</td></tr>
                 <tr><td><code>plot [flags] DIR</code></td><td>Regenerate the report of a run directory (<a href="#plot">§14</a>).</td></tr>
                 <tr><td><code>verify [flags] DIR</code></td><td>Check a run directory against the smoke criteria and exit non-zero on any failure.</td></tr>
                 <tr><td><code>export csv DIR</code>, <code>export compact [flags] DIR</code></td><td>Regenerate the CSV files of a run directory, or rebuild the compact transfer of a driver work directory (<a href="#plot">§14</a>).</td></tr>
@@ -1639,7 +1639,7 @@ results, err := p.Run(ctx, sel, w, opts)
                 <tr><td><code>-config</code></td><td><code>~/.ssh/config</code></td><td>SSH config file used to resolve <code>-hosts</code> aliases.</td></tr>
                 <tr><td><code>-remote-dir</code></td><td><code>/tmp</code></td><td>Remote storage root; sweep uses <code>&lt;root&gt;/sweep-$USER</code> for binaries, results, caches, and driver runs.</td></tr>
                 <tr><td><code>-transfer</code></td><td><code>rsync</code></td><td>Transfer backend for driver uploads/downloads: rsync &ge;3.2.4 (default) or <code>sftp</code>.</td></tr>
-                <tr><td><code>-outdir</code></td><td><code>out</code></td><td>Root output directory for sweep runs, which also holds <code>.sweep-last.json</code> (<code>run</code>, <code>collect</code>, <code>list</code>).</td></tr>
+                <tr><td><code>-outdir</code></td><td><code>out</code></td><td>Root output directory for sweep runs, which also holds <code>.sweep-last.json</code> (<code>run</code>, <code>collect</code>, <code>list</code>, <code>explain</code>).</td></tr>
                 <tr><td colspan="3"><strong>run</strong></td></tr>
                 <tr><td><code>-duration</code></td><td><code>10s</code></td><td>Measurement duration per run (forwarded as the binary's <code>-time</code>).</td></tr>
                 <tr><td><code>-binary</code> / <code>-build</code></td><td>auto-build</td><td>Pre-built Linux binary for the hosts' architecture, or a build command with the <code>{{output}}</code> token, run from the current directory; default <code>go build github.com/relab/gorums/benchkit/cmd/benchmark</code> at the benchkit version that the current module requires. Builds target linux/amd64; set <code>GOARCH</code> in sweep's environment (e.g. <code>GOARCH=arm64</code>) for other hosts.</td></tr>
@@ -2401,14 +2401,28 @@ cat out/dedup-eval/plotdata/plotdata.binpb out/dedup-eval-baseline/plotdata/plot
     </div>
 
     <h3>LLM failure triage</h3>
-    <p><code>sweep explain</code> has a model diagnose the failed runs of a run directory (<a href="#tasks">§17</a>).
+    <p><code>sweep explain</code> has a model diagnose the failed runs of a sweep (<a href="#tasks">§17</a>).
         The diagnosis is printed and written into each failed run's <code>manifest.json</code> as a
         <code>diagnosis</code> field. A run and a collect list the failed runs and print the
         <code>sweep explain</code> command that triages them. The API key comes from the environment, never a
         flag.</p>
+    <p>With a run directory, explain triages on the laptop, against a provider that the laptop can reach.
+        Without an argument, or with <code>host:path</code>, it triages a finished detached run on its driver, which
+        is the only side of the firewall that can reach the UiS Ollama server. The laptop's API key is forwarded to
+        the driver over the SSH channel (never written to disk or the streamed log). Explain then downloads the
+        diagnosed manifests into the local run directory, and copies them into the run's compact transfer on the
+        driver, so a later collect keeps them. The usual flow is to collect a run, and then explain it. Runs
+        with the same label share a local run directory, so explain stops when that directory holds the files of
+        another run; pass another <code>-outdir</code> to explain into a fresh directory. A collect keeps the
+        diagnoses of an earlier explain of the local run directory.</p>
     <div class="command-block">
         <div class="command-toolbar"><button type="button" class="copy-command">Copy</button></div>
-        <pre>ANTHROPIC_API_KEY=... ./cmd/sweep/sweep explain -provider claude -model claude-opus-4-8 out/nscale</pre>
+        <pre>export OLLAMA_API_KEY=...   # from Open WebUI: Settings &#8594; Account
+./cmd/sweep/sweep collect
+./cmd/sweep/sweep explain -model llama3.3
+
+# on the laptop, for a collected run directory:
+ANTHROPIC_API_KEY=... ./cmd/sweep/sweep explain -provider claude -model claude-opus-4-8 out/nscale</pre>
     </div>
     <p><code>sweep explain -check</code> sends a trivial prompt and prints the reply and latency, then exits.
         With a host argument, it ships the check to that host - building and uploading just the sweep binary,

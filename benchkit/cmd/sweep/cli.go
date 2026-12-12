@@ -39,7 +39,7 @@ var commands = []command{
 	{name: "check", args: "-hosts HOSTS [flags]", summary: "check the hosts", define: defineCheck},
 	{name: "collect", args: "[flags] [host:path]", summary: "download a detached run", define: defineCollect},
 	{name: "list", args: "[flags] [host]", summary: "list detached runs", define: defineList},
-	{name: "explain", args: "-model M [flags] DIR", summary: "triage failed runs with an LLM", define: defineExplain},
+	{name: "explain", args: "-model M [flags] [DIR | host:path]", summary: "triage failed runs with an LLM", define: defineExplain},
 	{name: "plot", args: "[flags] DIR", summary: "regenerate the report", define: definePlot},
 	{name: "verify", args: "[flags] DIR", summary: "check a run against the smoke criteria", define: defineVerify},
 	{name: "export", args: "csv|compact [flags] DIR", summary: "regenerate the CSV files or the compact transfer", define: defineExport},
@@ -136,6 +136,7 @@ func defineExplain(fs *flag.FlagSet, cfg *config, _ *inputs) {
 	fs.IntVar(&cfg.explainMaxLog, "max-log", defaultExplainMaxLog, "head+tail byte cap on the node log included in the prompt")
 	fs.BoolVar(&cfg.explainCheck, "check", false, "verify that the LLM answers a trivial prompt, then exit")
 	defineSSHFlags(fs, cfg)
+	defineOutdirFlag(fs, cfg)
 }
 
 func definePlot(fs *flag.FlagSet, cfg *config, _ *inputs) {
@@ -287,7 +288,7 @@ func resolveArgs(cfg *config, in *inputs, cmd command, args []string, explicit m
 	case "collect", "list":
 		maxArgs = 1
 	case "explain":
-		maxArgs, needArg = 1, !cfg.explainCheck
+		maxArgs = 1
 	case "plot", "verify", "export":
 		maxArgs, needArg = 1, true
 	}
@@ -341,9 +342,21 @@ func resolveArgs(cfg *config, in *inputs, cmd command, args []string, explicit m
 		if key := providerKeyEnv(cfg.explainProvider); os.Getenv(key) == "" {
 			return nil, fmt.Errorf("the %s environment variable must be set", key)
 		}
-		if cfg.explainCheck {
+		switch host, workDir, err := splitRemoteRun(arg); {
+		case cfg.explainCheck:
 			cfg.driver = arg
-		} else {
+		case arg == "":
+			cfg.explainWorkDir = latestRunSentinel
+		case err == nil:
+			cfg.driver, cfg.explainWorkDir = host, workDir
+		default:
+			// A missing directory would look like a run without failed runs.
+			if info, statErr := os.Stat(arg); statErr != nil || !info.IsDir() {
+				if strings.Contains(arg, ":") {
+					return nil, err
+				}
+				return nil, fmt.Errorf("run directory %s: not a directory", arg)
+			}
 			cfg.explainDir = arg
 		}
 	case "plot":
@@ -360,9 +373,9 @@ func resolveArgs(cfg *config, in *inputs, cmd command, args []string, explicit m
 		cfg.collectProfiles = in.profiles
 	}
 
-	// A bare collect or list addresses the latest launch recorded in
+	// A bare collect, list, or explain addresses the latest launch recorded in
 	// .sweep-last.json.
-	if cfg.collect == latestRunSentinel || cfg.collectNow == latestRunSentinel || cfg.list == latestRunSentinel {
+	if cfg.collect == latestRunSentinel || cfg.collectNow == latestRunSentinel || cfg.list == latestRunSentinel || cfg.explainWorkDir == latestRunSentinel {
 		state, err := readLastRunState(cfg.rootDir)
 		if err != nil {
 			return nil, err
@@ -375,6 +388,9 @@ func resolveArgs(cfg *config, in *inputs, cmd command, args []string, explicit m
 		}
 		if cfg.collectNow == latestRunSentinel {
 			cfg.collectNow = state.RemoteWorkDir
+		}
+		if cfg.explainWorkDir == latestRunSentinel {
+			cfg.explainWorkDir = state.RemoteWorkDir
 		}
 		cfg.outDir = state.LocalRunDir
 		if cfg.sshConfig == "" {
@@ -410,9 +426,13 @@ func resolveArgs(cfg *config, in *inputs, cmd command, args []string, explicit m
 		if err := prepareOutputDir(cfg.outDir); err != nil {
 			return nil, fmt.Errorf("output directory: %w", err)
 		}
-	case "collect":
+	case "collect", "explain":
+		workDir := cmp.Or(cfg.collect, cfg.collectNow, cfg.explainWorkDir)
+		if workDir == "" {
+			break // a local explain or explain -check
+		}
 		if cfg.outDir == "" {
-			cfg.outDir = resolveOutputDir(cfg.rootDir, time.Now(), cfg.sweepLabel, false, cmp.Or(cfg.collect, cfg.collectNow))
+			cfg.outDir = resolveOutputDir(cfg.rootDir, time.Now(), cfg.sweepLabel, false, workDir)
 		}
 		if err := os.MkdirAll(cfg.outDir, 0o755); err != nil {
 			return nil, fmt.Errorf("output directory: %w", err)
