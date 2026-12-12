@@ -1,0 +1,126 @@
+Usage:
+  sweep -hosts HOSTS [flags]            run a sweep
+  sweep -hosts HOSTS -detach [host]     run a sweep from a cluster host
+  sweep -collect [host:path] [-wait]    collect a detached run
+  sweep -collect-now [host:path]        collect a snapshot of an active run
+  sweep -list [host]                    list detached runs
+  sweep -hosts HOSTS -check [-strict]   check the hosts, then exit
+  sweep -plot DIR                       regenerate the report
+  sweep -verify DIR [sweep flags]       check a run against the smoke criteria
+  sweep -export-csv DIR                 regenerate runs.csv and nodes.csv
+  sweep -export-compact DIR             rebuild a run's compact transfer
+  sweep -explain-check -explain-model M check the -explain LLM, then exit
+
+Sweep runs a benchmark binary on SSH hosts for every combination of the sweep
+dimensions, and writes the results and a Typst report below -outdir.
+
+Examples:
+  sweep -hosts 'bb[1-9]' -check
+  sweep -hosts 'bb[1-9]' -test 9
+  sweep -hosts 'bb[1-30]' -n 3,9,27 -workers 1,8 -payload 0,1024 -reps 3
+  sweep -hosts 'bb[1-30]' -detach -n 9,27
+  sweep -collect -wait
+
+Hosts:
+{{flags "hosts" "config" "port"}}
+
+  HOSTS is a comma-separated list of SSH host aliases. Each token is one of:
+    PREFIX[lo-hi]SUFFIX   one alias per integer: 'bb[1-30]' is bb1, ..., bb30
+    glob (*, ?)           the explicit Host entries in the SSH config that match
+    literal               the alias itself
+  For example, 'bb[1-7],nebula' is bb1, ..., bb7 and nebula.
+  Quote the value so the shell does not interpret the brackets.
+
+Sweep dimensions:
+{{flags "n" "workers" "payload" "rate" "send-queue" "recv-queue" "benchmarks" "stream-mode" "dim" "reps" "test"}}
+
+  Each -dim joins the Cartesian product of the built-in dimensions:
+    sweep ... -benchmarks Baseline,Idea0 -dim d=20,22 -dim ready=all,tree
+  Sweep passes each value to every node as -<name>=<value>, before -extra-args;
+  the binary registers the flag itself. A name is lowercase letters, digits,
+  and dashes, starting with a letter, and differs from the built-in dimensions,
+  the flags that sweep forwards, and the columns of the CSV files that sweep
+  writes. A value is letters, digits, '.', '+', and '-', and the values of one
+  dimension differ in more than case. The values appear in the file names of
+  each run's output (..._d=20_ready=tree_...), in the manifests, and as columns
+  in the report's CSV files.
+
+  A binary that rejects a combination of values exits with status 77
+  (benchkit.ExitSkip) on every node, before it dials its peers. Sweep then
+  records the run as skipped instead of failed. A run where only some nodes
+  exit with 77 is failed.
+
+Benchmark binary:
+{{flags "binary" "build" "duration" "verbose" "interval" "stats-mode" "rate-step" "rate-step-max" "extra-args" "collect-profiles" "pgo" "fd-limit"}}
+
+  For a foreign protocol, pass a prebuilt Linux binary with -binary; sweep
+  uploads and runs it unchanged. Without -binary, sweep builds the binary with
+  the -build command, or else builds the benchkit benchmark command at the
+  version that the current module requires. Builds run from the current
+  directory via "sh -c", for linux/amd64, or linux/$GOARCH when GOARCH is set.
+  With the built-in binary, -benchmarks accepts only symmetric benchmarks,
+  because every host runs as a peer.
+
+  Any binary must support these flags:
+    -self=host:port         this node's listen address
+    -remotes=addr,...       comma-separated peer addresses
+    -benchmarks=^name$      anchored regexp matching one escaped benchmark name
+    -workers=N              concurrent goroutines
+    -payload=N              payload size in bytes
+    -time=duration          measurement duration
+    -output=path            write result file to this path
+    -rate=N                 target sends/sec per node; 0 = unlimited (optional)
+    -stream-mode=dual|dedup symmetric stream topology (optional; default dual)
+    -send-queue=N           send queue size (with -send-queue)
+    -recv-queue=N           receive queue size (with -recv-queue)
+    -interval, -stats-mode, -rate-step, -rate-step-max
+                            the sweep flags of the same name (when given)
+    -cpuprofile=path        CPU profile output (with -collect-profiles)
+    -memprofile=path        heap profile output (with -collect-profiles)
+    -verbose                verbose logging (optional)
+    -<name>=value           one flag per -dim
+
+  For example, with -workers 8 -payload 1024 -dim d=20,22 -dim ready=all,tree
+  and -extra-args '-fault', each node of the run with d=20 and ready=tree
+  starts as
+    benchmark -self=... -remotes=... -benchmarks='^Idea0$' -workers=8 \
+        -payload=1024 -time=10s -output=... -d=20 -ready=tree -fault
+
+Run:
+{{flags "sweep" "outdir" "trim" "netcheck" "degraded-below" "degraded-above" "degraded-latency-below"}}
+
+Detached runs:
+{{flags "detach" "collect" "collect-now" "wait" "wait-timeout" "list" "remote-dir" "transfer" "export-compact"}}
+
+  With -detach, a cluster host, the driver, runs the sweep, so per-run SSH
+  stays on the LAN and the benchmark binary crosses the WAN only once. The
+  driver is excluded from the benchmark pool. The launcher uploads the binaries
+  and the SSH config, starts sweep on the driver, and exits once it is safe to
+  disconnect. It records the run in <outdir>/.sweep-last.json, which a
+  bare -collect, -collect-now, or -list uses. Remote files live below
+  <remote-dir>/sweep-$USER.
+
+  The first finished collection downloads compact plot data and failed-run
+  results; a later collection archives the results and removes the remote work
+  directory.
+
+Report:
+{{flags "plot" "include-degraded" "exclude" "exclude-run" "export-csv"}}
+
+Verify:
+{{flags "verify" "summary" "max-drift"}}
+
+  Pass -verify the sweep flags that launched the run, so it knows which runs
+  to expect:
+    sweep -verify out/release-smoke -sweep release-smoke -test 9 \
+        -benchmarks SymmetricQuorumCall -stream-mode dual,dedup -summary v.md
+  Every expected run must have succeeded on N distinct hosts (-test N) or been
+  skipped by the binary, at least one run must have succeeded, every agg.csv row
+  must have throughput and a p50 latency, and the clock drift in the node logs
+  must be at most -max-drift.
+
+Diagnostics:
+{{flags "check" "strict" "explain" "explain-check" "explain-provider" "explain-model" "explain-max-log"}}
+
+  The local, openai, and claude providers read their API key from
+  OLLAMA_API_KEY, OPENAI_API_KEY, and ANTHROPIC_API_KEY.
