@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,16 +26,21 @@ type verifyFixture struct {
 	agg       []aggRunRecord
 	noAgg     bool
 	logs      map[string]string // file name → contents, under logs/
+	plan      *runPlan          // nil = no plan file
 }
 
-// smokeSpecs returns the runs that -test 3 -benchmarks <benchmark>
-// -stream-mode dual,dedup produces.
-func smokeSpecs(benchmark string) []runSpec {
-	sc := sweepConfig{
+// smokeSweep returns the dimensions of -test 3 -benchmarks <benchmark>
+// -stream-mode dual,dedup.
+func smokeSweep(benchmark string) sweepConfig {
+	return sweepConfig{
 		numNodes: []int{3}, workers: []int{1}, payloads: []int{0}, rates: []int{0},
 		benchmarks: []string{benchmark}, streamModes: []string{"dual", "dedup"}, reps: 1,
 	}
-	return slices.Collect(sc.runSpecs())
+}
+
+// smokeSpecs returns the runs of smokeSweep.
+func smokeSpecs(benchmark string) []runSpec {
+	return slices.Collect(smokeSweep(benchmark).runSpecs())
 }
 
 func newVerifyFixture(benchmark string) *verifyFixture {
@@ -42,8 +48,10 @@ func newVerifyFixture(benchmark string) *verifyFixture {
 }
 
 func newLabeledVerifyFixture(label, benchmark string) *verifyFixture {
+	plan := newRunPlan(label, smokeSweep(benchmark), 3)
 	f := &verifyFixture{
 		label:     label,
+		plan:      &plan,
 		specs:     smokeSpecs(benchmark),
 		hosts:     []string{"h1:9000", "h2:9000", "h3:9000"},
 		manifests: map[string]*runManifest{},
@@ -95,6 +103,11 @@ func (f *verifyFixture) write(t *testing.T) string {
 	}
 	writeManifests(dir, f.manifests)
 	writeManifests(filepath.Join(dir, "snapshot"), f.snapshot)
+	if f.plan != nil {
+		if err := writeRunPlan(dir, *f.plan); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, contents := range f.raw {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o644); err != nil {
 			t.Fatal(err)
@@ -215,6 +228,21 @@ func TestVerifyRun(t *testing.T) {
 			name:        "NoOffsets",
 			mutate:      func(f *verifyFixture) { f.logs = nil },
 			wantSkipped: []string{"drift"},
+		},
+		{
+			// A pool larger than the node count still runs one node per host.
+			name: "LargerPool",
+			opts: func(o *verifyOptions) { o.hosts = 9 },
+		},
+		{
+			// A pool smaller than the node count puts several nodes on a host.
+			name: "SmallerPool",
+			mutate: func(f *verifyFixture) {
+				for _, m := range f.manifests {
+					m.NodeMap[2].Host = "h1:9001"
+				}
+			},
+			opts: func(o *verifyOptions) { o.hosts = 2 },
 		},
 		{
 			name:        "HostsCheckOff",
@@ -360,21 +388,10 @@ func TestVerifySummaryPass(t *testing.T) {
 }
 
 // TestVerifyMode runs the verify command as the CLI does: the expected runs come
-// from the same sweep flags (-test 3, -benchmarks, -stream-mode, -sweep).
+// from the run plan in the run directory.
 func TestVerifyMode(t *testing.T) {
 	newCfg := func(dir, summary string) *config {
-		cfg := &config{
-			sweepLabel: "smoke",
-			sweep: sweepConfig{
-				rates: []int{0}, reps: 1,
-				benchmarks:  []string{"SymmetricQuorumCall"},
-				streamModes: []string{"dual", "dedup"},
-			},
-			verifyDir: dir, summaryPath: summary, maxDrift: time.Millisecond,
-		}
-		applyTestMode(cfg, 3, true, true)
-		cfg.verifyHosts = 3
-		return cfg
+		return &config{verifyDir: dir, summaryPath: summary, maxDrift: time.Millisecond}
 	}
 	t.Run("Healthy", func(t *testing.T) {
 		summary := filepath.Join(t.TempDir(), "verdict.md")
@@ -398,6 +415,23 @@ func TestVerifyMode(t *testing.T) {
 			t.Fatalf("runVerify = %v, %v; want false, nil", ok, err)
 		}
 	})
+	t.Run("NoPlan", func(t *testing.T) {
+		f := newVerifyFixture("SymmetricQuorumCall")
+		f.plan = nil
+		if ok, err := runVerify(newCfg(f.write(t), "")); err == nil || ok {
+			t.Fatalf("runVerify = %v, %v; want false, an error", ok, err)
+		}
+	})
+	for _, hosts := range []int{0, -1} {
+		t.Run(fmt.Sprintf("Hosts=%d", hosts), func(t *testing.T) {
+			f := newVerifyFixture("SymmetricQuorumCall")
+			f.plan.Hosts = hosts
+			ok, err := runVerify(newCfg(f.write(t), ""))
+			if err == nil || ok || !strings.Contains(err.Error(), "hosts must be positive") {
+				t.Fatalf("runVerify = %v, %v; want false, a hosts error", ok, err)
+			}
+		})
+	}
 }
 
 // TestVerifyRunCustomDimensions verifies that verify expects one run per

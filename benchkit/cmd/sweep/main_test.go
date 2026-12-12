@@ -71,8 +71,6 @@ func TestMainParseArgs(t *testing.T) {
 		explainDir, explainWorkDir           string
 		hosts                                []string
 		list                                 bool
-		label                                string // "" = not checked
-		verifyHosts                          int
 		emptyOutdir                          bool // the parser leaves -outdir empty
 	}{
 		// export compact needs no -hosts and creates no run directory.
@@ -80,10 +78,10 @@ func TestMainParseArgs(t *testing.T) {
 		{name: "ExportCSVProfiles", args: []string{"export", "csv", "-profiles", "/run"}, wantErr: "-profiles applies only to export compact"},
 		{name: "ExportUnknownKind", args: []string{"export", "json", "/run"}, wantErr: `unknown export kind "json"`},
 		{name: "ExportMissingDir", args: []string{"export", "csv"}, wantErr: "missing argument"},
-		// verify needs no -hosts; -test N sets the expected host count, and an
-		// explicit -sweep label is kept, so the verifier finds the run's files.
-		{name: "Verify", args: []string{"verify", "-test", "9", "-sweep", "release-smoke", "/collected/run"}, label: "release-smoke", verifyHosts: 9},
-		{name: "VerifyDefaultTestLabel", args: []string{"verify", "-test", "3", "/collected/run"}, label: "test", verifyHosts: 3},
+		// verify reads the expected runs from the run plan, so it takes no
+		// sweep dimensions.
+		{name: "Verify", args: []string{"verify", "-summary", "v.md", "/collected/run"}, emptyOutdir: true},
+		{name: "VerifyDimensions", args: []string{"verify", "-test", "9", "/collected/run"}, wantErr: "flag provided but not defined: -test"},
 		{name: "FlagAfterArgument", args: []string{"plot", "/run", "-include-degraded"}, wantErr: "flags go before the arguments"},
 		{name: "PlotMissingDir", args: []string{"plot"}, wantErr: "missing argument"},
 		{name: "Run", args: []string{"run", "-hosts", "bb1,bb2"}, hosts: bb12},
@@ -177,9 +175,6 @@ func TestMainParseArgs(t *testing.T) {
 				if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 					t.Fatalf("-outdir entries = %v, %v; want none", entries, err)
 				}
-			}
-			if tt.label != "" && (cfg.sweepLabel != tt.label || cfg.verifyHosts != tt.verifyHosts) {
-				t.Fatalf("label, verify hosts = %q, %d; want %q, %d", cfg.sweepLabel, cfg.verifyHosts, tt.label, tt.verifyHosts)
 			}
 		})
 	}
