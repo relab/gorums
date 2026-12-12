@@ -875,7 +875,7 @@ func parseFlags() (*config, []string) {
 	if (collecting || listing) && cfg.driver != "" {
 		log.Fatal("-detach launches a run; name the host with -collect <host>:<path>, -collect-now <host>:<path>, or -list <host>")
 	}
-	if rawHosts == "" && !collecting && !listing && cfg.plotDir == "" && cfg.exportCSVDir == "" && cfg.verifyDir == "" && !cfg.explainCheck {
+	if rawHosts == "" && !collecting && !listing && cfg.plotDir == "" && cfg.exportCSVDir == "" && cfg.exportCompactDir == "" && cfg.verifyDir == "" && !cfg.explainCheck {
 		log.Fatal("-hosts is required; use 'bb[1-30]' for range expansion or 'bb*' to match SSH config entries")
 	}
 	if cfg.remoteDir == "" || !filepath.IsAbs(cfg.remoteDir) || filepath.Clean(cfg.remoteDir) == "/" {
@@ -982,7 +982,7 @@ func parseFlags() (*config, []string) {
 		}
 		cfg.outDir = resolveOutputDir(cfg.rootDir, now, cfg.sweepLabel, sweepExplicit, collectPath)
 	}
-	readOnlyMode := cfg.check || listing || cfg.explainCheck || cfg.plotDir != "" || cfg.exportCSVDir != "" || cfg.verifyDir != ""
+	readOnlyMode := cfg.check || listing || cfg.explainCheck || cfg.plotDir != "" || cfg.exportCSVDir != "" || cfg.exportCompactDir != "" || cfg.verifyDir != ""
 	if collecting {
 		if err := os.MkdirAll(cfg.outDir, 0o755); err != nil {
 			log.Fatalf("output directory: %v", err)
