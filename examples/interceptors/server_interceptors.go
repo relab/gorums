@@ -18,7 +18,7 @@ import (
 // one per send, and a one-way call has none.
 func LoggingInterceptor(addr string) gorums.ServerInterceptor {
 	return func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
-		req := gorums.AsProto[proto.Message](in)
+		req := in.As[proto.Message]()
 		log.Printf("[%s]: LoggingInterceptor(incoming): Method=%s, Message=%s", addr, in.GetMethod(), req)
 		start := time.Now()
 		err := next(ctx, in, func(resp proto.Message) {
@@ -33,7 +33,7 @@ func LoggingInterceptor(addr string) gorums.ServerInterceptor {
 // LoggingSimpleInterceptor logs each request, each response, and the error
 // the handler returns.
 func LoggingSimpleInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
-	req := gorums.AsProto[proto.Message](in)
+	req := in.As[proto.Message]()
 	log.Printf("LoggingSimpleInterceptor(incoming): Method=%s, Message=%v)", in.GetMethod(), req)
 	err := next(ctx, in, func(resp proto.Message) {
 		log.Printf("LoggingSimpleInterceptor(outgoing): Method=%s, Message=%v", in.GetMethod(), resp)
@@ -75,7 +75,7 @@ func DelayedInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func(
 
 // NoFooAllowedInterceptor rejects requests for messages with key "foo".
 func NoFooAllowedInterceptor[T interface{ GetKey() string }](ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
-	if req, ok := gorums.AsProto[proto.Message](in).(T); ok {
+	if req, ok := in.As[proto.Message]().(T); ok {
 		log.Printf("NoFooAllowedInterceptor: Received request for key '%s'", req.GetKey())
 		if req.GetKey() == "foo" {
 			log.Printf("NoFooAllowedInterceptor: Rejecting request for key 'foo'")

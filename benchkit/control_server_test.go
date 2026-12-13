@@ -189,11 +189,11 @@ func TestControlTimingInterceptor(t *testing.T) {
 		RegisterControlServer(srv, ctrl)
 		srv.RegisterHandler(mock.TestMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 			time.Sleep(sleep)
-			send(gorums.AsProto[*pb.StringValue](in))
+			send(in.As[*pb.StringValue]())
 			return nil
 		})
 		srv.RegisterHandler(mock.GetValueMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-			send(gorums.AsProto[*pb.Int32Value](in))
+			send(in.As[*pb.Int32Value]())
 			return nil
 		})
 		return srv

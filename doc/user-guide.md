@@ -1621,7 +1621,7 @@ It works for every call type, because it sees the responses through `send`:
 ```go
 func LoggingInterceptor(addr string) gorums.ServerInterceptor {
     return func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
-        req := gorums.AsProto[proto.Message](in)
+        req := in.As[proto.Message]()
         log.Printf("[%s]: LoggingInterceptor(incoming): Method=%s, Message=%s", addr, in.GetMethod(), req)
 
         start := time.Now()
@@ -1674,7 +1674,7 @@ It returns an error without calling `next`, and the server sends the error to th
 ```go
 // NoFooAllowedInterceptor rejects requests for messages with key "foo".
 func NoFooAllowedInterceptor[T interface{ GetKey() string }](ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
-    if req, ok := gorums.AsProto[proto.Message](in).(T); ok {
+    if req, ok := in.As[proto.Message]().(T); ok {
         if req.GetKey() == "foo" {
             return fmt.Errorf("requests for key 'foo' are not allowed")
         }

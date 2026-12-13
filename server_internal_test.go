@@ -259,7 +259,7 @@ func TestSelfNodeIDStreamRejectedEndToEnd(t *testing.T) {
 		srv = NewServer(WithPeers(1, peerNodes(), insecureDialOpts))
 		srv.RegisterHandler(mock.TestMethod, func(_ ServerContext, in *Message, send func(proto.Message)) error {
 			handlerCalls.Add(1)
-			req := AsProto[*pb.StringValue](in)
+			req := in.As[*pb.StringValue]()
 			send(pb.String("echo: " + req.GetValue()))
 			return nil
 		})
@@ -374,7 +374,7 @@ func TestKnownPeerServerCallsClient(t *testing.T) {
 	// Client connects as peer 2 with handlers registered on a server via withServer.
 	clientSrv := NewServer()
 	clientSrv.RegisterHandler(mock.TestMethod, func(_ ServerContext, in *Message, send func(proto.Message)) error {
-		req := AsProto[*pb.StringValue](in)
+		req := in.As[*pb.StringValue]()
 		send(pb.String("echo: " + req.GetValue()))
 		return nil
 	})

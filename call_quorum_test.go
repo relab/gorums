@@ -378,7 +378,7 @@ func TestQuorumCallResponseLatency(t *testing.T) {
 				if failWith != nil {
 					return failWith
 				}
-				send(pb.String(gorums.AsProto[*pb.StringValue](in).GetValue()))
+				send(pb.String(in.As[*pb.StringValue]().GetValue()))
 				return nil
 			})
 			return srv

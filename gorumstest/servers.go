@@ -163,7 +163,7 @@ func newDefaultServer(i int, opts ...gorums.ServerOption) ServerIface {
 	srv := gorums.NewServer(opts...)
 	ts := testSrv{val: int32((i + 1) * 10)}
 	srv.RegisterHandler(mock.TestMethod, func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*pb.StringValue](in)
+		req := in.As[*pb.StringValue]()
 		resp, err := ts.Test(ctx, req)
 		if err != nil {
 			return err
@@ -172,7 +172,7 @@ func newDefaultServer(i int, opts ...gorums.ServerOption) ServerIface {
 		return nil
 	})
 	srv.RegisterHandler(mock.GetValueMethod, func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*pb.Int32Value](in)
+		req := in.As[*pb.Int32Value]()
 		resp, err := ts.GetValue(ctx, req)
 		if err != nil {
 			return err
@@ -199,7 +199,7 @@ func (ts testSrv) GetValue(_ gorums.ServerContext, _ *pb.Int32Value) (*pb.Int32V
 // prefix+": "+value.
 func EchoHandler(prefix string) gorums.Handler {
 	return func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*pb.StringValue](in)
+		req := in.As[*pb.StringValue]()
 		send(pb.String(prefix + ": " + req.GetValue()))
 		return nil
 	}
@@ -221,7 +221,7 @@ func StreamServer(delay time.Duration) func(int) ServerIface {
 	return func(int) ServerIface {
 		srv := gorums.NewServer()
 		srv.RegisterHandler(mock.StreamMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-			req := gorums.AsProto[*pb.StringValue](in)
+			req := in.As[*pb.StringValue]()
 			val := req.GetValue()
 
 			// Send 3 responses

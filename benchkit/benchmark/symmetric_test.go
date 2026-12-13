@@ -87,7 +87,7 @@ func registerReplyDroppingPeer(srv *gorums.Server, drop int64) {
 		if remaining.Add(-1) >= 0 {
 			return nil // no send and no error: the server sends no reply
 		}
-		send(gorums.AsProto[*Echo](in))
+		send(in.As[*Echo]())
 		return nil
 	})
 }
