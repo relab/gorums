@@ -54,7 +54,7 @@ type TLSServer interface {
 
 func RegisterTLSServer(srv *gorums.Server, impl TLSServer) {
 	srv.RegisterHandler("tls.TLS.TestTLS", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.TestTLS(ctx, req)
 		if err != nil {
 			return err

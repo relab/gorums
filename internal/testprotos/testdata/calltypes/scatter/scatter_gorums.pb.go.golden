@@ -134,7 +134,7 @@ type ScatterServer interface {
 
 func RegisterScatterServer(srv *gorums.Server, impl ScatterServer) {
 	srv.RegisterHandler("internal.testprotos.calltypes.scatter.Scatter.Write", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.Write(ctx, req)
 		if err != nil {
 			return err
@@ -143,14 +143,14 @@ func RegisterScatterServer(srv *gorums.Server, impl ScatterServer) {
 		return nil
 	})
 	srv.RegisterHandler("internal.testprotos.calltypes.scatter.Scatter.Watch", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.Watch(ctx, req, func(resp *Response) {
 			send(resp)
 		})
 		return nil
 	})
 	srv.RegisterHandler("internal.testprotos.calltypes.scatter.Scatter.Send", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.Send(ctx, req)
 		return nil
 	})

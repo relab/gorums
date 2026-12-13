@@ -82,7 +82,7 @@ type OrderingServer interface {
 
 func RegisterOrderingServer(srv *gorums.Server, impl OrderingServer) {
 	srv.RegisterHandler("ordering.Ordering.QuorumCall", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.QuorumCall(ctx, req)
 		if err != nil {
 			return err
@@ -91,7 +91,7 @@ func RegisterOrderingServer(srv *gorums.Server, impl OrderingServer) {
 		return nil
 	})
 	srv.RegisterHandler("ordering.Ordering.UnaryRPC", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.UnaryRPC(ctx, req)
 		if err != nil {
 			return err
