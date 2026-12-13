@@ -76,7 +76,7 @@ type NodeOnlyServer interface {
 
 func RegisterNodeOnlyServer(srv *gorums.Server, impl NodeOnlyServer) {
 	srv.RegisterHandler("internal.testprotos.nodeonly.NodeOnly.Read", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.Read(ctx, req)
 		if err != nil {
 			return err
@@ -85,7 +85,7 @@ func RegisterNodeOnlyServer(srv *gorums.Server, impl NodeOnlyServer) {
 		return nil
 	})
 	srv.RegisterHandler("internal.testprotos.nodeonly.NodeOnly.Write", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.Write(ctx, req)
 		return nil
 	})

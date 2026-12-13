@@ -137,7 +137,7 @@ type ControlServer interface {
 
 func RegisterControlServer(srv *gorums.Server, impl ControlServer) {
 	srv.RegisterHandler("benchkit.Control.Start", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*StartRequest](in)
+		req := in.As[*StartRequest]()
 		resp, err := impl.Start(ctx, req)
 		if err != nil {
 			return err
@@ -146,7 +146,7 @@ func RegisterControlServer(srv *gorums.Server, impl ControlServer) {
 		return nil
 	})
 	srv.RegisterHandler("benchkit.Control.Stop", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*StopRequest](in)
+		req := in.As[*StopRequest]()
 		resp, err := impl.Stop(ctx, req)
 		if err != nil {
 			return err
@@ -155,7 +155,7 @@ func RegisterControlServer(srv *gorums.Server, impl ControlServer) {
 		return nil
 	})
 	srv.RegisterHandler("benchkit.Control.ClockSync", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*ClockSyncRequest](in)
+		req := in.As[*ClockSyncRequest]()
 		resp, err := impl.ClockSync(ctx, req)
 		if err != nil {
 			return err
@@ -164,7 +164,7 @@ func RegisterControlServer(srv *gorums.Server, impl ControlServer) {
 		return nil
 	})
 	srv.RegisterHandler("benchkit.Control.Barrier", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*BarrierRequest](in)
+		req := in.As[*BarrierRequest]()
 		resp, err := impl.Barrier(ctx, req)
 		if err != nil {
 			return err
@@ -173,7 +173,7 @@ func RegisterControlServer(srv *gorums.Server, impl ControlServer) {
 		return nil
 	})
 	srv.RegisterHandler("benchkit.Control.PeerView", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*PeerViewRequest](in)
+		req := in.As[*PeerViewRequest]()
 		resp, err := impl.PeerView(ctx, req)
 		if err != nil {
 			return err

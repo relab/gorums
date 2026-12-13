@@ -97,12 +97,12 @@ type OnewayTestServer interface {
 
 func RegisterOnewayTestServer(srv *gorums.Server, impl OnewayTestServer) {
 	srv.RegisterHandler("oneway.OnewayTest.Unicast", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.Unicast(ctx, req)
 		return nil
 	})
 	srv.RegisterHandler("oneway.OnewayTest.Multicast", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.Multicast(ctx, req)
 		return nil
 	})
