@@ -1,3 +1,6 @@
+// Protoc-gen-gorums is a protoc plugin that generates the Gorums clients, server
+// interface, and register function for each service in a .proto file. The
+// --version flag prints its version, and --help links to the user guide.
 package main
 
 import (

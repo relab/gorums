@@ -1,10 +1,9 @@
-// Package gorumstest provides test helpers for setting up gorums servers,
+// Package gorumstest provides test helpers that set up Gorums servers,
 // configurations, and nodes, modeled on net/http/httptest.
 //
-// These helpers pull in goroutine-leak detection (goleak) and, in the
-// default build, an in-memory bufconn dialer; keeping them in this separate
-// package means importing github.com/relab/gorums alone does not pull in
-// those test-only dependencies.
+// The helpers check for goroutine leaks with goleak and, in the default build,
+// dial servers in memory with bufconn. They live in their own package so that
+// importing gorums does not pull in these test-only dependencies.
 package gorumstest
 
 import (
