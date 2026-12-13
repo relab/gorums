@@ -165,8 +165,7 @@ type ZorumsServiceClient interface {
 	// QuorumCallPerNodeScatter is the scatter variant of QuorumCallPerNode.
 	// It sends in[i] to the i-th node of the client's configuration, in one
 	// call. A nil in[i] skips that node. If the length of in differs from the
-	// configuration size, the call sends nothing and fails with
-	// [gorums.ErrScatterCount].
+	// configuration size, the call fails with [gorums.ErrScatterCount].
 	//
 	// Example:
 	//
@@ -189,8 +188,7 @@ type ZorumsServiceClient interface {
 	// QuorumCallStreamPerNodeScatter is the scatter variant of QuorumCallStreamPerNode.
 	// It sends in[i] to the i-th node of the client's configuration, in one
 	// call. A nil in[i] skips that node. If the length of in differs from the
-	// configuration size, the call sends nothing and fails with
-	// [gorums.ErrScatterCount].
+	// configuration size, the call fails with [gorums.ErrScatterCount].
 	//
 	// Example:
 	//
@@ -216,8 +214,7 @@ type ZorumsServiceClient interface {
 	// MulticastPerNodeScatter is the scatter variant of MulticastPerNode.
 	// It sends in[i] to the i-th node of the client's configuration, in one
 	// call. A nil in[i] skips that node. If the length of in differs from the
-	// configuration size, the call sends nothing and fails with
-	// [gorums.ErrScatterCount].
+	// configuration size, the call fails with [gorums.ErrScatterCount].
 	//
 	// Example:
 	//
