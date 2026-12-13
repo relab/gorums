@@ -1,4 +1,5 @@
-// Package gengorums is internal to the gorums protobuf module.
+// Package gengorums generates the code that protoc-gen-gorums outputs. Its API
+// serves protoc-gen-gorums only and may change without notice.
 package gengorums
 
 import (
