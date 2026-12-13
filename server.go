@@ -20,20 +20,22 @@ import (
 )
 
 type (
-	// Handler processes a request. It either sends its responses or returns an
-	// error: a unary handler calls send once, a streaming handler calls send
-	// once for each response, and a one-way handler never calls send. If the
-	// handler returns an error before it calls send, the caller receives the
-	// error as the call's reply. An error returned after send is a programming
-	// error: the server discards it and logs it, see [WithServerLogger].
+	// Handler handles a request and sends its responses with send. A unary
+	// handler calls send once, a streaming handler calls send once for each
+	// response, and a one-way handler never calls send.
+	// If a unary or streaming handler returns an error before it calls send,
+	// the caller receives the error as the call's reply. Returning an error
+	// after calling send is a programming error, because a reply has already
+	// been sent; the server logs the error and discards it.
 	Handler func(ctx ServerContext, in *Message, send func(proto.Message)) error
-	// ServerInterceptor intercepts and may modify incoming requests and outgoing
-	// responses of every call type. It receives the request and the send
-	// function of the call, and calls next to continue the chain. To observe or
-	// modify responses, it passes next a send function that wraps send. To
-	// reject a request, it returns an error without calling next. An error it
-	// returns after a response was sent is discarded and logged, as for a
-	// [Handler].
+	// ServerInterceptor wraps the handler of every registered method. It may
+	// inspect or modify the request before it calls next to continue the
+	// chain. To observe or modify responses, it passes next its own send
+	// function, which receives each response and passes it on to send. To
+	// reject a request, it returns an error without calling next.
+	// Returning an error after a response was sent is a programming error,
+	// because a reply has already been sent; the server logs the error and
+	// discards it.
 	ServerInterceptor func(ctx ServerContext, in *Message, send func(proto.Message), next Handler) error
 )
 
@@ -95,19 +97,19 @@ func (s *Server) WaitForClients(ctx context.Context, cond func(Config) bool) err
 	return s.im.WaitForClients(ctx, cond)
 }
 
-// NewServer returns a new [Server].
+// NewServer returns a new server that is not yet listening for connections.
+// Call [Server.Serve] or [Server.ListenAndServe] to start it.
 //
-// Every server tracks the clients that connect to it and can receive
-// back-channel calls. These clients are available from [Server.ConnectedClients]
-// and [ServerContext.ConnectedClients].
+// The server keeps track of its connected clients that can receive
+// back-channel calls; see [Server.ConnectedClients]. To also track and call
+// other servers, use the [WithPeers] option.
 //
-// [WithPeers] configures how this server tracks and calls other servers. A
-// client that answers calls from the servers it dials instead passes its
-// handler-only Server to [NewConfig] via the [WithBackChannel] dial option.
+// A client that answers calls from the servers it dials does not listen
+// itself. Instead, it passes a Server with its handlers to [NewConfig] using
+// the [WithBackChannel] dial option.
 //
-// NewServer allocates only in-memory state and does not bind a network
-// listener. It panics on configuration errors, such as invalid addresses or
-// duplicate nodes, since these are detectable at startup.
+// NewServer panics on an invalid peer configuration, such as an invalid peer
+// address or a duplicate node.
 func NewServer(opts ...ServerOption) *Server {
 	s, err := newServer(opts...)
 	if err != nil {
@@ -172,9 +174,9 @@ func (s *Server) newPeerConfig(nodes NodeSource, dialOpts []DialOption) (Config,
 	return NewConfig(nodes, opts...)
 }
 
-// RegisterHandler registers a request handler for the specified method name.
-// Generated registration functions use it; applications can also register
-// handlers for back-channel calls.
+// RegisterHandler registers the server handler for the given method. The
+// server's interceptors wrap the handler. Applications can use it to
+// register handlers for back-channel calls.
 func (s *Server) RegisterHandler(method string, handler Handler) {
 	s.handlers[method] = chainInterceptors(handler, s.interceptors...)
 }
@@ -197,22 +199,17 @@ func chainInterceptors(final Handler, interceptors ...ServerInterceptor) Handler
 	return handler
 }
 
-// HandleRequest processes an incoming request from the stream, dispatching it
-// to the appropriate registered handler. It serves as the bridge between the
-// multiplexing in the stream package and the RPC logic in the gorums package.
+// HandleRequest dispatches a request received on a stream to the handler
+// registered for its method. It bridges stream multiplexing and the server's
+// handlers. It acts as the default interceptor, the first and last handler
+// in the chain.
 //
-// send is invoked in two infrastructure-level error cases regardless of call type:
-// no handler is registered for the method, or the request cannot be unmarshaled.
-// For requests that reach the handler, send is invoked once for each response
-// the handler sends. If the handler returns an error before it sends a
-// response, send is invoked once with the error. An error returned after a
-// response is discarded and logged with the server's logger.
-//
-// This is the "default interceptor"; it is the first and last handler in the chain.
-// It calls release only when the handler or an interceptor calls
+// HandleRequest calls release only when the handler or an interceptor calls
 // [ServerContext.Release]. Otherwise the caller releases the request when
-// HandleRequest returns, as [stream.RequestHandler] specifies, so the stream's
-// next request can run on the same goroutine.
+// HandleRequest returns, so that the stream's next request can run on the
+// same goroutine.
+//
+// It is exported for internal use only; applications should not call it.
 func (s *Server) HandleRequest(ctx context.Context, senderID ID, reqMsg *stream.Message, receivedAt time.Time, release func(), send func(*stream.Message)) {
 	srvCtx := ServerContext{
 		Context:    ctx,
