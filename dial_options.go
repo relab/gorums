@@ -12,11 +12,12 @@ import (
 	"github.com/relab/gorums/internal/conn"
 )
 
-// DialOption provides a way to set different options on a new configuration.
+// DialOption specifies how a configuration connects to its nodes.
+// Pass dial options to [NewConfig] or [WithPeers].
 type DialOption = conn.DialOption
 
-// WithGRPCDialOptions returns a DialOption which sets any gRPC dial options
-// the client should use when initially connecting to each node in its pool.
+// WithGRPCDialOptions returns a DialOption that adds gRPC dial options for the
+// connection to each node.
 func WithGRPCDialOptions(opts ...grpc.DialOption) DialOption {
 	return func(o *conn.DialOptions) {
 		o.GRPCDialOptions = append(o.GRPCDialOptions, opts...)
@@ -39,18 +40,16 @@ func WithTransportCredentials(creds credentials.TransportCredentials) DialOption
 	}
 }
 
-// WithDialLogger returns a DialOption which sets an optional error logger for
-// the configuration. The logger also logs each error reply that matches no
-// call awaiting a response, such as the server's reply to a one-way call that
-// names a method the server does not handle; [Node.UnmatchedErrors] counts
-// these replies.
+// WithDialLogger returns a DialOption that sets the logger for the
+// configuration's connections. Without it, the connections log nothing.
 func WithDialLogger(logger *log.Logger) DialOption {
 	return func(o *conn.DialOptions) {
 		o.Logger = logger
 	}
 }
 
-// WithBackoff allows for changing the backoff delays used by Gorums.
+// WithBackoff returns a DialOption that sets the backoff delays between
+// connection attempts to each node.
 func WithBackoff(backoff backoff.Config) DialOption {
 	return func(o *conn.DialOptions) {
 		o.Backoff = backoff
@@ -96,9 +95,9 @@ func checkQueueSize(option string, size uint) {
 	}
 }
 
-// WithMetadata returns a DialOption that merges md with any other metadata sent to
-// each node during connection establishment.
-// This metadata can be retrieved from the server-side method handlers.
+// WithMetadata returns a DialOption that adds md to the metadata sent to each
+// node when its stream is established. Server handlers read it with
+// [metadata.FromIncomingContext].
 func WithMetadata(md metadata.MD) DialOption {
 	return func(o *conn.DialOptions) {
 		o.Metadata = metadata.Join(o.Metadata, md)
