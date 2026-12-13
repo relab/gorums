@@ -103,7 +103,7 @@ type BenchmarkServer interface {
 
 func RegisterBenchmarkServer(srv *gorums.Server, impl BenchmarkServer) {
 	srv.RegisterHandler("benchmark.Benchmark.QuorumCall", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Echo](in)
+		req := in.As[*Echo]()
 		resp, err := impl.QuorumCall(ctx, req)
 		if err != nil {
 			return err
@@ -112,7 +112,7 @@ func RegisterBenchmarkServer(srv *gorums.Server, impl BenchmarkServer) {
 		return nil
 	})
 	srv.RegisterHandler("benchmark.Benchmark.SlowServer", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Echo](in)
+		req := in.As[*Echo]()
 		resp, err := impl.SlowServer(ctx, req)
 		if err != nil {
 			return err
@@ -121,7 +121,7 @@ func RegisterBenchmarkServer(srv *gorums.Server, impl BenchmarkServer) {
 		return nil
 	})
 	srv.RegisterHandler("benchmark.Benchmark.Multicast", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*TimedMsg](in)
+		req := in.As[*TimedMsg]()
 		impl.Multicast(ctx, req)
 		return nil
 	})

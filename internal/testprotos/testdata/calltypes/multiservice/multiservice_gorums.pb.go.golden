@@ -136,7 +136,7 @@ type BetaServer interface {
 
 func RegisterAlphaServer(srv *gorums.Server, impl AlphaServer) {
 	srv.RegisterHandler("internal.testprotos.calltypes.multiservice.Alpha.Heartbeat", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.Heartbeat(ctx, req)
 		if err != nil {
 			return err
@@ -145,7 +145,7 @@ func RegisterAlphaServer(srv *gorums.Server, impl AlphaServer) {
 		return nil
 	})
 	srv.RegisterHandler("internal.testprotos.calltypes.multiservice.Alpha.Read", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.Read(ctx, req)
 		if err != nil {
 			return err
@@ -157,7 +157,7 @@ func RegisterAlphaServer(srv *gorums.Server, impl AlphaServer) {
 
 func RegisterBetaServer(srv *gorums.Server, impl BetaServer) {
 	srv.RegisterHandler("internal.testprotos.calltypes.multiservice.Beta.Heartbeat", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.Heartbeat(ctx, req)
 		if err != nil {
 			return err
@@ -166,7 +166,7 @@ func RegisterBetaServer(srv *gorums.Server, impl BetaServer) {
 		return nil
 	})
 	srv.RegisterHandler("internal.testprotos.calltypes.multiservice.Beta.Write", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.Write(ctx, req)
 		return nil
 	})

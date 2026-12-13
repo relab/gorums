@@ -49,7 +49,7 @@ type ZorumsServiceServer interface {
 
 func RegisterZorumsServiceServer(srv *gorums.Server, impl ZorumsServiceServer) {
 	srv.RegisterHandler("dev.ZorumsService.RemoteCall", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.RemoteCall(ctx, req)
 		if err != nil {
 			return err
@@ -58,7 +58,7 @@ func RegisterZorumsServiceServer(srv *gorums.Server, impl ZorumsServiceServer) {
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.QuorumCall", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.QuorumCall(ctx, req)
 		if err != nil {
 			return err
@@ -67,7 +67,7 @@ func RegisterZorumsServiceServer(srv *gorums.Server, impl ZorumsServiceServer) {
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.QuorumCallWithEmptyRequest", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*emptypb.Empty](in)
+		req := in.As[*emptypb.Empty]()
 		resp, err := impl.QuorumCallWithEmptyRequest(ctx, req)
 		if err != nil {
 			return err
@@ -76,7 +76,7 @@ func RegisterZorumsServiceServer(srv *gorums.Server, impl ZorumsServiceServer) {
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.QuorumCallWithEmptyResponse", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.QuorumCallWithEmptyResponse(ctx, req)
 		if err != nil {
 			return err
@@ -85,43 +85,43 @@ func RegisterZorumsServiceServer(srv *gorums.Server, impl ZorumsServiceServer) {
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.MulticastWithEmptyResponse", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.MulticastWithEmptyResponse(ctx, req)
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.MulticastSecondMethod", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.MulticastSecondMethod(ctx, req)
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.MulticastWithEmptyRequestAndResponse", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*emptypb.Empty](in)
+		req := in.As[*emptypb.Empty]()
 		impl.MulticastWithEmptyRequestAndResponse(ctx, req)
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.QuorumCallStream", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.QuorumCallStream(ctx, req, func(resp *Response) {
 			send(resp)
 		})
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.QuorumCallStreamWithEmptyResponse", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.QuorumCallStreamWithEmptyResponse(ctx, req, func(resp *emptypb.Empty) {
 			send(resp)
 		})
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.QuorumCallStreamWithEmptyRequest", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*emptypb.Empty](in)
+		req := in.As[*emptypb.Empty]()
 		impl.QuorumCallStreamWithEmptyRequest(ctx, req, func(resp *Response) {
 			send(resp)
 		})
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.QuorumCallPerNode", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.QuorumCallPerNode(ctx, req)
 		if err != nil {
 			return err
@@ -130,19 +130,19 @@ func RegisterZorumsServiceServer(srv *gorums.Server, impl ZorumsServiceServer) {
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.QuorumCallStreamPerNode", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.QuorumCallStreamPerNode(ctx, req, func(resp *Response) {
 			send(resp)
 		})
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.MulticastPerNode", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.MulticastPerNode(ctx, req)
 		return nil
 	})
 	srv.RegisterHandler("dev.ZorumsService.Unicast", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.Unicast(ctx, req)
 		return nil
 	})

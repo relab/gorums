@@ -130,7 +130,7 @@ type ClientNamesServer interface {
 
 func RegisterClientNamesServer(srv *gorums.Server, impl ClientNamesServer) {
 	srv.RegisterHandler("internal.testprotos.clientnames.ClientNames.Config", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.Config(ctx, req)
 		if err != nil {
 			return err
@@ -139,12 +139,12 @@ func RegisterClientNamesServer(srv *gorums.Server, impl ClientNamesServer) {
 		return nil
 	})
 	srv.RegisterHandler("internal.testprotos.clientnames.ClientNames.WithConfig", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.WithConfig(ctx, req)
 		return nil
 	})
 	srv.RegisterHandler("internal.testprotos.clientnames.ClientNames.Node", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		resp, err := impl.Node(ctx, req)
 		if err != nil {
 			return err
@@ -153,7 +153,7 @@ func RegisterClientNamesServer(srv *gorums.Server, impl ClientNamesServer) {
 		return nil
 	})
 	srv.RegisterHandler("internal.testprotos.clientnames.ClientNames.ForNode", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*Request](in)
+		req := in.As[*Request]()
 		impl.ForNode(ctx, req)
 		return nil
 	})

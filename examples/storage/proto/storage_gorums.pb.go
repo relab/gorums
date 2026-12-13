@@ -216,7 +216,7 @@ type StorageServer interface {
 
 func RegisterStorageServer(srv *gorums.Server, impl StorageServer) {
 	srv.RegisterHandler("proto.Storage.ReadRPC", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*ReadRequest](in)
+		req := in.As[*ReadRequest]()
 		resp, err := impl.ReadRPC(ctx, req)
 		if err != nil {
 			return err
@@ -225,7 +225,7 @@ func RegisterStorageServer(srv *gorums.Server, impl StorageServer) {
 		return nil
 	})
 	srv.RegisterHandler("proto.Storage.WriteRPC", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*WriteRequest](in)
+		req := in.As[*WriteRequest]()
 		resp, err := impl.WriteRPC(ctx, req)
 		if err != nil {
 			return err
@@ -234,17 +234,17 @@ func RegisterStorageServer(srv *gorums.Server, impl StorageServer) {
 		return nil
 	})
 	srv.RegisterHandler("proto.Storage.WriteUnicast", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*WriteRequest](in)
+		req := in.As[*WriteRequest]()
 		impl.WriteUnicast(ctx, req)
 		return nil
 	})
 	srv.RegisterHandler("proto.Storage.WriteMulticast", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-		req := gorums.AsProto[*WriteRequest](in)
+		req := in.As[*WriteRequest]()
 		impl.WriteMulticast(ctx, req)
 		return nil
 	})
 	srv.RegisterHandler("proto.Storage.ReadQC", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*ReadRequest](in)
+		req := in.As[*ReadRequest]()
 		resp, err := impl.ReadQC(ctx, req)
 		if err != nil {
 			return err
@@ -253,7 +253,7 @@ func RegisterStorageServer(srv *gorums.Server, impl StorageServer) {
 		return nil
 	})
 	srv.RegisterHandler("proto.Storage.WriteQC", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*WriteRequest](in)
+		req := in.As[*WriteRequest]()
 		resp, err := impl.WriteQC(ctx, req)
 		if err != nil {
 			return err
@@ -262,7 +262,7 @@ func RegisterStorageServer(srv *gorums.Server, impl StorageServer) {
 		return nil
 	})
 	srv.RegisterHandler("proto.Storage.ReadNestedQC", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*ReadRequest](in)
+		req := in.As[*ReadRequest]()
 		resp, err := impl.ReadNestedQC(ctx, req)
 		if err != nil {
 			return err
@@ -271,7 +271,7 @@ func RegisterStorageServer(srv *gorums.Server, impl StorageServer) {
 		return nil
 	})
 	srv.RegisterHandler("proto.Storage.WriteNestedMulticast", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*WriteRequest](in)
+		req := in.As[*WriteRequest]()
 		resp, err := impl.WriteNestedMulticast(ctx, req)
 		if err != nil {
 			return err
@@ -280,7 +280,7 @@ func RegisterStorageServer(srv *gorums.Server, impl StorageServer) {
 		return nil
 	})
 	srv.RegisterHandler("proto.Storage.ReadCorrectable", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*ReadRequest](in)
+		req := in.As[*ReadRequest]()
 		impl.ReadCorrectable(ctx, req, func(resp *ReadResponse) {
 			send(resp)
 		})
