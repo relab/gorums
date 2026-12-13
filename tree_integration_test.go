@@ -72,7 +72,7 @@ func TestTreeMulticast(t *testing.T) {
 				srv.RegisterHandler(mock.TestMethod, func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
 					ctx.Release()
 					if children := tree.ChildrenOf(srv.NodeID()); len(children) > 0 {
-						req := gorums.AsProto[*pb.StringValue](in)
+						req := in.As[*pb.StringValue]()
 						if err := mockcall.Multicast(ctx, children, req.GetValue()).Send(); err != nil {
 							t.Errorf("node %d: relay: %v", srv.NodeID(), err)
 						}
@@ -136,7 +136,7 @@ func TestTreeMulticastRelayOrder(t *testing.T) {
 					relayedOne := make(chan struct{}) // closed when this node has relayed "1"
 					srv.RegisterHandler(mock.TestMethod, func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
 						defer wg.Done()
-						req := gorums.AsProto[*pb.StringValue](in)
+						req := in.As[*pb.StringValue]()
 						if len(children) == 0 {
 							mu.Lock()
 							leafOrder[srv.NodeID()] = append(leafOrder[srv.NodeID()], req.GetValue())

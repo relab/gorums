@@ -60,7 +60,7 @@ func peerGroup(t *testing.T, ca *testCA, n int, certIDs []gorums.ID, opts ...gor
 		self := srv.NodeID()
 		srv.RegisterHandler(mock.TestMethod, func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 			count.Add(1)
-			req := gorums.AsProto[*pb.StringValue](in)
+			req := in.As[*pb.StringValue]()
 			reply := fmt.Sprintf("server %d from %d: %s", self, ctx.SenderID(), req.GetValue())
 			send(pb.String(reply))
 			return nil

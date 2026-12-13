@@ -74,17 +74,16 @@ var registerInterface = `
 {{$genFile := .GenFile}}
 {{$gorumsMessage := use "gorums.Message" .GenFile}}
 {{$protoMessage := use "proto.Message" .GenFile}}
-{{$asProto := use "gorums.AsProto" .GenFile}}
 {{$gorumsServer := use "gorums.Server" $genFile}}
 {{range .Services -}}
 {{$names := .Names}}
-{{$reg := localNames "srv impl" $context $gorumsMessage $protoMessage $asProto (methodTypes $genFile .Service)}}
+{{$reg := localNames "srv impl" $context $gorumsMessage $protoMessage (methodTypes $genFile .Service)}}
 
 func {{$names.Register}}({{$reg.srv}} *{{$gorumsServer}}, {{$reg.impl}} {{$names.Interface}}) {
 	{{- range .Service.Methods}}
-	{{- $local := localNames "ctx in req resp send err" $context $gorumsMessage $protoMessage $asProto (in $genFile .) (out $genFile .) $reg.impl}}
+	{{- $local := localNames "ctx in req resp send err" $context $gorumsMessage $protoMessage (in $genFile .) (out $genFile .) $reg.impl}}
 	{{$reg.srv}}.RegisterHandler("{{.Desc.FullName}}", func({{$local.ctx}} {{$context}}, {{$local.in}} *{{$gorumsMessage}}, {{if isOneway .}}_{{else}}{{$local.send}}{{end}} func({{$protoMessage}})) error {
-		{{$local.req}} := {{$asProto}}[*{{in $genFile .}}]({{$local.in}})
+		{{$local.req}} := {{$local.in}}.As[*{{in $genFile .}}]()
 		{{- if isOneway .}}
 		{{$reg.impl}}.{{.GoName}}({{$local.ctx}}, {{$local.req}})
 		{{- else if isStreamingServer .}}
