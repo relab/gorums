@@ -5,9 +5,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Message wraps a wire-level [stream.Message] with its deserialized proto payload.
-// It is used by both server and client handler chains to carry the application-level
-// message alongside the stream-level envelope.
+// Message is a request as a server handler or interceptor receives it. It holds
+// both the decoded proto message and the wire message. [AsProto] returns the
+// proto message as its concrete type.
 type Message struct {
 	Proto proto.Message
 	*stream.Message
@@ -16,9 +16,8 @@ type Message struct {
 // MetadataEntry is a key-value pair in a message's metadata.
 type MetadataEntry = stream.MetadataEntry
 
-// AsProto returns the envelope's already-decoded proto message as type T.
-// If the envelope is nil, or the underlying message cannot be asserted to T,
-// the zero value of T is returned.
+// AsProto returns the given msg as type T. It returns the zero value of T if
+// msg is nil or its proto message is not a T.
 func AsProto[T proto.Message](msg *Message) T {
 	var zero T
 	if msg == nil || msg.Proto == nil {

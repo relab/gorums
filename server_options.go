@@ -76,29 +76,26 @@ func WithServerSendQueue(size uint) ServerOption {
 	}
 }
 
-// WithGRPCServerOptions allows to set gRPC options for the server.
+// WithGRPCServerOptions returns a ServerOption that adds gRPC server options.
 func WithGRPCServerOptions(opts ...grpc.ServerOption) ServerOption {
 	return func(o *serverOptions) {
 		o.grpcOpts = append(o.grpcOpts, opts...)
 	}
 }
 
-// WithConnectCallback registers a callback function that will be called by the server
-// whenever a node connects or reconnects to the server. This allows access to the node's
-// stream context, which is passed to the callback function. The stream context can be
-// used to extract the metadata and peer information, if available.
+// WithConnectCallback registers a callback that the server calls each time it
+// accepts a stream from a client or peer, including after a reconnect. The
+// callback receives the stream's context, from which it can read the stream's
+// metadata and peer information.
 func WithConnectCallback(callback func(context.Context)) ServerOption {
 	return func(so *serverOptions) {
 		so.connectCallback = callback
 	}
 }
 
-// WithServerInterceptors registers server-side interceptors to run for every incoming request.
-// Interceptors are executed for each registered handler. Interceptors may modify both
-// the request and/or response messages, or perform additional actions before or after
-// calling the next handler in the chain. Interceptors are executed in the order they are
-// provided: the first element is executed first, and the last element calls the actual
-// server method handler.
+// WithServerInterceptors registers interceptors that run for every request to a
+// registered handler, in the order given: the first interceptor runs first, and
+// the last calls the handler.
 func WithServerInterceptors(i ...ServerInterceptor) ServerOption {
 	return func(opts *serverOptions) {
 		opts.interceptors = append(opts.interceptors, i...)
