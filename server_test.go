@@ -55,14 +55,14 @@ func TestServerConnectCallback(t *testing.T) {
 
 func appendStringInterceptor(inStr, outStr string) gorums.ServerInterceptor {
 	return func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
-		req := gorums.AsProto[*pb.StringValue](in)
+		req := in.As[*pb.StringValue]()
 		// update the underlying request gorums.Message's message field
 		// (pb.StringValue in this case)
 		req.Value += inStr
 
 		// We do not need to re-marshal into the payload here.
 		// The next handler in the chain will access req via
-		// gorums.AsProto(in) which reads in.Proto.
+		// in.As, which reads in.Proto.
 
 		// Call the next handler with a send function that updates the
 		// response (pb.StringValue in this case) before passing it on.
@@ -91,7 +91,7 @@ func TestServerInterceptorsChain(t *testing.T) {
 		))
 		// register final handler which appends "final-" to the request value
 		s.RegisterHandler(mock.TestMethod, func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-			req := gorums.AsProto[*pb.StringValue](in)
+			req := in.As[*pb.StringValue]()
 			resp, err := interceptorSrv.Test(ctx, req)
 			if err != nil {
 				return err
@@ -130,7 +130,7 @@ func TestServerInterceptorsStream(t *testing.T) {
 	streamServerFn := func(_ int) gorumstest.ServerIface {
 		s := gorums.NewServer(gorums.WithServerInterceptors(wrapSend("-i1"), wrapSend("-i2")))
 		s.RegisterHandler(mock.StreamMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-			req := gorums.AsProto[*pb.StringValue](in)
+			req := in.As[*pb.StringValue]()
 			for i := 1; i <= 3; i++ {
 				send(pb.String(fmt.Sprintf("%s-%d", req.GetValue(), i)))
 			}
@@ -333,7 +333,7 @@ func TestServerHandleRequestRelease(t *testing.T) {
 			name:   "HandlerReturns",
 			method: mock.TestMethod,
 			handler: func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-				send(gorums.AsProto[*pb.StringValue](in))
+				send(in.As[*pb.StringValue]())
 				return nil
 			},
 			wantReleases: 0,
@@ -343,7 +343,7 @@ func TestServerHandleRequestRelease(t *testing.T) {
 			method: mock.TestMethod,
 			handler: func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 				ctx.Release()
-				send(gorums.AsProto[*pb.StringValue](in))
+				send(in.As[*pb.StringValue]())
 				return nil
 			},
 			wantReleases: 1,
@@ -393,7 +393,7 @@ func TestServerHandleRequestReplies(t *testing.T) {
 		{
 			name: "OneResponse",
 			handler: func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-				send(gorums.AsProto[*pb.StringValue](in))
+				send(in.As[*pb.StringValue]())
 				return nil
 			},
 			want: []string{"x"},
@@ -623,7 +623,7 @@ func outerChainedHandler(
 ) gorums.Handler {
 	t.Helper()
 	return func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-		req := gorums.AsProto[*pb.StringValue](in)
+		req := in.As[*pb.StringValue]()
 		t.Logf("Server %d received outer request: %s", myID, req.GetValue())
 		// Release before making the inner quorum call, so the next request on
 		// this stream can start while this handler waits for the inner-call
@@ -903,7 +903,7 @@ func TestServerLocalDispatchContention(t *testing.T) {
 		servers := gorumstest.LocalServers(t, 3)
 		for _, srv := range servers {
 			srv.RegisterHandler(mock.TestMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
-				req := gorums.AsProto[*pb.StringValue](in)
+				req := in.As[*pb.StringValue]()
 				send(pb.String("echo: " + req.GetValue()))
 				return nil
 			})
@@ -988,7 +988,7 @@ func TestServerLocalDispatchErrorAfterSend(t *testing.T) {
 				// Let the local node's replies arrive first.
 				time.Sleep(100 * time.Millisecond)
 			}
-			send(pb.String("echo: " + gorums.AsProto[*pb.StringValue](in).GetValue()))
+			send(pb.String("echo: " + in.As[*pb.StringValue]().GetValue()))
 			return errors.New("error after send")
 		})
 	}
@@ -1022,7 +1022,7 @@ func TestServerLocalDispatchContentionSlowReplica(t *testing.T) {
 			// Server 0 (self-node): block until signaled.
 			srv.RegisterHandler(mock.TestMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 				<-blocker
-				req := gorums.AsProto[*pb.StringValue](in)
+				req := in.As[*pb.StringValue]()
 				send(pb.String("echo: " + req.GetValue()))
 				return nil
 			})
@@ -1855,7 +1855,7 @@ func TestServerContextReceivedAt(t *testing.T) {
 				waits := make(chan time.Duration, 1)
 				srv := gorums.NewServer()
 				srv.RegisterHandler(mock.TestMethod, func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
-					if gorums.AsProto[*pb.StringValue](in).GetValue() == "first" {
+					if in.As[*pb.StringValue]().GetValue() == "first" {
 						if tt.release {
 							ctx.Release()
 						}

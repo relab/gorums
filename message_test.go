@@ -7,7 +7,7 @@ import (
 	"github.com/relab/gorums/cmd/protoc-gen-gorums/dev"
 )
 
-func TestAsProto(t *testing.T) {
+func TestMessageAs(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -37,15 +37,15 @@ func TestAsProto(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			req := gorums.AsProto[*dev.Response](tc.msg)
+			req := tc.msg.As[*dev.Response]()
 			if tc.wantNil {
 				if req != nil {
-					t.Errorf("AsProto(%v) returned %v, want nil", tc.msg, req)
+					t.Errorf("%v.As[*dev.Response]() returned %v, want nil", tc.msg, req)
 				}
 				return
 			}
 			if req == nil {
-				t.Errorf("AsProto(%v) returned nil, want *dev.Response", tc.msg)
+				t.Errorf("%v.As[*dev.Response]() returned nil, want *dev.Response", tc.msg)
 			}
 			if got := req.GetResult(); got != tc.wantResult {
 				t.Errorf("GetResult() = %d, want %d", got, tc.wantResult)
