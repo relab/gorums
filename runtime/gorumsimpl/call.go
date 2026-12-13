@@ -11,62 +11,83 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// QuorumCall returns a quorum-call handle for the nodes in config.
-// A terminal method or [gorums.Call.Async] dispatches the call. If config is
-// empty, the call sends nothing and fails with [gorums.ErrEmptyConfig].
-// It is used by generated code.
+// QuorumCall returns a handle for a lazily dispatched quorum call that sends
+// req to every node in config.
+// If config is empty, the call fails with [gorums.ErrEmptyConfig].
+//
+// It is for generated code only and may change.
 func QuorumCall[Req, Resp proto.Message](ctx context.Context, config gorums.Config, req Req, method string) *gorums.Call[Req, Resp] {
 	return impl.QuorumCall[Req, Resp](ctx, config, req, method)
 }
 
-// QuorumCallStream returns a streaming quorum-call handle for the nodes in
-// config. It accepts multiple responses per node until ctx ends. A terminal
-// method or [gorums.Call.Async] dispatches the call. If config is empty, the
-// call sends nothing and fails with [gorums.ErrEmptyConfig].
-// It is used by generated code.
+// QuorumCallStream returns a handle for a lazily dispatched streaming quorum
+// call that sends req to every node in config. Each node may send several
+// responses, and the response iterator continues until ctx ends or the caller
+// stops iterating.
+// If config is empty, the call fails with [gorums.ErrEmptyConfig].
+//
+// It is for generated code only and may change.
 func QuorumCallStream[Req, Resp proto.Message](ctx context.Context, config gorums.Config, req Req, method string) *gorums.Call[Req, Resp] {
 	return impl.QuorumCallStream[Req, Resp](ctx, config, req, method)
 }
 
-// Multicast returns a one-way call handle for every node in config.
-// [gorums.OnewayCall.Send] or [gorums.OnewayCall.Async] dispatches the call.
-// If config is empty, the call sends nothing and fails with
-// [gorums.ErrEmptyConfig].
-// It is used by generated code.
+// Multicast returns a handle for a lazily dispatched one-way call that sends
+// req to every node in config.
+// If config is empty, the call fails with [gorums.ErrEmptyConfig].
+//
+// It is for generated code only and may change.
 func Multicast[Req proto.Message](ctx context.Context, config gorums.Config, req Req, method string) *gorums.OnewayCall[Req] {
 	return impl.Multicast(ctx, config, req, method)
 }
 
-// QuorumCallScatter is like [QuorumCall], but sends reqs[i] to config[i].
-// It is used by generated code.
+// QuorumCallScatter returns a handle for a lazily dispatched quorum call that
+// sends reqs[i] to config[i]. A nil reqs[i] skips config[i].
+// If config is empty, the call fails with [gorums.ErrEmptyConfig]. Otherwise,
+// if len(reqs) differs from the size of config, the call fails with
+// [gorums.ErrScatterCount].
+//
+// It is for generated code only and may change.
 func QuorumCallScatter[Req, Resp proto.Message](ctx context.Context, config gorums.Config, reqs []Req, method string) *gorums.Call[Req, Resp] {
 	return impl.QuorumCallScatter[Req, Resp](ctx, config, reqs, method)
 }
 
-// QuorumCallStreamScatter is like [QuorumCallStream], but sends reqs[i] to
-// config[i].
-// It is used by generated code.
+// QuorumCallStreamScatter returns a handle for a lazily dispatched streaming
+// quorum call that sends reqs[i] to config[i]. A nil reqs[i] skips config[i].
+// Each node may send several responses, and the response iterator continues
+// until ctx ends or the caller stops iterating.
+// If config is empty, the call fails with [gorums.ErrEmptyConfig]. Otherwise,
+// if len(reqs) differs from the size of config, the call fails with
+// [gorums.ErrScatterCount].
+//
+// It is for generated code only and may change.
 func QuorumCallStreamScatter[Req, Resp proto.Message](ctx context.Context, config gorums.Config, reqs []Req, method string) *gorums.Call[Req, Resp] {
 	return impl.QuorumCallStreamScatter[Req, Resp](ctx, config, reqs, method)
 }
 
-// MulticastScatter is like [Multicast], but sends reqs[i] to config[i].
-// It is used by generated code.
+// MulticastScatter returns a handle for a lazily dispatched one-way call that
+// sends reqs[i] to config[i]. A nil reqs[i] skips config[i].
+// If config is empty, the call fails with [gorums.ErrEmptyConfig]. Otherwise,
+// if len(reqs) differs from the size of config, the call fails with
+// [gorums.ErrScatterCount].
+//
+// It is for generated code only and may change.
 func MulticastScatter[Req proto.Message](ctx context.Context, config gorums.Config, reqs []Req, method string) *gorums.OnewayCall[Req] {
 	return impl.MulticastScatter(ctx, config, reqs, method)
 }
 
-// Unicast returns a one-way call handle for node.
-// [gorums.OnewayCall.Send] or [gorums.OnewayCall.Async] dispatches the call.
-// If node is nil, the call sends nothing and fails with [gorums.ErrNoNode].
-// It is used by generated code.
+// Unicast returns a handle for a lazily dispatched one-way call that sends req
+// to node.
+// If node is nil, the call fails with [gorums.ErrNoNode].
+//
+// It is for generated code only and may change.
 func Unicast[Req proto.Message](ctx context.Context, node *gorums.Node, req Req, method string) *gorums.OnewayCall[Req] {
 	return impl.Unicast(ctx, node, req, method)
 }
 
-// RemoteCall executes a remote procedure call on node and returns the
-// response or an error. It returns [gorums.ErrNoNode] if node is nil.
-// It is used by generated code.
+// RemoteCall sends req to node and returns its response.
+// If node is nil, the call fails with [gorums.ErrNoNode].
+//
+// It is for generated code only and may change.
 func RemoteCall[Req, Resp proto.Message](ctx context.Context, node *gorums.Node, req Req, method string) (Resp, error) {
 	return impl.RemoteCall[Req, Resp](ctx, node, req, method)
 }

@@ -51,10 +51,9 @@ var ErrNoNode = impl.ErrNoNode
 var ErrEmptyConfig = impl.ErrEmptyConfig
 
 // ErrScatterCount is the error of a scatter call whose number of requests
-// differs from the size of its configuration; the call sends nothing. It is a
-// gRPC status error with the InvalidArgument code; test for it with
-// [errors.Is]. The InvalidArgument code alone does not tell it apart from
-// [ErrNoNode] or [ErrEmptyConfig].
+// differs from the size of its configuration. It is a gRPC status error with
+// the InvalidArgument code; test for it with [errors.Is]. The InvalidArgument
+// code alone does not tell it apart from [ErrNoNode] or [ErrEmptyConfig].
 var ErrScatterCount = impl.ErrScatterCount
 
 // ErrSendQueueFull is the error of a request that a node cannot admit because
