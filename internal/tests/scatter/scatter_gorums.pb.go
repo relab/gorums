@@ -39,8 +39,7 @@ type ScatterTestClient interface {
 	// WriteScatter is the scatter variant of Write.
 	// It sends in[i] to the i-th node of the client's configuration, in one
 	// call. A nil in[i] skips that node. If the length of in differs from the
-	// configuration size, the call sends nothing and fails with
-	// [gorums.ErrScatterCount].
+	// configuration size, the call fails with [gorums.ErrScatterCount].
 	//
 	// Example:
 	//
@@ -60,8 +59,7 @@ type ScatterTestClient interface {
 	// WriteStreamScatter is the scatter variant of WriteStream.
 	// It sends in[i] to the i-th node of the client's configuration, in one
 	// call. A nil in[i] skips that node. If the length of in differs from the
-	// configuration size, the call sends nothing and fails with
-	// [gorums.ErrScatterCount].
+	// configuration size, the call fails with [gorums.ErrScatterCount].
 	//
 	// Example:
 	//
@@ -85,8 +83,7 @@ type ScatterTestClient interface {
 	// SendScatter is the scatter variant of Send.
 	// It sends in[i] to the i-th node of the client's configuration, in one
 	// call. A nil in[i] skips that node. If the length of in differs from the
-	// configuration size, the call sends nothing and fails with
-	// [gorums.ErrScatterCount].
+	// configuration size, the call fails with [gorums.ErrScatterCount].
 	//
 	// Example:
 	//
