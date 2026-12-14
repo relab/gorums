@@ -197,11 +197,19 @@ func TestServerQueueSizesProcessRequests(t *testing.T) {
 	}
 }
 
-// TestServerAddrBeforeAndAfterBinding verifies that Addr returns the configured
-// listen address before binding and the concrete bound address after
-// ListenAndServe binds a port-0 listener.
+// newPortZeroPeerServer returns a server whose only peer is itself at
+// 127.0.0.1:0, so ListenAndServe binds a free port.
+func newPortZeroPeerServer(t *testing.T) *gorums.Server {
+	t.Helper()
+	const self = "127.0.0.1:0"
+	return gorums.NewServer(gorums.WithPeers(self, gorums.NodeList([]string{self}), gorumstest.InsecureDialOptions(t)))
+}
+
+// TestServerAddrBeforeAndAfterBinding verifies that Addr returns the address
+// that ListenAndServe binds before binding, and the concrete bound address
+// after ListenAndServe binds a port-0 listener.
 func TestServerAddrBeforeAndAfterBinding(t *testing.T) {
-	srv := gorums.NewServer(gorums.WithAddr("127.0.0.1:0"))
+	srv := newPortZeroPeerServer(t)
 	t.Cleanup(srv.Stop)
 
 	if got := srv.Addr(); got != "127.0.0.1:0" {
@@ -226,7 +234,7 @@ func TestServerAddrBeforeAndAfterBinding(t *testing.T) {
 // ListenAndServe binds in that case does not leak: grpc.Server.Serve closes
 // any listener handed to an already-stopped server.
 func TestServerListenAndServeAfterStopReturnsError(t *testing.T) {
-	srv := gorums.NewServer(gorums.WithAddr("127.0.0.1:0"))
+	srv := newPortZeroPeerServer(t)
 	srv.Stop()
 
 	err := srv.ListenAndServe()
@@ -284,14 +292,90 @@ func TestServerServeRecordsListenerForAddrAndStop(t *testing.T) {
 	}
 }
 
-// TestServerInvalidPeersPanics verifies that an invalid outbound node source
-// configured via WithPeers panics during NewServer.
+// TestServerInvalidPeersPanics verifies that NewServer panics on an invalid
+// peer set configured via WithPeers, and on a self address that no peer has.
 func TestServerInvalidPeersPanics(t *testing.T) {
-	// Duplicate address makes the node source invalid.
-	invalid := gorums.NodeList([]string{"127.0.0.1:1", "127.0.0.1:1"})
-	assertPanic(t, "gorums: address \"127.0.0.1:1\" already in use by node", func() {
-		gorums.NewServer(gorums.WithPeers(1, invalid))
-	})
+	tests := []struct {
+		name  string
+		self  string
+		nodes gorums.NodeSource
+		want  string
+	}{
+		{
+			name:  "DuplicateAddress",
+			self:  "127.0.0.1:1",
+			nodes: gorums.NodeList([]string{"127.0.0.1:1", "127.0.0.1:1"}),
+			want:  `gorums: address "127.0.0.1:1" already in use by node`,
+		},
+		{
+			name:  "SelfNotInNodeList",
+			self:  "127.0.0.1:3",
+			nodes: gorums.NodeList([]string{"127.0.0.1:1", "127.0.0.1:2"}),
+			want:  `gorums: self address "127.0.0.1:3" is not the address of a peer`,
+		},
+		{
+			name:  "SelfNotInNodeMap",
+			self:  "127.0.0.1:2",
+			nodes: gorums.NodeMap(map[gorums.ID]mock.NodeAddr{1: "127.0.0.1:1"}),
+			want:  `gorums: self address "127.0.0.1:2" is not the address of a peer`,
+		},
+		{
+			// An alias of a peer address is not the same address.
+			name:  "SelfAliasOfPeer",
+			self:  "localhost:1",
+			nodes: gorums.NodeList([]string{"127.0.0.1:1", "127.0.0.1:2"}),
+			want:  `gorums: self address "localhost:1" is not the address of a peer`,
+		},
+		{
+			name:  "EmptySelf",
+			nodes: gorums.NodeList([]string{"127.0.0.1:1"}),
+			want:  `gorums: self address "" is not the address of a peer`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertPanic(t, tt.want, func() {
+				gorums.NewServer(gorums.WithPeers(tt.self, tt.nodes))
+			})
+		})
+	}
+}
+
+// TestServerPeersSelfID verifies that WithPeers gives the server the ID of the
+// node whose address equals self, and that every server derives the same IDs
+// from a NodeList in any order.
+func TestServerPeersSelfID(t *testing.T) {
+	tests := []struct {
+		name  string
+		self  string
+		nodes gorums.NodeSource
+		want  gorums.ID
+	}{
+		{name: "NodeListSorted", self: "127.0.0.1:1", nodes: gorums.NodeList([]string{"127.0.0.1:3", "127.0.0.1:1", "127.0.0.1:2"}), want: 1},
+		{name: "NodeListReversed", self: "127.0.0.1:3", nodes: gorums.NodeList([]string{"127.0.0.1:3", "127.0.0.1:2", "127.0.0.1:1"}), want: 3},
+		{name: "NodeListHostName", self: "localhost:2", nodes: gorums.NodeList([]string{"localhost:2", "127.0.0.1:1"}), want: 2},
+		{name: "NodeMap", self: "127.0.0.1:1", nodes: gorums.NodeMap(map[gorums.ID]mock.NodeAddr{7: "127.0.0.1:1", 3: "127.0.0.1:2"}), want: 7},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := gorums.NewServer(gorums.WithPeers(tt.self, tt.nodes, gorumstest.InsecureDialOptions(t)))
+			t.Cleanup(srv.Stop)
+			if got := srv.NodeID(); got != tt.want {
+				t.Errorf("NodeID() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestServerListenAndServeWithoutPeers verifies that ListenAndServe returns an
+// error at once on a server without peers, since it has no address to bind.
+func TestServerListenAndServeWithoutPeers(t *testing.T) {
+	srv := gorums.NewServer()
+	t.Cleanup(srv.Stop)
+	err := srv.ListenAndServe()
+	if err == nil || !strings.Contains(err.Error(), "ListenAndServe requires a peer address") {
+		t.Fatalf("ListenAndServe() error = %v, want a missing peer address error", err)
+	}
 }
 
 // TestServerPeerChangeOnceDuringNewServer verifies that NewServer calls the
@@ -300,7 +384,7 @@ func TestServerInvalidPeersPanics(t *testing.T) {
 func TestServerPeerChangeOnceDuringNewServer(t *testing.T) {
 	var snapshots []gorums.Config
 	srv := gorums.NewServer(
-		gorums.WithPeers(1, gorums.NodeList([]string{"127.0.0.1:1", "127.0.0.1:2"}), gorumstest.InsecureDialOptions(t)),
+		gorums.WithPeers("127.0.0.1:1", gorums.NodeList([]string{"127.0.0.1:1", "127.0.0.1:2"}), gorumstest.InsecureDialOptions(t)),
 		gorums.WithPeerChange(func(c gorums.Config) { snapshots = append(snapshots, c) }),
 	)
 	defer srv.Stop()
@@ -1095,8 +1179,7 @@ func TestServerWaitForPeers(t *testing.T) {
 	})
 
 	t.Run("ContextCancelled", func(t *testing.T) {
-		srv := gorums.NewServer(gorums.WithAddr("127.0.0.1:0"))
-		go func() { _ = srv.ListenAndServe() }()
+		srv := gorums.NewServer()
 		t.Cleanup(srv.Stop)
 
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -1110,8 +1193,7 @@ func TestServerWaitForPeers(t *testing.T) {
 	})
 
 	t.Run("ServerStopped", func(t *testing.T) {
-		srv := gorums.NewServer(gorums.WithAddr("127.0.0.1:0"))
-		go func() { _ = srv.ListenAndServe() }()
+		srv := gorums.NewServer()
 
 		errCh := make(chan error, 1)
 		go func() {
@@ -1169,15 +1251,14 @@ func TestServerWaitForPeers(t *testing.T) {
 
 // TestServerGracefulStopReleasesPeerConfig verifies that GracefulStop unblocks
 // WaitForPeers and stops the peer configuration's connection goroutines.
-// NodeList assigns the single unreachable peer ID 1, so myID is 2 and
-// that peer is a real outbound channel rather than the in-process local node.
+// The server is node 2, so the unreachable node 1 is a real outbound channel
+// rather than the in-process local node.
 func TestServerGracefulStopReleasesPeerConfig(t *testing.T) {
 	t.Cleanup(func() { goleak.VerifyNone(t) })
 
-	const myID uint32 = 2
 	srv := gorums.NewServer(gorums.WithPeers(
-		myID,
-		gorums.NodeList([]string{"127.0.0.1:1"}),
+		"127.0.0.1:2",
+		gorums.NodeList([]string{"127.0.0.1:1", "127.0.0.1:2"}),
 		gorumstest.InsecureDialOptions(t),
 	))
 
@@ -1521,7 +1602,7 @@ func TestServerIdentityConfiguration(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assertPanic(t, tt.want, func() {
-				srv := gorums.NewServer(gorums.WithPeers(1, gorums.NodeMap(tt.nodes), gorumstest.InsecureDialOptions(t)))
+				srv := gorums.NewServer(gorums.WithPeers("127.0.0.1:9001", gorums.NodeMap(tt.nodes), gorumstest.InsecureDialOptions(t)))
 				t.Cleanup(srv.Stop)
 			})
 		})
@@ -1552,7 +1633,7 @@ func TestServerIdentityPeerConfigExtend(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			opts := append([]gorums.ServerOption{gorums.WithPeers(2, peers,
+			opts := append([]gorums.ServerOption{gorums.WithPeers("127.0.0.1:9002", peers,
 				gorumstest.InsecureDialOptions(t),
 				gorums.WithTransportCredentials(insecure.NewCredentials()),
 			)}, tt.opts...)
@@ -1581,7 +1662,7 @@ func TestServerIdentityRequiresTLS(t *testing.T) {
 	var callbacks, calls atomic.Int32
 	node := gorumstest.Node(t, func(int) gorumstest.ServerIface {
 		srv := gorums.NewServer(
-			gorums.WithPeers(1, gorums.NodeMap(map[gorums.ID]tlsNode{
+			gorums.WithPeers("127.0.0.1:9001", gorums.NodeMap(map[gorums.ID]tlsNode{
 				1: {"127.0.0.1:9001", "spiffe://relab/node/1"},
 				2: {"127.0.0.1:9002", "spiffe://relab/node/2"},
 			}), gorumstest.DialOptions(t), gorums.WithTransportCredentials(insecure.NewCredentials())),
@@ -1623,7 +1704,7 @@ func TestServerIdentitySnapshot(t *testing.T) {
 	first.addr, first.identity = "not-an-address", ""
 	delete(nodes, 2)
 	nodes[3] = &tlsNode{"127.0.0.1:9003", ""}
-	srv := gorums.NewServer(gorums.WithPeers(1, source, gorumstest.InsecureDialOptions(t), gorums.WithTransportCredentials(insecure.NewCredentials())))
+	srv := gorums.NewServer(gorums.WithPeers("127.0.0.1:9001", source, gorumstest.InsecureDialOptions(t), gorums.WithTransportCredentials(insecure.NewCredentials())))
 	t.Cleanup(srv.Stop)
 	if got := srv.PeerConfig().NodeIDs(); !slices.Equal(got, []gorums.ID{1, 2}) {
 		t.Errorf("peer IDs = %v; want [1 2]", got)

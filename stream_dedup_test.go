@@ -131,63 +131,6 @@ func TestStreamDedupWaitForAllHeaderInterceptor(t *testing.T) {
 	}
 }
 
-func TestStreamDedupWaitForAllRejectsInvalidSetup(t *testing.T) {
-	tests := []struct {
-		name      string
-		opts      func(t *testing.T) []gorums.ServerOption
-		wantError string
-	}{
-		{
-			// A server without its own node ID cannot enable stream dedup:
-			// dedup's single-dialer rule requires a nonzero local node ID.
-			name: "MissingLocalNodeID",
-			opts: func(t *testing.T) []gorums.ServerOption {
-				return []gorums.ServerOption{
-					gorums.WithStreamDedup(),
-					gorums.WithPeers(0, gorums.NodeMap(map[uint32]mock.NodeAddr{
-						1: "127.0.0.1:9081",
-					}), gorumstest.InsecureDialOptions(t)),
-				}
-			},
-			wantError: "nonzero local node ID",
-		},
-		{
-			// The peer list must contain the local node so it is part of the
-			// deduplicated configuration.
-			name: "SelfMissingFromKnownPeers",
-			opts: func(t *testing.T) []gorums.ServerOption {
-				return []gorums.ServerOption{
-					gorums.WithStreamDedup(),
-					gorums.WithPeers(2, gorums.NodeMap(map[uint32]mock.NodeAddr{
-						1: "127.0.0.1:9081",
-					}), gorumstest.InsecureDialOptions(t)),
-				}
-			},
-			wantError: "does not contain local node 2",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			opts := append([]gorums.ServerOption{gorums.WithAddr("127.0.0.1:0")}, tt.opts(t)...)
-			srv := gorums.NewServer(opts...)
-			t.Cleanup(srv.Stop)
-
-			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-			defer cancel()
-			_, err := srv.WaitForAll(ctx)
-			if err == nil {
-				t.Fatalf("WaitForAll succeeded, want error containing %q", tt.wantError)
-			}
-			if errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("WaitForAll waited for context expiry: %v", err)
-			}
-			if !strings.Contains(err.Error(), tt.wantError) {
-				t.Fatalf("WaitForAll error = %q, want substring %q", err, tt.wantError)
-			}
-		})
-	}
-}
-
 // TestStreamDedupConnectedPeersIncludesDialedPeers verifies that under stream
 // deduplication every server eventually observes the full peer set in
 // ConnectedPeers, including the higher-ID peers whose shared connections this

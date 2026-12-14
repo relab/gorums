@@ -223,6 +223,18 @@ func resolveAddr(addr string) (string, error) {
 	return tcpAddr.String(), nil
 }
 
+// SelfID returns the ID of the node in nodes whose address equals self, as a
+// new registry numbers the nodes. It returns an error if no node has the
+// address self.
+func SelfID(nodes NodeSource, self string) (ID, error) {
+	for id, addr := range nodes.addrs(1) {
+		if addr == self {
+			return id, nil
+		}
+	}
+	return 0, fmt.Errorf("gorums: self address %q is not the address of a peer", self)
+}
+
 // comparableAddr returns the resolved form of addr, or addr itself if it does
 // not resolve.
 func comparableAddr(addr string) string {

@@ -3,7 +3,7 @@ package gorums
 import "github.com/relab/gorums/internal/conn"
 
 // NodeSource is a set of nodes from which to build a configuration.
-// Create a node source using [NodeMap] or [NodeList].
+// Create a node source using [NodeList] or [NodeMap].
 type NodeSource = conn.NodeSource
 
 // NodeAddress is a node type whose Addr method returns the node's network

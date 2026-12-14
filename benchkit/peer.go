@@ -38,26 +38,13 @@ func newPeer(srv *gorums.Server, ctrl *Control) *Peer {
 	return &Peer{srv: srv, ctrl: ctrl}
 }
 
-// ListenPeer returns the Peer for node self of a distributed run over the
-// addresses in remotes, which must include self. Every node of the run sorts
-// remotes in the same way, so node i of the sorted list has node ID i+1 on
-// every machine. The server listens on the port of self on every interface,
-// with the server options of opts, and dials its peers with dialOpts. It does
-// not serve yet.
+// ListenPeer returns the Peer for the self node of a distributed run over the
+// addresses in remotes, which must include self. Every node has the same ID on
+// every machine. The Peer's server uses the opts server options and dials its
+// peers with dialOpts. It does not open a listener or start serving.
 func ListenPeer(self string, remotes []string, opts Options, dialOpts ...gorums.DialOption) (*Peer, error) {
-	sorted := slices.Clone(remotes)
-	slices.Sort(sorted)
-	idx := slices.Index(sorted, self)
-	if idx < 0 {
+	if !slices.Contains(remotes, self) {
 		return nil, fmt.Errorf("self address %q not found in peer list", self)
-	}
-	// Listen on the wildcard address rather than self: listening on a hostname
-	// binds the single IP the local resolver returns for it, and hosts that
-	// follow the Debian convention resolve their own name to the loopback
-	// address 127.0.1.1, which no peer can reach.
-	_, port, err := net.SplitHostPort(self)
-	if err != nil {
-		return nil, fmt.Errorf("invalid self address %q: %w", self, err)
 	}
 	ctrl := NewControl()
 	serverOpts := opts.ServerOptions()
@@ -65,8 +52,7 @@ func ListenPeer(self string, remotes []string, opts Options, dialOpts ...gorums.
 		serverOpts = append(serverOpts, gorums.WithServerInterceptors(ctrl.TimingInterceptor))
 	}
 	srv := gorums.NewServer(append([]gorums.ServerOption{
-		gorums.WithAddr(net.JoinHostPort("", port)),
-		gorums.WithPeers(ID(idx+1), gorums.NodeList(sorted), dialOpts...),
+		gorums.WithPeers(self, gorums.NodeList(remotes), dialOpts...),
 	}, serverOpts...)...)
 	return newPeer(srv, ctrl), nil
 }

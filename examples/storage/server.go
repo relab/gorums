@@ -8,7 +8,6 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -20,28 +19,21 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// runServer starts a storage server. peers[0] is the address to listen on;
-// the remaining entries are the other cluster peers. The server waits until
-// all peers have connected before logging the ready message.
+// runServer starts a storage server that listens on address. peers holds the
+// addresses of every server of the cluster, including address, in any order.
+// The server waits until all peers have connected before logging the ready
+// message.
 func runServer(address string, peers []string, srvOpt gorums.ServerOption) error {
-	if len(peers) == 0 {
-		return fmt.Errorf("no peer addresses provided")
-	}
-	myID, peerList, err := peerConfig(address, peers)
-	if err != nil {
-		return err
-	}
 	srv := gorums.NewServer(
-		gorums.WithAddr(address),
 		srvOpt,
-		gorums.WithPeers(myID, peerList, gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials()))),
+		gorums.WithPeers(address, gorums.NodeList(peers), gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials()))),
 	)
 
 	// catch signals in order to shut down gracefully
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 
-	registerAndServe(srv, myID)
+	registerAndServe(srv, srv.NodeID())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -90,23 +82,6 @@ func runLocalCluster(srvOpts gorums.ServerOption) ([]string, func(), error) {
 	}
 
 	return addrs, stop, nil
-}
-
-// peerConfig returns the node ID and peer list for a server with the given
-// address and peer addresses. The node ID is assumed to follow the ordering
-// semantics of NodeList, where each node's ID is the 1-based index of
-// its address in the sorted peer list. Sorting ensures deterministic node ID
-// assignment regardless of the order of addresses in the input list.
-// The server's own address must be included in the peer list.
-// It returns an error if the server's address is not found in the peer list.
-func peerConfig(address string, peers []string) (gorums.ID, gorums.NodeSource, error) {
-	sorted := slices.Clone(peers)
-	slices.Sort(sorted)
-	idx := slices.Index(sorted, address)
-	if idx < 0 {
-		return 0, nil, fmt.Errorf("server address %q not found in -addrs list", address)
-	}
-	return gorums.ID(idx + 1), gorums.NodeList(sorted), nil
 }
 
 // registerAndServe registers the storage service on srv and starts serving in

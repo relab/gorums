@@ -94,14 +94,14 @@ func mustWaitForClients(t *testing.T, srv *Server, cond func(Config) bool) {
 	}
 }
 
-// testPeerServer creates a Server with WithPeers(1, peerNodes()), starts it
+// testPeerServer creates a Server with WithPeers("127.0.0.1:9001", peerNodes()), starts it
 // via testStartServers, and returns the server and its addresses.
 func testPeerServer(t *testing.T) (*Server, []string) {
 	t.Helper()
 	insecureDialOpts := WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials()))
 	var srv *Server
 	addrs := testStartServers(t, 1, func(_ int) servers.ServerIface {
-		srv = NewServer(WithPeers(1, peerNodes(), insecureDialOpts))
+		srv = NewServer(WithPeers("127.0.0.1:9001", peerNodes(), insecureDialOpts))
 		return srv
 	})
 	return srv, addrs
@@ -158,7 +158,7 @@ func TestConfigExtendUsesKnownDedupPeer(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			insecureDialOpts := WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials()))
-			srv := NewServer(WithPeers(2, NodeMap(peers), insecureDialOpts), WithStreamDedup())
+			srv := NewServer(WithPeers(peers[2].Addr(), NodeMap(peers), insecureDialOpts), WithStreamDedup())
 			t.Cleanup(srv.Stop)
 			if tt.connected {
 				peerStream := mock.NewBidiStream[*stream.Message]()
@@ -214,7 +214,7 @@ func TestStreamDedupBorrowValidatesPeerAddress(t *testing.T) {
 		3: "127.0.0.1:9083", // self (localID 3)
 	}
 	insecureDialOpts := WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials()))
-	srv := NewServer(WithPeers(3, NodeMap(peers), insecureDialOpts), WithStreamDedup())
+	srv := NewServer(WithPeers(peers[3].Addr(), NodeMap(peers), insecureDialOpts), WithStreamDedup())
 	t.Cleanup(srv.Stop)
 
 	tests := []struct {
@@ -256,7 +256,7 @@ func TestSelfNodeIDStreamRejectedEndToEnd(t *testing.T) {
 	var handlerCalls atomic.Int32
 	var srv *Server
 	addrs := testStartServers(t, 1, func(_ int) servers.ServerIface {
-		srv = NewServer(WithPeers(1, peerNodes(), insecureDialOpts))
+		srv = NewServer(WithPeers("127.0.0.1:9001", peerNodes(), insecureDialOpts))
 		srv.RegisterHandler(mock.TestMethod, func(_ ServerContext, in *Message, send func(proto.Message)) error {
 			handlerCalls.Add(1)
 			req := in.As[*pb.StringValue]()
@@ -598,5 +598,33 @@ func TestConnectedClientsServerCallsClient(t *testing.T) {
 	case <-done:
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for back-channel handler")
+	}
+}
+
+// TestServerListenAddr verifies the host rule of ListenAndServe: an IP address
+// or localhost binds as given, and any other host name binds its port on every
+// interface, since the host may resolve its own name to a loopback address.
+func TestServerListenAddr(t *testing.T) {
+	tests := []struct {
+		self string
+		want string
+	}{
+		{self: "", want: ""},
+		{self: "10.0.0.5:9000", want: "10.0.0.5:9000"},
+		{self: "127.0.0.1:9000", want: "127.0.0.1:9000"},
+		{self: "[::1]:9000", want: "[::1]:9000"},
+		{self: "[fe80::1%eth0]:9000", want: "[fe80::1%eth0]:9000"},
+		{self: "localhost:9000", want: "localhost:9000"},
+		{self: "LocalHost:9000", want: "LocalHost:9000"},
+		{self: ":9000", want: ":9000"},
+		{self: "node1:9000", want: ":9000"},
+		{self: "node1.example.org:9000", want: ":9000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.self, func(t *testing.T) {
+			if got := listenAddr(tt.self); got != tt.want {
+				t.Errorf("listenAddr(%q) = %q, want %q", tt.self, got, tt.want)
+			}
+		})
 	}
 }
