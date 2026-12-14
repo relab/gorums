@@ -10,6 +10,9 @@ import (
 // NodeSource is exported and documented as gorums.NodeSource.
 type NodeSource interface {
 	newConfig(nodeRegistry) (Config, error)
+	// addrs returns the address of each node, keyed by the ID the node gets in
+	// a registry whose next free ID is nextID.
+	addrs(nextID ID) map[ID]string
 	// nodeMap returns the captured, explicitly numbered node records, or nil
 	// for a source whose IDs are assigned when the configuration is built.
 	nodeMap() nodeMap
@@ -70,6 +73,14 @@ func (nm nodeMap) hasIdentity() bool {
 	return false
 }
 
+func (nm nodeMap) addrs(ID) map[ID]string {
+	addrs := make(map[ID]string, len(nm))
+	for id, node := range nm {
+		addrs[id] = node.addr
+	}
+	return addrs
+}
+
 func (nm nodeMap) newConfig(registry nodeRegistry) (Config, error) {
 	if len(nm) == 0 {
 		return nil, fmt.Errorf("gorums: missing required node map")
@@ -92,7 +103,7 @@ func (nm nodeMap) newConfig(registry nodeRegistry) (Config, error) {
 
 // NodeList is exported and documented as gorums.NodeList.
 func NodeList(addrsList []string) NodeSource {
-	return nodeList(addrsList)
+	return nodeList(slices.Sorted(slices.Values(addrsList)))
 }
 
 type nodeList []string
@@ -104,14 +115,23 @@ func (nl nodeList) newConfig(registry nodeRegistry) (Config, error) {
 		return nil, fmt.Errorf("gorums: missing required node addresses")
 	}
 	builder := newNodeBuilder(registry, len(nl), nil)
-	nextID := builder.nextID()
-	for i, addr := range nl {
-		id := nextID + ID(i)
-		if err := builder.add(id, addr); err != nil {
+	addrs := nl.addrs(builder.nextID())
+	for _, id := range slices.Sorted(maps.Keys(addrs)) {
+		if err := builder.add(id, addrs[id]); err != nil {
 			return nil, err
 		}
 	}
 	return builder.configuration(), nil
+}
+
+// addrs numbers the addresses from nextID in sorted order; NodeList stores
+// them sorted.
+func (nl nodeList) addrs(nextID ID) map[ID]string {
+	addrs := make(map[ID]string, len(nl))
+	for i, addr := range nl {
+		addrs[nextID+ID(i)] = addr
+	}
+	return addrs
 }
 
 // nodeBuilder helps construct a Config while tracking addresses to prevent duplicates.

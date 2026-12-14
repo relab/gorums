@@ -157,3 +157,27 @@ func TestConfigExtendIdentity(t *testing.T) {
 		})
 	}
 }
+
+// TestNodeSourceNodeListSorted verifies that NodeList numbers its addresses in
+// sorted order, whatever order the caller lists them in, so that every process
+// that lists the same addresses derives the same IDs. It also verifies that
+// NodeList copies the list.
+func TestNodeSourceNodeListSorted(t *testing.T) {
+	addrs := []string{"127.0.0.1:9103", "127.0.0.1:9101", "127.0.0.1:9102"}
+	nodes := NodeList(addrs)
+	addrs[0] = "127.0.0.1:9109"
+	cfg, closeFn, err := NewConfig(nodes, insecureDial)
+	if err != nil {
+		t.Fatalf("NewConfig: %v", err)
+	}
+	t.Cleanup(closeFn)
+	want := map[ID]string{1: "127.0.0.1:9101", 2: "127.0.0.1:9102", 3: "127.0.0.1:9103"}
+	if cfg.Size() != len(want) {
+		t.Fatalf("configuration size = %d; want %d", cfg.Size(), len(want))
+	}
+	for _, node := range cfg {
+		if got := node.Address(); got != want[node.ID()] {
+			t.Errorf("node %d address = %q; want %q", node.ID(), got, want[node.ID()])
+		}
+	}
+}

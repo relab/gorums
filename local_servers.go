@@ -96,23 +96,27 @@ func NewLocalServers(n int, opts ...LocalServerOption) ([]*Server, func(), error
 	if listen == nil {
 		listen = func() (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
 	}
-	listeners, nodeSource, err := allocateListeners(n, listen)
+	listeners, err := allocateListeners(n, listen)
 	if err != nil {
 		return nil, nil, err
 	}
-	if localOpts.nodeFunc != nil {
-		nodes := make(map[ID]NodeAddress, n)
-		for i, lis := range listeners {
-			id, addr := ID(i+1), lis.Addr().String()
-			node := localOpts.nodeFunc(id, addr)
-			if node == nil || node.Addr() != addr {
-				closeServers(nil, listeners)
-				return nil, nil, fmt.Errorf("gorums: local node %d must use listener address %q", id, addr)
-			}
-			nodes[id] = node
-		}
-		nodeSource = NodeMap(nodes)
+	nodeFunc := localOpts.nodeFunc
+	if nodeFunc == nil {
+		nodeFunc = func(_ ID, addr string) NodeAddress { return localAddr(addr) }
 	}
+	// A NodeMap keeps the ID of each listener's server at its index plus one;
+	// a NodeList would number the random ports in sorted order.
+	nodes := make(map[ID]NodeAddress, n)
+	for i, lis := range listeners {
+		id, addr := ID(i+1), lis.Addr().String()
+		node := nodeFunc(id, addr)
+		if node == nil || node.Addr() != addr {
+			closeServers(nil, listeners)
+			return nil, nil, fmt.Errorf("gorums: local node %d must use listener address %q", id, addr)
+		}
+		nodes[id] = node
+	}
+	nodeSource := NodeMap(nodes)
 	servers := make([]*Server, n)
 	for i := range n {
 		myID := ID(i + 1)
@@ -154,22 +158,25 @@ func closeServers(servers []*Server, listeners []net.Listener) {
 	}
 }
 
-// allocateListeners creates n listeners with listen and returns them along
-// with a [NodeSource] containing their addresses. If any listener fails to
+// localAddr is the address-only node of a local server.
+type localAddr string
+
+// Addr returns the node's address.
+func (a localAddr) Addr() string { return string(a) }
+
+// allocateListeners creates n listeners with listen. If any listener fails to
 // open, the listeners opened so far are closed before returning the error.
-func allocateListeners(n int, listen func() (net.Listener, error)) ([]net.Listener, NodeSource, error) {
+func allocateListeners(n int, listen func() (net.Listener, error)) ([]net.Listener, error) {
 	listeners := make([]net.Listener, n)
-	addrs := make([]string, n)
 	for i := range n {
 		lis, err := listen()
 		if err != nil {
 			for j := range i {
 				_ = listeners[j].Close()
 			}
-			return nil, nil, err
+			return nil, err
 		}
 		listeners[i] = lis
-		addrs[i] = lis.Addr().String()
 	}
-	return listeners, NodeList(addrs), nil
+	return listeners, nil
 }

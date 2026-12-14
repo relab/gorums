@@ -602,7 +602,7 @@ func ExampleStorageClient() {
 ```
 
 A configuration is a set of nodes on which RPC calls can be invoked.
-`NodeList` assigns a unique identifier to each node by address.
+`NodeList` assigns a unique identifier to each node, in sorted address order.
 
 The `Config` type has several useful methods for combining and filtering configurations.
 Inspect the package documentation or source code for details.
@@ -2179,7 +2179,8 @@ The type is an alias for `uint32`, so a value from a protobuf `uint32` field nee
 * ID 0 is reserved.
   It marks a handler-only server and a client that announces no ID.
 * With `NodeMap`, the application chooses the ID of each node.
-  With `NodeList`, Gorums assigns IDs in list order, starting after the highest ID in the configuration's connection pool, or from 1 for a new pool.
+  With `NodeList`, Gorums assigns IDs in sorted address order, starting after the highest ID in the configuration's connection pool, or from 1 for a new pool.
+  Processes that list the same addresses in any order thus assign the same IDs.
 * Servers configured with `WithPeers` must agree on the ID of each peer, because a server announces its own ID when it connects.
 * A server assigns IDs from 2^20 upward to back-channel clients, and it skips configured IDs.
 * Under `WithStreamDedup`, the peer with the lower ID dials the other.
@@ -2208,7 +2209,9 @@ srv := gorums.NewServer(
 
 Give each node an explicit ID in the cluster configuration, and let each node read its own ID from that configuration.
 An explicit ID stays the same when the address list changes.
-If you derive IDs from an address list instead, sort the list first, as the storage example does, so that all nodes compute the same IDs.
+`NodeList` instead derives the IDs from the address list each time a process starts.
+If the list differs between runs, for example because an address was added, the other nodes can get new IDs.
+Within one connection pool, a node keeps its ID: `Config.Extend` numbers new addresses after the highest ID in the pool, and the pool keeps the nodes that `Config.Remove` drops, so their IDs are not reused.
 
 ### Mapping Application IDs to Node IDs
 
