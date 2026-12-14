@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -400,6 +401,35 @@ func TestConfigExtend(t *testing.T) {
 				t.Errorf("c2.Size() = %d, want %d", c2.Size(), tt.wantSize)
 			}
 		})
+	}
+}
+
+// TestConfigExtendKeepsIDs verifies that a node keeps its ID for the life of
+// the connection pool. Extend numbers the addresses of a NodeList after the
+// highest ID in the pool, also an address that sorts between existing ones,
+// and the pool keeps a node that Remove dropped, so its ID is not reused.
+func TestConfigExtendKeepsIDs(t *testing.T) {
+	c, closeFn, err := gorums.NewConfig(gorums.NodeList([]string{"127.0.0.1:9083", "127.0.0.1:9081"}), gorumstest.InsecureDialOptions(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeFn)
+
+	c2, err := c.Remove(2).Extend(gorums.NodeList([]string{"127.0.0.1:9082"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[gorums.ID]string{1: "127.0.0.1:9081", 3: "127.0.0.1:9082"}
+	if got := c2.NodeIDs(); !slices.Equal(got, []gorums.ID{1, 3}) {
+		t.Fatalf("NodeIDs() = %v, want [1 3]", got)
+	}
+	for id, addr := range want {
+		if got := c2.Node(id).Address(); got != addr {
+			t.Errorf("node %d address = %q, want %q", id, got, addr)
+		}
+	}
+	if got := c.Node(2).Address(); got != "127.0.0.1:9083" {
+		t.Errorf("node 2 address = %q after Extend, want %q", got, "127.0.0.1:9083")
 	}
 }
 

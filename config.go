@@ -41,14 +41,16 @@ func NodeMap[T NodeAddress](nodes map[ID]T) NodeSource {
 }
 
 // NodeList returns a NodeSource for the given addresses. It assigns node IDs
-// in list order, starting after the highest ID in the configuration's
-// connection pool, or at 1 for a new pool.
+// in sorted address order, starting after the highest ID in the
+// configuration's connection pool, or at 1 for a new pool. Processes that list
+// the same addresses in any order thus assign the same IDs. NodeList copies
+// the list.
 func NodeList(addrsList []string) NodeSource {
 	return conn.NodeList(addrsList)
 }
 
 // ID identifies a node. The application chooses the IDs of configured nodes
-// with [NodeMap], or [NodeList] assigns them in list order. Servers
+// with [NodeMap], or [NodeList] assigns them in sorted address order. Servers
 // configured with [WithPeers] must agree on the ID of each peer, because a
 // server announces its own ID when it connects. ID 0 is reserved:
 // it marks a handler-only server and a client that announces no ID. A server
