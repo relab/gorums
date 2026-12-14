@@ -145,16 +145,21 @@ For server-to-server calls, configure peers on the server:
 
 ```go
 srv := gorums.NewServer(
-    gorums.WithPeers(myID, gorums.WithNodeList(addrs),
+    gorums.WithPeers(myAddr, gorums.NodeList(addrs),
         gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials()))),
 )
 pb.RegisterStorageServer(srv, implementation)
 defer srv.Stop()
-// Serve a listener with srv.Serve(listener), or use WithAddr and ListenAndServe.
+go srv.ListenAndServe() // listens on myAddr
 ```
 
-Every server must agree on the ID for each peer, and `myID` must identify this server in the source.
-`WithNodeList` assigns IDs in list order starting at 1, so use the same list order at every server.
+`myAddr` is this server's own address, and must be one of the addresses in `addrs`.
+The server takes the ID of the node with that address; `srv.NodeID()` returns it.
+`NodeList` assigns IDs in sorted address order starting at 1, so every server derives the same IDs from the same addresses in any order.
+With `NodeMap`, every server must use the same ID for each address.
+`ListenAndServe` listens on `myAddr` when its host is an IP address or `localhost`.
+For any other host name, it listens on the port of `myAddr` on every interface.
+A server without peers creates its own listener and calls `srv.Serve(listener)`.
 `WithPeers` includes the local node in `srv.PeerConfig()` and in `ctx.PeerConfig()` inside handlers; local calls run in process.
 The server owns these peer connections and closes them when it stops.
 

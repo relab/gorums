@@ -306,24 +306,12 @@ func (c Config) mgr() *outboundManager {
 // WaitForAllRequired reports whether calls on c must wait for its peers to
 // connect. That is only the case under stream deduplication with a server's
 // inbound manager attached, where a higher-ID peer borrows a lower-ID peer's
-// dialed stream and cannot dial it itself. When waiting is required, it
-// returns an error if the local node ID is zero or is not one of the server's
-// peers.
+// dialed stream and cannot dial it itself.
 //
 // WaitForAllRequired must stay a function, not a method on [Config]: the root
 // package aliases Config as gorums.Config, so every exported Config method
 // becomes public API.
-func WaitForAllRequired(c Config) (bool, error) {
+func WaitForAllRequired(c Config) bool {
 	mgr := c.mgr()
-	if mgr == nil || !mgr.opts.StreamDedup || mgr.opts.InboundManager == nil {
-		return false, nil
-	}
-	localID := mgr.opts.LocalNodeID
-	if localID == 0 {
-		return false, errors.New("gorums: stream dedup requires a nonzero local node ID")
-	}
-	if !mgr.opts.InboundManager.isKnown(localID) {
-		return false, fmt.Errorf("gorums: stream dedup server peer configuration does not contain local node %d", localID)
-	}
-	return true, nil
+	return mgr != nil && mgr.opts.StreamDedup && mgr.opts.InboundManager != nil
 }

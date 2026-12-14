@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,7 +53,7 @@ type Server struct {
 
 	mu         sync.Mutex   // guards lis
 	lis        net.Listener // active listener; set by Serve, ListenAndServe, or NewLocalServers
-	listenAddr string       // address recorded by WithAddr
+	listenAddr string       // address ListenAndServe binds; derived from the WithPeers self address
 	outbound   Config       // outbound config; nil if WithPeers was not used
 	closePeers func()       // closes outbound's pool; nil if WithPeers was not used
 }
@@ -126,6 +128,12 @@ func newServer(opts ...ServerOption) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	var myID ID
+	if serverOpts.peerNodes != nil {
+		if myID, err = conn.SelfID(serverOpts.peerNodes, serverOpts.self); err != nil {
+			return nil, err
+		}
+	}
 	// Allocate s first so it can serve as the self-node handler for the [conn.InboundManager].
 	// HandleRequest only accesses s.handlers, s.interceptors, and s.logger, which are
 	// set below before NewInboundManager is called, so the reference is safe to pass.
@@ -134,10 +142,10 @@ func newServer(opts ...ServerOption) (*Server, error) {
 		handlers:     make(map[string]Handler),
 		interceptors: serverOpts.interceptors,
 		logger:       serverOpts.logger,
-		listenAddr:   serverOpts.listenAddr,
+		listenAddr:   listenAddr(serverOpts.self),
 	}
 	im, err := conn.NewInboundManager(
-		serverOpts.myID,
+		myID,
 		serverOpts.peerNodes,
 		serverOpts.sendQueueSize,
 		serverOpts.recvQueueSize,
@@ -258,24 +266,35 @@ type inboundCall struct {
 // [Server.Addr] reports its address and [Server.Stop] closes it. The server
 // takes lifecycle responsibility for the listener once Serve is called: Stop
 // closes it even though gRPC also closes it when Serve returns.
+//
+// For a server with [WithPeers], the listener must accept the connections that
+// the peers dial to the server's own address.
 func (s *Server) Serve(listener net.Listener) error {
 	s.setListener(listener)
 	return s.grpcServer.Serve(listener)
 }
 
-// ListenAndServe binds the address recorded by [WithAddr] and serves on
-// it. When the server was created by [NewLocalServers], it serves on the
-// preallocated listener instead. It returns a clear error if no listen address
-// was configured, or the bind error if the address is invalid or cannot be
-// bound. When the configured address uses port 0, [Server.Addr] reports the
-// actual bound address after this method creates the listener.
+// ListenAndServe listens on the address that [WithPeers] gives as the
+// server's own address, and serves on it. The host part of that address
+// selects the interfaces:
+//   - An IP address, such as "10.0.0.5:9000", or the name localhost: the
+//     server listens on that address only.
+//   - Any other host name, such as "node1:9000": the server listens on the
+//     port on every interface, as for ":9000". A host can resolve its own
+//     name to a loopback address that its peers cannot reach, such as the
+//     127.0.1.1 that Debian maps the host name to in /etc/hosts.
+//
+// When the server was created by [NewLocalServers], it serves on the
+// preallocated listener instead.
+// It returns an error if the server has no peers, or the bind error if the
+// address cannot be bound.
 func (s *Server) ListenAndServe() error {
 	s.mu.Lock()
 	lis := s.lis
 	s.mu.Unlock()
 	if lis == nil {
 		if s.listenAddr == "" {
-			return fmt.Errorf("gorums: ListenAndServe requires a listen address; use WithAddr")
+			return fmt.Errorf("gorums: ListenAndServe requires a peer address; use WithPeers")
 		}
 		var err error
 		lis, err = net.Listen("tcp", s.listenAddr)
@@ -287,6 +306,20 @@ func (s *Server) ListenAndServe() error {
 	return s.grpcServer.Serve(lis)
 }
 
+// listenAddr returns the address that [Server.ListenAndServe] binds for the
+// server's own address self, by the host rule that ListenAndServe documents.
+// An empty self returns the empty string.
+func listenAddr(self string) string {
+	host, port, err := net.SplitHostPort(self)
+	if err != nil || host == "" || strings.EqualFold(host, "localhost") {
+		return self
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return self // an IP address, also an IPv6 address with a zone
+	}
+	return net.JoinHostPort("", port)
+}
+
 // setListener records lis as the server's active listener.
 func (s *Server) setListener(lis net.Listener) {
 	s.mu.Lock()
@@ -295,8 +328,8 @@ func (s *Server) setListener(lis net.Listener) {
 }
 
 // Addr returns the bound listener address once the server has a listener.
-// Before binding, it returns the address configured with [WithAddr].
-// If neither exists, it returns the empty string.
+// Before binding, it returns the address that [Server.ListenAndServe] binds.
+// A server without a listener or peers returns the empty string.
 func (s *Server) Addr() string {
 	s.mu.Lock()
 	lis := s.lis
@@ -324,19 +357,12 @@ func (s *Server) PeerConfig() Config {
 // It waits only under [WithStreamDedup]. Without stream dedup, or without
 // [WithPeers], it returns the current peer [Config] immediately (nil if
 // none), since this server dials each of its peers itself.
-//
-// It returns an error without waiting if the server has no node ID, or if that
-// node ID is not one of its configured peers.
 func (s *Server) WaitForAll(ctx context.Context) (Config, error) {
 	cfg := s.outbound
 	if cfg == nil {
 		return nil, nil
 	}
-	required, err := conn.WaitForAllRequired(cfg)
-	if err != nil {
-		return nil, err
-	}
-	if !required {
+	if !conn.WaitForAllRequired(cfg) {
 		return cfg, nil
 	}
 	if err := s.WaitForPeers(ctx, func(connected Config) bool {

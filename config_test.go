@@ -150,7 +150,7 @@ func TestNewConfigWithBackChannel(t *testing.T) {
 			name: "Reject/PeerServer",
 			srv: func(t *testing.T) *gorums.Server {
 				return gorums.NewServer(gorums.WithPeers(
-					1, gorums.NodeList(nodeList), gorumstest.InsecureDialOptions(t),
+					nodeList[0], gorums.NodeList(nodeList), gorumstest.InsecureDialOptions(t),
 				))
 			},
 			wantErr: "gorums: WithBackChannel server must not be configured with WithPeers",

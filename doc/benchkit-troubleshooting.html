@@ -219,7 +219,7 @@
         <strong>Setup (per run).</strong>
         Lingering processes from a prior sweep are killed (SIGTERM, escalating to SIGKILL), and a port preflight
         skips the run within ~1&nbsp;s if a benchmark port is still busy, printing the <code>ss</code> line that
-        names the foreign listener. Each node is then launched over SSH, binds the <em>wildcard</em> address, and
+        names the foreign listener. Each node is then launched over SSH, binds its advertised IP address, and
         enters the readiness check (<code>benchkit.Peer.AwaitReady</code>, which calls
         <code>benchkit.AwaitMesh</code>): in rounds, it asks every node of the run for its connected-peer view
         until every node reports a stream to each of its peers. The check is progress-based &mdash; each node
@@ -409,9 +409,10 @@ peer of the broken host, expect <code>self-dial ok</code>, pointing the blockage
             <td>No peer connection ever reached the process; gorums is exonerated.</td></tr>
     </tbody>
 </table>
-<p class="small">Nodes bind the wildcard address (<code>listener bound to [::]:9000</code>), so a host that maps
-its own name to <code>127.0.1.1</code> in <code>/etc/hosts</code> (the Debian convention on the bbchain hosts)
-cannot bind its listener to loopback. That convention still traps any <em>other</em> software on these hosts that
+<p class="small">Sweep gives each node its advertised IP address, and the node binds that address
+(<code>listener bound to 10.0.0.5:9000</code>). A node given a host name binds the wildcard address instead, so a
+host that maps its own name to <code>127.0.1.1</code> in <code>/etc/hosts</code> (the Debian convention on the
+bbchain hosts) cannot bind its listener to loopback. That convention still traps any <em>other</em> software on these hosts that
 binds by hostname. Probing caveat: never hold <code>nc -l -k 0.0.0.0 9000</code> on a host while a sweep runs
 &mdash; with <code>SO_REUSEADDR</code> it coexists with the benchmark listener and intercepts peer connections,
 invalidating both the run and the probe.</p>

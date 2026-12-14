@@ -444,15 +444,9 @@ func ExampleStorageServer(port int) {
 ```
 
 `Serve(lis)` serves on a listener you create.
-Alternatively, record the address with the `WithAddr` server option and call `ListenAndServe`, which binds the address for you:
+A server with peers can call `ListenAndServe` instead, which listens on the server's own address from `WithPeers`; see [Server-to-Server Calls](#server-to-server-calls).
 
-```go
-gorumsSrv := gorums.NewServer(gorums.WithAddr(":8080"))
-RegisterStorageServer(gorumsSrv, &srv)
-go gorumsSrv.ListenAndServe()
-```
-
-`Server.Addr` reports the bound address (useful when the configured port is `0`).
+`Server.Addr` reports the bound address (useful when the listener's port is `0`).
 `Server.Stop` stops the server immediately, closing the listener it owns and any outbound configuration.
 `Server.Stop` is safe to call before serving starts.
 
@@ -1776,7 +1770,7 @@ Later callbacks update it as peers connect or disconnect.
 var connectedCount atomic.Int64
 
 gorumsSrv := gorums.NewServer(
-    gorums.WithPeers(myNodeID, gorums.NodeList(peerAddrs),
+    gorums.WithPeers(myAddr, gorums.NodeList(peerAddrs),
         gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
     ),
     gorums.WithPeerChange(func(cfg gorums.Config) {
@@ -2181,6 +2175,7 @@ The type is an alias for `uint32`, so a value from a protobuf `uint32` field nee
 * With `NodeMap`, the application chooses the ID of each node.
   With `NodeList`, Gorums assigns IDs in sorted address order, starting after the highest ID in the configuration's connection pool, or from 1 for a new pool.
   Processes that list the same addresses in any order thus assign the same IDs.
+* `WithPeers` takes the server's own address, and the server takes the ID of the node with that address.
 * Servers configured with `WithPeers` must agree on the ID of each peer, because a server announces its own ID when it connects.
 * A server assigns IDs from 2^20 upward to back-channel clients, and it skips configured IDs.
 * Under `WithStreamDedup`, the peer with the lower ID dials the other.
@@ -2203,11 +2198,12 @@ nodes := map[gorums.ID]replica{
   3: {addr: "10.0.0.3:9000"},
 }
 srv := gorums.NewServer(
-  gorums.WithPeers(myID, gorums.NodeMap(nodes), dialOpts...),
+  gorums.WithPeers(myAddr, gorums.NodeMap(nodes), dialOpts...),
 )
 ```
 
-Give each node an explicit ID in the cluster configuration, and let each node read its own ID from that configuration.
+Give each node an explicit ID in the cluster configuration.
+Each node passes its own address to `WithPeers`, and `srv.NodeID()` returns the ID of that address.
 An explicit ID stays the same when the address list changes.
 `NodeList` instead derives the IDs from the address list each time a process starts.
 If the list differs between runs, for example because an address was added, the other nodes can get new IDs.
@@ -2525,17 +2521,32 @@ Enable peer tracking for the server at construction time:
 
 ```go
 gorumsSrv := gorums.NewServer(
-    gorums.WithPeers(myNodeID, gorums.NodeList(peerAddrs),
+    gorums.WithPeers(myAddr, gorums.NodeList(peerAddrs),
         gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
     ),
 )
+go gorumsSrv.ListenAndServe()
 ```
 
 The dial options passed to `WithPeers` apply to the server's outbound connections to its peers.
 As with `NewConfig`, they must set transport credentials; otherwise `NewServer` panics.
 
-The `myNodeID` is this server's own node ID.
-It is included in the configuration returned by `PeerConfig()` so that all quorum thresholds account for the local replica; calls to the local node are served in-process.
+The `myAddr` is this server's own address, and must be one of `peerAddrs`.
+`NodeList` numbers the addresses in sorted order, so every server can pass the same addresses in any order.
+The server takes the ID of the node with address `myAddr`; `gorumsSrv.NodeID()` returns it.
+This node is included in the configuration returned by `PeerConfig()` so that all quorum thresholds account for the local replica; calls to the local node are served in-process.
+
+`ListenAndServe` listens on `myAddr`, and the host part of `myAddr` selects the interfaces:
+
+| `myAddr` | Listens on | Reason |
+| --- | --- | --- |
+| `10.0.0.5:9000` | `10.0.0.5:9000` | An IP address binds as given. |
+| `localhost:9000` | `localhost:9000` | Local tests stay on the loopback interface. |
+| `node1:9000` | `:9000`, every interface | A host can resolve its own name to a loopback address. |
+
+The last rule matters on Debian and Ubuntu, where `/etc/hosts` maps the host's own name to `127.0.1.1` by default.
+A listener on `node1:9000` would then accept only loopback connections, while the other hosts dial the address that DNS gives for `node1`.
+To listen on a specific interface, give its IP address in the peer list, or create the listener yourself and call `Serve`.
 
 Peers appear in `ConnectedPeers()` as connections to them are established.
 Use `WaitForPeers` to wait for enough peers to connect before issuing calls.
@@ -2640,7 +2651,7 @@ If you also need to track known peers with static node IDs, combine with `WithPe
 
 ```go
 gorumsSrv := gorums.NewServer(
-    gorums.WithPeers(myNodeID, gorums.NodeList(knownPeers), // static known peers
+    gorums.WithPeers(myAddr, gorums.NodeList(knownPeers), // static known peers
         gorums.WithGRPCDialOptions(grpc.WithTransportCredentials(insecure.NewCredentials())),
     ),
     // anonymous clients are tracked automatically
@@ -2945,7 +2956,7 @@ nodes := map[gorums.ID]replica{
     3: {"10.0.0.3:9000", "spiffe://relab/node/3"},
 }
 srv := gorums.NewServer(
-    gorums.WithPeers(myID, gorums.NodeMap(nodes),
+    gorums.WithPeers(myAddr, gorums.NodeMap(nodes),
         gorums.WithTransportCredentials(dialCreds), // TLS credentials; see below
     ),
 )
@@ -3038,7 +3049,7 @@ srv := gorums.NewServer(
         ClientCAs:    caPool,
         ClientAuth:   tls.VerifyClientCertIfGiven, // clients without a certificate are still served
     }))),
-    gorums.WithPeers(2, gorums.NodeMap(nodes),
+    gorums.WithPeers("10.0.0.2:9000", gorums.NodeMap(nodes), // node 2
         gorums.WithTransportCredentials(credentials.NewTLS(&tls.Config{
             Certificates: []tls.Certificate{cert}, // presented to the peers this server dials
             RootCAs:      caPool,

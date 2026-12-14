@@ -127,7 +127,7 @@ func NewLocalServers(n int, opts ...LocalServerOption) ([]*Server, func(), error
 			}
 		}
 		serverOpts := append(
-			[]ServerOption{WithPeers(myID, nodeSource, dialOpts...)},
+			[]ServerOption{WithPeers(listeners[i].Addr().String(), nodeSource, dialOpts...)},
 			localOpts.serverOpts...,
 		)
 		for _, fn := range localOpts.serverOptFns {

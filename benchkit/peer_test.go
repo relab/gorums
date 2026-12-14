@@ -133,14 +133,13 @@ func TestPeerListenPeerRejectsUnknownSelf(t *testing.T) {
 	}
 }
 
-// TestPeerListenPeerBindsWildcard verifies that the server of [ListenPeer]
-// listens on the wildcard address. Hosts that follow the Debian convention map
-// their own hostname to 127.0.1.1, which would put a hostname-bound listener
-// on loopback, out of reach of every peer. Port 0 lets the server pick a free
-// port, so the test reserves no port beforehand.
-func TestPeerListenPeerBindsWildcard(t *testing.T) {
-	remotes := []string{"127.0.0.1:0", "127.0.0.2:0"}
-	p, err := ListenPeer(remotes[0], remotes, Options{}, gorumstest.InsecureDialOptions(t))
+// TestPeerListenPeerBindsSelfIP verifies that the server of [ListenPeer]
+// listens on the IP address of self, as [gorums.Server.ListenAndServe] does
+// for a self address with an IP host. Port 0 lets the server pick a free port,
+// so the test reserves no port beforehand.
+func TestPeerListenPeerBindsSelfIP(t *testing.T) {
+	remotes := []string{"127.0.0.2:0", "127.0.0.1:0"}
+	p, err := ListenPeer(remotes[1], remotes, Options{}, gorumstest.InsecureDialOptions(t))
 	if err != nil {
 		t.Fatalf("ListenPeer: %v", err)
 	}
@@ -159,8 +158,11 @@ func TestPeerListenPeerBindsWildcard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SplitHostPort(%s): %v", addr, err)
 	}
-	if ip := net.ParseIP(host); host != "" && (ip == nil || !ip.IsUnspecified()) {
-		t.Errorf("listener bound to host %q, want wildcard", host)
+	if host != "127.0.0.1" {
+		t.Errorf("listener bound to host %q, want 127.0.0.1", host)
+	}
+	if got := p.Server().NodeID(); got != 1 {
+		t.Errorf("NodeID() = %d, want 1, the index of self in the sorted remotes plus one", got)
 	}
 }
 

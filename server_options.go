@@ -17,10 +17,9 @@ type serverOptions struct {
 	interceptors    []ServerInterceptor
 	logger          *log.Logger // set by WithServerLogger; nil selects log.Default()
 	// Peer management options
-	myID             ID
+	self             string       // This server's address in peerNodes; set by WithPeers.
 	peerNodes        NodeSource   // Peers this server tracks and calls; set by WithPeers.
 	onConfigChange   func(Config) // Callback registered via [WithPeerChange]; invoked after each connected-peer config change.
-	listenAddr       string       // Listener address recorded by WithAddr; bound by ListenAndServe.
 	outboundDialOpts []DialOption
 }
 
@@ -114,24 +113,26 @@ func WithServerLogger(logger *log.Logger) ServerOption {
 }
 
 // WithPeers configures the fixed set of peer servers for this server.
-// myID is this server's own node ID and must be an entry in nodes.
+// self is this server's own address, which must match exactly the address of
+// one node in nodes. That node's ID becomes [Server.NodeID]. nodes holds the
+// peers and [NodeSource] describes how to build it. [Server.ListenAndServe]
+// listens on self.
 //
-// The peers become available from [Server.PeerConfig], and to handlers from
-// [ServerContext.PeerConfig], backed by connections this server establishes
-// using the given dial options. This is the configuration to invoke calls on.
-// It includes the local node, so quorum thresholds count the local replica;
-// calls to it are served in-process without a network round-trip. To observe
-// which peers are currently connected, use [Server.ConnectedPeers].
+// [Server.PeerConfig] returns the peers as the [Config] to invoke calls on, and
+// handlers get it from [ServerContext.PeerConfig]. The server dials the peers
+// with the dial options opts. The Config includes the local node, so quorum
+// thresholds count the local replica. Calls to the local node run in-process,
+// without a network round trip. [Server.ConnectedPeers] reports which peers
+// are connected.
 //
-// The returned option only records the peer set; the [NewServer] call that
-// receives it panics if the node source is invalid, for example if it
-// contains a duplicate or malformed address.
+// The option only records the peers. [NewServer] panics if nodes is invalid,
+// for example with a duplicate or malformed address, or if no node has the
+// address self.
 //
-// If any node supplied through [NodeMap] implements [TLSIdentity], the server
-// authenticates every peer, in both directions, before callbacks or handlers
-// run. Every node must then supply a unique identity that a certificate SAN can
-// match; see [TLSIdentity]. The servers must also use mutual TLS with the
-// cluster's CA:
+// If any node in nodes implements [TLSIdentity], the server authenticates
+// every peer, in both directions, before callbacks or handlers run.
+// [TLSIdentity] states what each identity must be. The servers must also use
+// mutual TLS with the cluster's CA:
 //   - Set the server's credentials with grpc.Creds in [WithGRPCServerOptions].
 //     They must present this replica's certificate and verify client
 //     certificates.
@@ -146,9 +147,9 @@ func WithServerLogger(logger *log.Logger) ServerOption {
 // stream or closes the connection. The dialer's calls then fail with
 // codes.Unauthenticated, and its [Node.LastErr] reports the reason. The dialer
 // waits a growing delay before each new attempt.
-func WithPeers(myID ID, nodes NodeSource, opts ...DialOption) ServerOption {
+func WithPeers(self string, nodes NodeSource, opts ...DialOption) ServerOption {
 	return func(o *serverOptions) {
-		o.myID = myID
+		o.self = self
 		o.peerNodes = nodes
 		o.outboundDialOpts = append(o.outboundDialOpts, opts...)
 	}
@@ -164,15 +165,6 @@ func WithPeers(myID ID, nodes NodeSource, opts ...DialOption) ServerOption {
 func WithPeerChange(callback func(Config)) ServerOption {
 	return func(o *serverOptions) {
 		o.onConfigChange = callback
-	}
-}
-
-// WithAddr records the address that [Server.ListenAndServe] binds.
-// It only stores the address; nothing is resolved or bound until
-// [Server.ListenAndServe] is called.
-func WithAddr(addr string) ServerOption {
-	return func(o *serverOptions) {
-		o.listenAddr = addr
 	}
 }
 

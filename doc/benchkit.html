@@ -1061,9 +1061,11 @@
         <h3 id="peer">Peer-to-peer lifecycle &mdash; <code>benchkit/peer.go</code></h3>
         <p>In a distributed (symmetric) run, every node runs the same binary, and every node is both a client and a
             server. <code>benchkit.Peer</code> holds the gorums server of one node and the <code>Control</code>
-            service on it. <code>ListenPeer(self, remotes, opts)</code> builds the server of a distributed node: it
-            sorts <code>remotes</code>, so node <em>i</em> of the sorted list has node ID <em>i</em>+1 on every
-            machine, and it listens on the wildcard address. <code>NewPeer(srv)</code> wraps a server that exists
+            service on it. <code>ListenPeer(self, remotes, opts)</code> builds the server of a distributed node:
+            <code>gorums.NodeList</code> numbers <code>remotes</code> in sorted order, so node <em>i</em> of the
+            sorted list has node ID <em>i</em>+1 on every machine. <code>Peer.Run</code> then listens on
+            <code>self</code> as <code>gorums.Server.ListenAndServe</code> describes: on that IP address, or on the
+            wildcard address for a host name. <code>NewPeer(srv)</code> wraps a server that exists
             already. <code>Peer.Run</code> runs the whole lifecycle in one order:</p>
         <div class="diagram">  Peer.Run(ctx, sel, workload, opts)
 

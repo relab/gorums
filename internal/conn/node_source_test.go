@@ -161,7 +161,7 @@ func TestConfigExtendIdentity(t *testing.T) {
 // TestNodeSourceNodeListSorted verifies that NodeList numbers its addresses in
 // sorted order, whatever order the caller lists them in, so that every process
 // that lists the same addresses derives the same IDs. It also verifies that
-// NodeList copies the list.
+// NodeList copies the list, and that SelfID agrees with the IDs of a new pool.
 func TestNodeSourceNodeListSorted(t *testing.T) {
 	addrs := []string{"127.0.0.1:9103", "127.0.0.1:9101", "127.0.0.1:9102"}
 	nodes := NodeList(addrs)
@@ -178,6 +178,10 @@ func TestNodeSourceNodeListSorted(t *testing.T) {
 	for _, node := range cfg {
 		if got := node.Address(); got != want[node.ID()] {
 			t.Errorf("node %d address = %q; want %q", node.ID(), got, want[node.ID()])
+		}
+		id, err := SelfID(nodes, node.Address())
+		if err != nil || id != node.ID() {
+			t.Errorf("SelfID(%q) = %d, %v; want %d", node.Address(), id, err, node.ID())
 		}
 	}
 }
