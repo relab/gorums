@@ -1187,7 +1187,7 @@
         return checkCounters(p, results)
     },
 }
-p, err := benchkit.NewDistributedPeer(self, remotes, opts, dialOpts...)
+p := benchkit.NewDistributedPeer(self, remotes, opts, dialOpts...)
 results, err := p.Run(ctx, sel, w, opts)
 // write the report from results</code></pre>
         <p><code>benchkit.RunLocal(ctx, n, sel, w, opts, localOpts...)</code> runs <em>n</em> peers in one process,

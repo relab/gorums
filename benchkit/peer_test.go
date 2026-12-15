@@ -108,10 +108,7 @@ func TestPeerNewDistributedPeerAppliesServerOptions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, err := NewDistributedPeer(remotes[1], remotes, Options{StreamMode: tt.streamMode}, gorumstest.InsecureDialOptions(t))
-			if err != nil {
-				t.Fatalf("NewDistributedPeer: %v", err)
-			}
+			p := NewDistributedPeer(remotes[1], remotes, Options{StreamMode: tt.streamMode}, gorumstest.InsecureDialOptions(t))
 			t.Cleanup(p.Stop)
 			if got := p.Server().NodeID(); got != 2 {
 				t.Errorf("NodeID() = %d, want 2", got)
@@ -124,12 +121,31 @@ func TestPeerNewDistributedPeerAppliesServerOptions(t *testing.T) {
 	}
 }
 
-// TestPeerNewDistributedPeerRejectsUnknownSelf verifies that [NewDistributedPeer] returns an
-// error when self is not in remotes.
-func TestPeerNewDistributedPeerRejectsUnknownSelf(t *testing.T) {
-	_, err := NewDistributedPeer("127.0.0.3:0", []string{"127.0.0.1:0", "127.0.0.2:0"}, Options{})
-	if err == nil {
-		t.Fatal("NewDistributedPeer = nil error, want error for a self address outside remotes")
+// TestPeerNewDistributedPeerPanics verifies that [NewDistributedPeer] panics
+// when self is not in remotes or an address has no port.
+func TestPeerNewDistributedPeerPanics(t *testing.T) {
+	tests := []struct {
+		name    string
+		self    string
+		remotes []string
+		want    string
+	}{
+		{name: "UnknownSelf", self: "127.0.0.3:0", remotes: []string{"127.0.0.1:0", "127.0.0.2:0"}, want: "is not the address of a peer"},
+		{name: "MissingPort", self: "node1", remotes: []string{"node1", "localhost:9001"}, want: "missing port in address"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if r == nil {
+					t.Fatal("NewDistributedPeer did not panic")
+				}
+				if got := fmt.Sprint(r); !strings.Contains(got, tt.want) {
+					t.Errorf("panic = %q, want it to contain %q", got, tt.want)
+				}
+			}()
+			NewDistributedPeer(tt.self, tt.remotes, Options{}, gorumstest.InsecureDialOptions(t))
+		})
 	}
 }
 
@@ -139,10 +155,7 @@ func TestPeerNewDistributedPeerRejectsUnknownSelf(t *testing.T) {
 // so the test reserves no port beforehand.
 func TestPeerNewDistributedPeerBindsSelfIP(t *testing.T) {
 	remotes := []string{"127.0.0.2:0", "127.0.0.1:0"}
-	p, err := NewDistributedPeer(remotes[1], remotes, Options{}, gorumstest.InsecureDialOptions(t))
-	if err != nil {
-		t.Fatalf("NewDistributedPeer: %v", err)
-	}
+	p := NewDistributedPeer(remotes[1], remotes, Options{}, gorumstest.InsecureDialOptions(t))
 	t.Cleanup(p.Stop)
 	serve(p.Server())
 
