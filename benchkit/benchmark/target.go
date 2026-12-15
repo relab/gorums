@@ -17,7 +17,7 @@ import (
 //     them, using configSize nodes when 1 <= configSize <= len(remotes) and all
 //     of them otherwise.
 //
-// Distributed mode uses [ListenDistributed] and [Workload] instead. SetupTarget
+// Distributed mode uses [SetupDistributed] and [Workload] instead. SetupTarget
 // returns the target and a cleanup function the caller must invoke (e.g.
 // defer) once the benchmarks finish.
 func SetupTarget(opts *benchkit.Options, remotes []string, configSize int, dialOpts ...gorums.DialOption) (Target, func(), error) {
@@ -27,17 +27,18 @@ func SetupTarget(opts *benchkit.Options, remotes []string, configSize int, dialO
 	return setupCoordinator(opts, remotes, configSize, dialOpts)
 }
 
-// ListenDistributed returns the peer self of a distributed run over remotes
-// (see [benchkit.ListenPeer]) and fills in the topology-derived Options fields
-// (Remote, NumNodes). remotes must hold at least two addresses, self included.
+// SetupDistributed returns the peer self of a distributed run over remotes
+// (see [benchkit.NewDistributedPeer]) and fills in the topology-derived
+// Options fields (Remote, NumNodes). remotes must hold at least two addresses,
+// self included.
 // Run the peer with [Workload].
-func ListenDistributed(opts *benchkit.Options, self string, remotes []string, dialOpts ...gorums.DialOption) (*benchkit.Peer, error) {
+func SetupDistributed(opts *benchkit.Options, self string, remotes []string, dialOpts ...gorums.DialOption) (*benchkit.Peer, error) {
 	if len(remotes) < 2 {
 		return nil, fmt.Errorf("distributed mode requires at least 2 remotes (including self)")
 	}
 	opts.Remote = true
 	opts.NumNodes = len(remotes)
-	return benchkit.ListenPeer(self, remotes, *opts, dialOpts...)
+	return benchkit.NewDistributedPeer(self, remotes, *opts, dialOpts...)
 }
 
 // Workload returns the workload of one peer of a distributed run for

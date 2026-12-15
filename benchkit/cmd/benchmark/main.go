@@ -201,7 +201,7 @@ func main() {
 // runDistributed runs this node of a distributed run (-self set) through the
 // whole peer lifecycle of benchkit.Peer.Run, and then writes the report.
 func (f *flags) runDistributed(opts benchkit.Options) {
-	p, err := benchmark.ListenDistributed(&opts, f.Self, f.Remotes, f.dialOpts()...)
+	p, err := benchmark.SetupDistributed(&opts, f.Self, f.Remotes, f.dialOpts()...)
 	checkf("Failed to set up distributed node: %v", err)
 	opts.QuorumSize = f.quorumSize(opts.NumNodes)
 	results, err := p.Run(context.Background(), f.Benchmarks, benchmark.Workload(), opts)

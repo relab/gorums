@@ -77,7 +77,7 @@ type Options struct {
 	SendQueue uint
 	RecvQueue uint
 	// RequestTiming installs [Control.TimingInterceptor] on the peers of
-	// [ListenPeer] and [RunLocal].
+	// [NewDistributedPeer] and [RunLocal].
 	RequestTiming bool
 }
 

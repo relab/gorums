@@ -38,11 +38,11 @@ func newPeer(srv *gorums.Server, ctrl *Control) *Peer {
 	return &Peer{srv: srv, ctrl: ctrl}
 }
 
-// ListenPeer returns the Peer for the self node of a distributed run over the
-// addresses in remotes, which must include self. Every node has the same ID on
-// every machine. The Peer's server uses the opts server options and dials its
-// peers with dialOpts. It does not open a listener or start serving.
-func ListenPeer(self string, remotes []string, opts Options, dialOpts ...gorums.DialOption) (*Peer, error) {
+// NewDistributedPeer returns the Peer for the self node of a distributed run
+// over the addresses in remotes, which must include self. Every node has the
+// same ID on every machine. The Peer's server uses the opts server options and
+// dials its peers with dialOpts. It does not open a listener or start serving.
+func NewDistributedPeer(self string, remotes []string, opts Options, dialOpts ...gorums.DialOption) (*Peer, error) {
 	if !slices.Contains(remotes, self) {
 		return nil, fmt.Errorf("self address %q not found in peer list", self)
 	}
