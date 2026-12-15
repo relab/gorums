@@ -90,12 +90,12 @@ func registerPeerViewDropper(srv *gorums.Server, drop int64) *atomic.Int64 {
 	return &remaining
 }
 
-// TestPeerListenPeerAppliesServerOptions verifies that the server options of
-// opts reach the server of [ListenPeer]. Stream deduplication is the
+// TestPeerNewDistributedPeerAppliesServerOptions verifies that the server options of
+// opts reach the server of [NewDistributedPeer]. Stream deduplication is the
 // observable case: a peer with a lower ID than this node shares the channel of
 // that peer's stream, which [gorums.Node.IsShared] reports before any peer
 // connects.
-func TestPeerListenPeerAppliesServerOptions(t *testing.T) {
+func TestPeerNewDistributedPeerAppliesServerOptions(t *testing.T) {
 	// Self is the higher address, so the sorted list gives it ID 2.
 	remotes := []string{"127.0.0.1:0", "127.0.0.2:0"}
 	tests := []struct {
@@ -108,9 +108,9 @@ func TestPeerListenPeerAppliesServerOptions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, err := ListenPeer(remotes[1], remotes, Options{StreamMode: tt.streamMode}, gorumstest.InsecureDialOptions(t))
+			p, err := NewDistributedPeer(remotes[1], remotes, Options{StreamMode: tt.streamMode}, gorumstest.InsecureDialOptions(t))
 			if err != nil {
-				t.Fatalf("ListenPeer: %v", err)
+				t.Fatalf("NewDistributedPeer: %v", err)
 			}
 			t.Cleanup(p.Stop)
 			if got := p.Server().NodeID(); got != 2 {
@@ -124,24 +124,24 @@ func TestPeerListenPeerAppliesServerOptions(t *testing.T) {
 	}
 }
 
-// TestPeerListenPeerRejectsUnknownSelf verifies that [ListenPeer] returns an
+// TestPeerNewDistributedPeerRejectsUnknownSelf verifies that [NewDistributedPeer] returns an
 // error when self is not in remotes.
-func TestPeerListenPeerRejectsUnknownSelf(t *testing.T) {
-	_, err := ListenPeer("127.0.0.3:0", []string{"127.0.0.1:0", "127.0.0.2:0"}, Options{})
+func TestPeerNewDistributedPeerRejectsUnknownSelf(t *testing.T) {
+	_, err := NewDistributedPeer("127.0.0.3:0", []string{"127.0.0.1:0", "127.0.0.2:0"}, Options{})
 	if err == nil {
-		t.Fatal("ListenPeer = nil error, want error for a self address outside remotes")
+		t.Fatal("NewDistributedPeer = nil error, want error for a self address outside remotes")
 	}
 }
 
-// TestPeerListenPeerBindsSelfIP verifies that the server of [ListenPeer]
+// TestPeerNewDistributedPeerBindsSelfIP verifies that the server of [NewDistributedPeer]
 // listens on the IP address of self, as [gorums.Server.ListenAndServe] does
 // for a self address with an IP host. Port 0 lets the server pick a free port,
 // so the test reserves no port beforehand.
-func TestPeerListenPeerBindsSelfIP(t *testing.T) {
+func TestPeerNewDistributedPeerBindsSelfIP(t *testing.T) {
 	remotes := []string{"127.0.0.2:0", "127.0.0.1:0"}
-	p, err := ListenPeer(remotes[1], remotes, Options{}, gorumstest.InsecureDialOptions(t))
+	p, err := NewDistributedPeer(remotes[1], remotes, Options{}, gorumstest.InsecureDialOptions(t))
 	if err != nil {
-		t.Fatalf("ListenPeer: %v", err)
+		t.Fatalf("NewDistributedPeer: %v", err)
 	}
 	t.Cleanup(p.Stop)
 	serve(p.Server())

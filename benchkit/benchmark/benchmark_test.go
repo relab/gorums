@@ -64,9 +64,9 @@ func TestBenchmarksTargetRouting(t *testing.T) {
 func TestBenchmarksExcludesConfigBenchmarksForDistributedTarget(t *testing.T) {
 	var opts benchkit.Options
 	peers := []string{"127.0.0.1:0", "127.0.0.2:0"}
-	p, err := ListenDistributed(&opts, peers[0], peers, gorumstest.InsecureDialOptions(t))
+	p, err := SetupDistributed(&opts, peers[0], peers, gorumstest.InsecureDialOptions(t))
 	if err != nil {
-		t.Fatalf("ListenDistributed: %v", err)
+		t.Fatalf("SetupDistributed: %v", err)
 	}
 	t.Cleanup(p.Stop)
 

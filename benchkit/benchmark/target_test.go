@@ -47,23 +47,23 @@ func TestSetupTargetLocalRejectsNonPositiveConfigSize(t *testing.T) {
 	}
 }
 
-// TestTargetListenDistributedRequiresPeers verifies that distributed mode with
+// TestTargetSetupDistributedRequiresPeers verifies that distributed mode with
 // fewer than two remotes fails instead of running a degenerate benchmark.
-func TestTargetListenDistributedRequiresPeers(t *testing.T) {
+func TestTargetSetupDistributedRequiresPeers(t *testing.T) {
 	var opts benchkit.Options
-	if _, err := ListenDistributed(&opts, "127.0.0.1:9000", []string{"127.0.0.1:9000"}, gorumstest.InsecureDialOptions(t)); err == nil {
-		t.Fatal("ListenDistributed(1 remote) = nil error, want error")
+	if _, err := SetupDistributed(&opts, "127.0.0.1:9000", []string{"127.0.0.1:9000"}, gorumstest.InsecureDialOptions(t)); err == nil {
+		t.Fatal("SetupDistributed(1 remote) = nil error, want error")
 	}
 }
 
-// TestTargetListenDistributedSetsOptions verifies that ListenDistributed fills
+// TestTargetSetupDistributedSetsOptions verifies that SetupDistributed fills
 // in the topology-derived Options fields.
-func TestTargetListenDistributedSetsOptions(t *testing.T) {
+func TestTargetSetupDistributedSetsOptions(t *testing.T) {
 	var opts benchkit.Options
 	remotes := []string{"127.0.0.1:0", "127.0.0.2:0", "127.0.0.3:0"}
-	p, err := ListenDistributed(&opts, remotes[0], remotes, gorumstest.InsecureDialOptions(t))
+	p, err := SetupDistributed(&opts, remotes[0], remotes, gorumstest.InsecureDialOptions(t))
 	if err != nil {
-		t.Fatalf("ListenDistributed: %v", err)
+		t.Fatalf("SetupDistributed: %v", err)
 	}
 	t.Cleanup(p.Stop)
 	if !opts.Remote || opts.NumNodes != len(remotes) {
