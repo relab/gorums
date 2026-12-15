@@ -27,18 +27,8 @@ import (
 func setupDedupServers(t *testing.T, n int) []*gorums.Server {
 	t.Helper()
 	servers := gorumstest.LocalServers(t, n, gorums.WithStreamDedup())
-	waitForDedup(t, servers)
+	gorumstest.WaitForPeers(t, servers)
 	return servers
-}
-
-func waitForDedup(t *testing.T, servers []*gorums.Server) {
-	t.Helper()
-	ctx := gorumstest.Context(t, 10*time.Second)
-	for _, srv := range servers {
-		if _, err := srv.WaitForAll(ctx); err != nil {
-			t.Fatalf("WaitForAll: %v", err)
-		}
-	}
 }
 
 func waitForDedupConcurrent(t *testing.T, servers []*gorums.Server) {
@@ -46,7 +36,7 @@ func waitForDedupConcurrent(t *testing.T, servers []*gorums.Server) {
 	ctx := gorumstest.Context(t, 10*time.Second)
 	var wg sync.WaitGroup
 	errs := make([]error, len(servers))
-	// Concurrent readers exercise the shared-node topology while WaitForAll
+	// Concurrent readers exercise the shared-node topology while WaitForPeers
 	// runs; born-shared nodes never change transports, so readers must
 	// observe a stable topology throughout.
 	done := make(chan struct{})
@@ -64,7 +54,7 @@ func waitForDedupConcurrent(t *testing.T, servers []*gorums.Server) {
 					// Yield between passes. One reader per server means the
 					// largest case runs 50 of these, and without a yield they
 					// would spin flat out on every core for as long as
-					// WaitForAll takes, starving the work under test.
+					// WaitForPeers takes, starving the work under test.
 					runtime.Gosched()
 				}
 			}
@@ -72,7 +62,7 @@ func waitForDedupConcurrent(t *testing.T, servers []*gorums.Server) {
 	}
 	for i, srv := range servers {
 		wg.Go(func() {
-			_, errs[i] = srv.WaitForAll(ctx)
+			errs[i] = srv.WaitForPeers(ctx, srv.AllPeersConnected)
 		})
 	}
 	wg.Wait()
@@ -80,7 +70,7 @@ func waitForDedupConcurrent(t *testing.T, servers []*gorums.Server) {
 	readers.Wait()
 	for i, err := range errs {
 		if err != nil {
-			t.Fatalf("server %d: WaitForAll: %v", i+1, err)
+			t.Fatalf("server %d: WaitForPeers: %v", i+1, err)
 		}
 	}
 }
@@ -96,7 +86,7 @@ func newServerPair(t *testing.T, dedup bool) []*gorums.Server {
 	return gorumstest.LocalServers(t, 2, opts...)
 }
 
-func TestStreamDedupWaitForAllConcurrent(t *testing.T) {
+func TestStreamDedupWaitForPeersConcurrent(t *testing.T) {
 	for _, n := range []int{3, 5, 15, 50} {
 		t.Run(fmt.Sprintf("N=%d", n), func(t *testing.T) {
 			servers := gorumstest.LocalServers(t, n, gorums.WithStreamDedup())
@@ -110,11 +100,11 @@ func TestStreamDedupWaitForAllConcurrent(t *testing.T) {
 	}
 }
 
-// TestStreamDedupWaitForAllHeaderInterceptor verifies that WaitForAll returns
-// on every server when a stream interceptor sends response headers before the
+// TestStreamDedupWaitForPeersHeaderInterceptor verifies that waiting for all
+// peers returns on every server when a stream interceptor sends response headers before the
 // handler runs, so the servers cannot send the acceptance header. The peer
 // streams stay idle.
-func TestStreamDedupWaitForAllHeaderInterceptor(t *testing.T) {
+func TestStreamDedupWaitForPeersHeaderInterceptor(t *testing.T) {
 	const n = 3
 	interceptor := grpc.StreamInterceptor(func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		if err := ss.SendHeader(metadata.Pairs("x-trace-id", "test")); err != nil {
@@ -125,8 +115,8 @@ func TestStreamDedupWaitForAllHeaderInterceptor(t *testing.T) {
 	servers := gorumstest.LocalServers(t, n, gorums.WithStreamDedup(), gorums.WithGRPCServerOptions(interceptor))
 	ctx := gorumstest.Context(t, 3*time.Second)
 	for _, srv := range servers {
-		if _, err := srv.WaitForAll(ctx); err != nil {
-			t.Fatalf("server %d: WaitForAll: %v; connected peers %v", srv.NodeID(), err, srv.ConnectedPeers().NodeIDs())
+		if err := srv.WaitForPeers(ctx, srv.AllPeersConnected); err != nil {
+			t.Fatalf("server %d: WaitForPeers: %v; connected peers %v", srv.NodeID(), err, srv.ConnectedPeers().NodeIDs())
 		}
 	}
 }
@@ -184,7 +174,7 @@ func TestStreamDedupSharedNodes(t *testing.T) {
 // TestStreamDedupNodesBornShared verifies that under stream deduplication the
 // outbound node for every lower-ID peer is born shared: it borrows the peer's
 // inbound channel slot from construction and never dials, so the shared
-// topology holds before [gorums.Server.WaitForAll] and regardless of when the
+// topology holds before all peers connect and regardless of when the
 // peers connect. There is no consolidation step that could reshape the
 // topology later.
 func TestStreamDedupNodesBornShared(t *testing.T) {
@@ -246,12 +236,12 @@ func TestStreamDedupRetainedConfigurationsRemainUsable(t *testing.T) {
 
 	retained := servers[2].PeerConfig()
 	retainedSubset := retained.Remove(3)
-	waitForDedup(t, servers)
+	gorumstest.WaitForPeers(t, servers)
 	current := servers[2].PeerConfig()
 
 	for i, node := range retained {
 		if node != current[i] {
-			t.Errorf("node %d identity changed across WaitForAll", node.ID())
+			t.Errorf("node %d identity changed across WaitForPeers", node.ID())
 		}
 		wantShared := node.ID() < 3
 		if node.IsShared() != wantShared {
@@ -408,7 +398,7 @@ func TestStreamDedupOwnerReconnectHealsBorrower(t *testing.T) {
 	for _, srv := range servers {
 		srv.RegisterHandler(mock.TestMethod, gorumstest.EchoHandler("echo"))
 	}
-	waitForDedup(t, servers)
+	gorumstest.WaitForPeers(t, servers)
 
 	// servers[1] is the higher-ID borrower (node 2); it reaches node 1 over the
 	// stream node 1 dialed, so node 1's state is observed from node 2's view.
@@ -612,7 +602,7 @@ func TestStreamDedupInflightCallFailsWithStreamDown(t *testing.T) {
 		}
 		return ctx.Err()
 	})
-	waitForDedup(t, servers)
+	gorumstest.WaitForPeers(t, servers)
 	n1 := gorumstest.PeerNode(t, borrower.PeerConfig(), 1)
 	errc := make(chan error, 1)
 	go func() {

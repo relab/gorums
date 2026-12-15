@@ -177,7 +177,7 @@ func (m *outboundManager) newNode(id ID, addr string, verify PeerVerifier) (*Nod
 		// [Config.Extend] can add nodes from a source other than the peer
 		// set, so the borrowed stream must come from a known peer with the
 		// same resolved address. Calls fail with [stream.ErrStreamDown] until
-		// the peer connects; the server's WaitForAll waits for the peer.
+		// the peer connects.
 		if peer == nil {
 			return nil, fmt.Errorf("gorums: stream dedup outbound node %d (%s) is not a configured peer", id, addr)
 		}

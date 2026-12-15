@@ -302,16 +302,3 @@ func (c Config) mgr() *outboundManager {
 	}
 	return c[0].mgr
 }
-
-// WaitForAllRequired reports whether calls on c must wait for its peers to
-// connect. That is only the case under stream deduplication with a server's
-// inbound manager attached, where a higher-ID peer borrows a lower-ID peer's
-// dialed stream and cannot dial it itself.
-//
-// WaitForAllRequired must stay a function, not a method on [Config]: the root
-// package aliases Config as gorums.Config, so every exported Config method
-// becomes public API.
-func WaitForAllRequired(c Config) bool {
-	mgr := c.mgr()
-	return mgr != nil && mgr.opts.StreamDedup && mgr.opts.InboundManager != nil
-}

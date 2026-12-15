@@ -230,8 +230,8 @@ func TestDedupBackChannelOrdering(t *testing.T) {
 
 	ctx := gorumstest.Context(t, 10*time.Second)
 	for _, srv := range servers {
-		if _, err := srv.WaitForAll(ctx); err != nil {
-			t.Fatalf("WaitForAll: %v", err)
+		if err := srv.WaitForPeers(ctx, srv.AllPeersConnected); err != nil {
+			t.Fatalf("WaitForPeers: %v", err)
 		}
 	}
 
