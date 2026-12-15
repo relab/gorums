@@ -124,6 +124,9 @@ func NewServer(opts ...ServerOption) *Server {
 // peer configuration as an error instead of panicking.
 func newServer(opts ...ServerOption) (*Server, error) {
 	serverOpts := newServerOptions(opts...)
+	if serverOpts.hasPeers && serverOpts.peerNodes == nil {
+		return nil, fmt.Errorf("gorums: WithPeers requires a non-nil node source")
+	}
 	verify, err := conn.NewPeerVerifier(serverOpts.peerNodes)
 	if err != nil {
 		return nil, err

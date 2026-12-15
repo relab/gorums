@@ -105,15 +105,10 @@ func WithMetadata(md metadata.MD) DialOption {
 }
 
 // WithBackChannel returns a [DialOption] that installs srv as the handler for
-// calls the dialed servers send back over the configuration's connections.
-// Each dialed server tracks the caller as an anonymous client and can reach
-// its registered handlers through [ServerContext.ConnectedClients]. srv needs no
-// listener; its handlers are served entirely over the connections the
-// configuration dials.
-//
-// srv must not be configured with [WithPeers]; [NewConfig] returns an error
-// otherwise. A server in a peer group already answers its peers' calls over
-// the connections established by [WithPeers].
+// calls that the dialed servers send back over the configuration's connections.
+// The returned dial option may only be passed once to [NewConfig] on a client.
+// The provided srv must not be configured using [WithPeers], and the option
+// must not be passed to [WithPeers].
 func WithBackChannel(srv *Server) DialOption {
 	return func(o *conn.DialOptions) {
 		if srv == nil {
@@ -122,6 +117,10 @@ func WithBackChannel(srv *Server) DialOption {
 		}
 		if srv.NodeID() != 0 {
 			o.Err = errors.Join(o.Err, errors.New("gorums: WithBackChannel server must not be configured with WithPeers"))
+			return
+		}
+		if o.Handler != nil {
+			o.Err = errors.Join(o.Err, errors.New("gorums: WithBackChannel must not be used twice or in WithPeers"))
 			return
 		}
 		withServer(srv)(o)

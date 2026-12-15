@@ -204,6 +204,9 @@ func (b *nodeBuilder) add(id ID, addr string) error {
 	if id == 0 {
 		return fmt.Errorf("gorums: node 0 is reserved")
 	}
+	if addr == "" {
+		return fmt.Errorf("gorums: node %d has an empty address", id)
+	}
 	resolved, err := resolveAddr(addr)
 	if err != nil {
 		return fmt.Errorf("gorums: invalid address %q: %w", addr, err)
