@@ -17,6 +17,7 @@ type serverOptions struct {
 	interceptors    []ServerInterceptor
 	logger          *log.Logger // set by WithServerLogger; nil selects log.Default()
 	// Peer management options
+	hasPeers         bool         // Whether WithPeers was used.
 	self             string       // This server's address in peerNodes; set by WithPeers.
 	peerNodes        NodeSource   // Peers this server tracks and calls; set by WithPeers.
 	onConfigChange   func(Config) // Callback registered via [WithPeerChange]; invoked after each connected-peer config change.
@@ -149,6 +150,7 @@ func WithServerLogger(logger *log.Logger) ServerOption {
 // waits a growing delay before each new attempt.
 func WithPeers(self string, nodes NodeSource, opts ...DialOption) ServerOption {
 	return func(o *serverOptions) {
+		o.hasPeers = true
 		o.self = self
 		o.peerNodes = nodes
 		o.outboundDialOpts = append(o.outboundDialOpts, opts...)

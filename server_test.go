@@ -292,6 +292,33 @@ func TestServerServeRecordsListenerForAddrAndStop(t *testing.T) {
 	}
 }
 
+// TestServerPeersRejectBackChannel verifies that NewServer panics when the
+// dial options of WithPeers include WithBackChannel, which would replace the
+// server's own identity on its outbound connections.
+func TestServerPeersRejectBackChannel(t *testing.T) {
+	const want = "gorums: WithBackChannel must not be used twice or in WithPeers"
+	tests := []struct {
+		name string
+		opts []gorums.ServerOption
+	}{
+		{name: "Default"},
+		{name: "StreamDedup", opts: []gorums.ServerOption{gorums.WithStreamDedup()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			backChannel := gorums.NewServer()
+			t.Cleanup(backChannel.Stop)
+			assertPanic(t, want, func() {
+				opts := append([]gorums.ServerOption{gorums.WithPeers(
+					"127.0.0.1:1", gorums.NodeList([]string{"127.0.0.1:1"}),
+					gorumstest.InsecureDialOptions(t), gorums.WithBackChannel(backChannel),
+				)}, tt.opts...)
+				gorums.NewServer(opts...)
+			})
+		})
+	}
+}
+
 // TestServerInvalidPeersPanics verifies that NewServer panics on an invalid
 // peer set configured via WithPeers, and on a self address that no peer has.
 func TestServerInvalidPeersPanics(t *testing.T) {
@@ -330,6 +357,16 @@ func TestServerInvalidPeersPanics(t *testing.T) {
 			name:  "EmptySelf",
 			nodes: gorums.NodeList([]string{"127.0.0.1:1"}),
 			want:  `gorums: self address "" is not the address of a peer`,
+		},
+		{
+			name:  "EmptyAddress",
+			nodes: gorums.NodeList([]string{""}),
+			want:  `gorums: node 1 has an empty address`,
+		},
+		{
+			name: "NilNodeSource",
+			self: "127.0.0.1:1",
+			want: `gorums: WithPeers requires a non-nil node source`,
 		},
 	}
 	for _, tt := range tests {
