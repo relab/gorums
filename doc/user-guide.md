@@ -2175,6 +2175,8 @@ The type is an alias for `uint32`, so a value from a protobuf `uint32` field nee
 * With `NodeMap`, the application chooses the ID of each node.
   With `NodeList`, Gorums assigns IDs in sorted address order, starting after the highest ID in the configuration's connection pool, or from 1 for a new pool.
   Processes that list the same addresses in any order thus assign the same IDs.
+* With `NodeMapFunc`, the node at position i of the address list gets ID i+1, and a function makes each node, for example with a TLS identity.
+  Use it when a node's position in the list is its ID, such as for local test servers.
 * `WithPeers` takes the server's own address, and the server takes the ID of the node with that address.
 * Servers configured with `WithPeers` must agree on the ID of each peer, because a server announces its own ID when it connects.
 * A server assigns IDs from 2^20 upward to back-channel clients, and it skips configured IDs.

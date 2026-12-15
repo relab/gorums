@@ -40,16 +40,42 @@ type TLSIdentity interface {
 // NodeMap is exported and documented as gorums.NodeMap.
 func NodeMap[T NodeAddress](nodes map[ID]T) NodeSource {
 	nm := make(nodeMap, len(nodes))
-	for _, id := range slices.Sorted(maps.Keys(nodes)) {
-		node := nodes[id]
-		addr := nodeAddress{addr: node.Addr()}
-		if identity, ok := any(node).(TLSIdentity); ok {
-			addr.identity = identity.TLSIdentity()
-			addr.hasIdentity = true
-		}
-		nm[id] = addr
+	for id, node := range nodes {
+		nm[id] = newNodeAddress(node)
 	}
 	return nm
+}
+
+// NodeMapFunc is exported and documented as gorums.NodeMapFunc.
+func NodeMapFunc(addrs []string, fn func(id ID, addr string) NodeAddress) NodeSource {
+	nm := make(nodeMap, len(addrs))
+	for i, addr := range addrs {
+		id := ID(i + 1)
+		if fn == nil {
+			nm[id] = nodeAddress{addr: addr}
+			continue
+		}
+		node := fn(id, addr)
+		if node == nil || node.Addr() != addr {
+			// Keep addr, so the node's position still matches a self address;
+			// newConfig reports err.
+			nm[id] = nodeAddress{addr: addr, err: fmt.Errorf("gorums: node %d must use address %q", id, addr)}
+			continue
+		}
+		nm[id] = newNodeAddress(node)
+	}
+	return nm
+}
+
+// newNodeAddress returns a snapshot of node's address and, when node
+// implements [TLSIdentity], its identity.
+func newNodeAddress(node NodeAddress) nodeAddress {
+	addr := nodeAddress{addr: node.Addr()}
+	if identity, ok := node.(TLSIdentity); ok {
+		addr.identity = identity.TLSIdentity()
+		addr.hasIdentity = true
+	}
+	return addr
 }
 
 // nodeAddress holds a snapshot of a node's address and optional TLS identity.
@@ -57,6 +83,7 @@ type nodeAddress struct {
 	addr        string
 	identity    string
 	hasIdentity bool
+	err         error // set by NodeMapFunc for a node without the listed address
 }
 
 type nodeMap map[ID]nodeAddress
@@ -84,6 +111,11 @@ func (nm nodeMap) addrs(ID) map[ID]string {
 func (nm nodeMap) newConfig(registry nodeRegistry) (Config, error) {
 	if len(nm) == 0 {
 		return nil, fmt.Errorf("gorums: missing required node map")
+	}
+	for _, id := range slices.Sorted(maps.Keys(nm)) {
+		if err := nm[id].err; err != nil {
+			return nil, err
+		}
 	}
 	// Nodes that declare an identity check the servers they dial.
 	verify, err := NewPeerVerifier(nm)

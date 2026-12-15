@@ -3,7 +3,7 @@ package gorums
 import "github.com/relab/gorums/internal/conn"
 
 // NodeSource is a set of nodes from which to build a configuration.
-// Create a node source using [NodeList] or [NodeMap].
+// Create a node source using [NodeList], [NodeMap], or [NodeMapFunc].
 type NodeSource = conn.NodeSource
 
 // NodeAddress is a node type whose Addr method returns the node's network
@@ -11,9 +11,9 @@ type NodeSource = conn.NodeSource
 type NodeAddress = conn.NodeAddress
 
 // TLSIdentity supplies the expected name in a peer's verified TLS certificate.
-// A node type passed to [NodeMap] may implement it in addition to
-// [NodeAddress] to enable authentication of the peers configured by [WithPeers]
-// and of the servers dialed by [NewConfig].
+// A node type passed to [NodeMap] or returned by the function of [NodeMapFunc]
+// may implement it in addition to [NodeAddress] to enable authentication of
+// the peers configured by [WithPeers] and of the servers dialed by [NewConfig].
 //
 // An identity with a URI scheme matches only a URI SAN with the same canonical
 // form. Any other identity must be a DNS name, and matches only a DNS SAN,
@@ -38,6 +38,18 @@ type TLSIdentity = conn.TLSIdentity
 // it carries any stream, and calls to the node fail with codes.Unauthenticated.
 func NodeMap[T NodeAddress](nodes map[ID]T) NodeSource {
 	return conn.NodeMap(nodes)
+}
+
+// NodeMapFunc returns a NodeSource that gives the node at addrs[i] the ID
+// i+1. It suits a list in which a node's position is its ID, such as the
+// listeners of local servers; use [NodeList] for a list that several
+// processes share. NodeMapFunc calls fn once per node, in list order, to make
+// the node from its ID and address. A node may implement [TLSIdentity], as
+// with [NodeMap]. A nil fn makes address-only nodes. If fn returns nil or a
+// node with another address, [NewConfig], [Config.Extend], and [WithPeers]
+// report an error for the source.
+func NodeMapFunc(addrs []string, fn func(id ID, addr string) NodeAddress) NodeSource {
+	return conn.NodeMapFunc(addrs, fn)
 }
 
 // NodeList returns a NodeSource for the given addresses. It assigns node IDs

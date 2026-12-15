@@ -40,12 +40,12 @@ func TestServersLocalNodesErrors(t *testing.T) {
 		{
 			name: "NilNode",
 			node: func(gorums.ID, string) gorums.NodeAddress { return nil },
-			want: "must use listener address",
+			want: "must use address",
 		},
 		{
 			name: "WrongAddress",
 			node: func(gorums.ID, string) gorums.NodeAddress { return mock.NodeAddr("127.0.0.1:1") },
-			want: "must use listener address",
+			want: "must use address",
 		},
 		{
 			name: "EmptyIdentity",
