@@ -1061,7 +1061,7 @@
         <h3 id="peer">Peer-to-peer lifecycle &mdash; <code>benchkit/peer.go</code></h3>
         <p>In a distributed (symmetric) run, every node runs the same binary, and every node is both a client and a
             server. <code>benchkit.Peer</code> holds the gorums server of one node and the <code>Control</code>
-            service on it. <code>ListenPeer(self, remotes, opts)</code> builds the server of a distributed node:
+            service on it. <code>NewDistributedPeer(self, remotes, opts)</code> builds the server of a distributed node:
             <code>gorums.NodeList</code> numbers <code>remotes</code> in sorted order, so node <em>i</em> of the
             sorted list has node ID <em>i</em>+1 on every machine. <code>Peer.Run</code> then listens on
             <code>self</code> as <code>gorums.Server.ListenAndServe</code> describes: on that IP address, or on the
@@ -1187,7 +1187,7 @@
         return checkCounters(p, results)
     },
 }
-p, err := benchkit.ListenPeer(self, remotes, opts, dialOpts...)
+p, err := benchkit.NewDistributedPeer(self, remotes, opts, dialOpts...)
 results, err := p.Run(ctx, sel, w, opts)
 // write the report from results</code></pre>
         <p><code>benchkit.RunLocal(ctx, n, sel, w, opts, localOpts...)</code> runs <em>n</em> peers in one process,
