@@ -71,27 +71,15 @@ func (to *testOptions) serverFunc(t testing.TB, srvFn func(i int) ServerIface) f
 }
 
 // nodeSource returns the appropriate NodeSource for the configuration.
-// It uses provided options if available, otherwise defaults to NodeMap with
+// It uses provided options if available, otherwise defaults to NodeMapFunc with
 // sequential IDs.
 func (to *testOptions) nodeSource(addrs []string) gorums.NodeSource {
 	if len(to.nodeSourceOpts) > 0 {
 		// Use the last provided NodeSource (allows overriding)
 		return to.nodeSourceOpts[len(to.nodeSourceOpts)-1]
 	}
-	// A NodeList would number the addresses in sorted order, which differs
-	// from the server order for random TCP ports.
-	nodes := make(map[gorums.ID]nodeAddr, len(addrs))
-	for i, addr := range addrs {
-		nodes[gorums.ID(i+1)] = nodeAddr(addr)
-	}
-	return gorums.NodeMap(nodes)
+	return gorums.NodeMapFunc(addrs, nil)
 }
-
-// nodeAddr is an address-only node.
-type nodeAddr string
-
-// Addr returns the node's address.
-func (a nodeAddr) Addr() string { return string(a) }
 
 // addServersOption stores opt and returns true if opt is an option for
 // starting servers, which [Servers], [Config], and [Node] accept.

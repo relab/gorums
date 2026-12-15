@@ -2,6 +2,7 @@ package conn
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -183,5 +184,68 @@ func TestNodeSourceNodeListSorted(t *testing.T) {
 		if err != nil || id != node.ID() {
 			t.Errorf("SelfID(%q) = %d, %v; want %d", node.Address(), id, err, node.ID())
 		}
+	}
+}
+
+// TestNodeSourceNodeMapFunc verifies that NodeMapFunc gives addrs[i] the ID
+// i+1 in list order, captures the identities of the nodes that fn returns,
+// and reports a node without its listed address when the source is used.
+func TestNodeSourceNodeMapFunc(t *testing.T) {
+	addrs := []string{"127.0.0.1:9303", "127.0.0.1:9301", "127.0.0.1:9302"}
+	tests := []struct {
+		name    string
+		fn      func(ID, string) NodeAddress
+		want    nodeMap
+		wantErr string
+	}{
+		{
+			name: "AddressOnly",
+			want: nodeMap{1: {addr: addrs[0]}, 2: {addr: addrs[1]}, 3: {addr: addrs[2]}},
+		},
+		{
+			name: "Identity",
+			fn: func(id ID, addr string) NodeAddress {
+				return tlsNode{addr, fmt.Sprintf("node%d.relab.example", id)}
+			},
+			want: nodeMap{
+				1: {addr: addrs[0], identity: "node1.relab.example", hasIdentity: true},
+				2: {addr: addrs[1], identity: "node2.relab.example", hasIdentity: true},
+				3: {addr: addrs[2], identity: "node3.relab.example", hasIdentity: true},
+			},
+		},
+		{
+			name:    "NilNode",
+			fn:      func(ID, string) NodeAddress { return nil },
+			wantErr: `gorums: node 1 must use address "127.0.0.1:9303"`,
+		},
+		{
+			name: "WrongAddress",
+			fn: func(id ID, addr string) NodeAddress {
+				if id == 2 {
+					return tlsNode{addr: "127.0.0.1:1"}
+				}
+				return tlsNode{addr: addr}
+			},
+			wantErr: `gorums: node 2 must use address "127.0.0.1:9301"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			nodes := NodeMapFunc(addrs, tt.fn)
+			_, closeFn, err := NewConfig(nodes, insecureDial)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("NewConfig() error = %v; want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("NewConfig: %v", err)
+			}
+			t.Cleanup(closeFn)
+			if got := nodes.nodeMap(); !maps.Equal(got, tt.want) {
+				t.Errorf("NodeMapFunc() = %v; want %v", got, tt.want)
+			}
+		})
 	}
 }

@@ -1,7 +1,6 @@
 package gorums
 
 import (
-	"fmt"
 	"net"
 	"slices"
 )
@@ -61,11 +60,11 @@ func WithLocalListeners(listen func() (net.Listener, error)) LocalServerOption {
 	}
 }
 
-// WithLocalNodes makes [NewLocalServers] build its peer source from the node
-// values returned by fn. It calls fn once per node, in increasing ID order,
-// after all listeners are allocated, with the node's ID and listener address.
-// Each returned node must have that address. It may also implement [TLSIdentity]
-// to enable peer authentication. A nil fn selects address-only nodes.
+// WithLocalNodes makes [NewLocalServers] build its peer source with
+// [NodeMapFunc] and fn, after all listeners are allocated, with the listener
+// addresses. Each returned node must have its listener address. It may also
+// implement [TLSIdentity] to enable peer authentication. A nil fn selects
+// address-only nodes.
 func WithLocalNodes(fn func(id ID, addr string) NodeAddress) LocalServerOption {
 	return func(o *localServerOptions) {
 		o.nodeFunc = fn
@@ -96,27 +95,11 @@ func NewLocalServers(n int, opts ...LocalServerOption) ([]*Server, func(), error
 	if listen == nil {
 		listen = func() (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
 	}
-	listeners, err := allocateListeners(n, listen)
+	listeners, addrs, err := allocateListeners(n, listen)
 	if err != nil {
 		return nil, nil, err
 	}
-	nodeFunc := localOpts.nodeFunc
-	if nodeFunc == nil {
-		nodeFunc = func(_ ID, addr string) NodeAddress { return localAddr(addr) }
-	}
-	// A NodeMap keeps the ID of each listener's server at its index plus one;
-	// a NodeList would number the random ports in sorted order.
-	nodes := make(map[ID]NodeAddress, n)
-	for i, lis := range listeners {
-		id, addr := ID(i+1), lis.Addr().String()
-		node := nodeFunc(id, addr)
-		if node == nil || node.Addr() != addr {
-			closeServers(nil, listeners)
-			return nil, nil, fmt.Errorf("gorums: local node %d must use listener address %q", id, addr)
-		}
-		nodes[id] = node
-	}
-	nodeSource := NodeMap(nodes)
+	nodeSource := NodeMapFunc(addrs, localOpts.nodeFunc)
 	servers := make([]*Server, n)
 	for i := range n {
 		myID := ID(i + 1)
@@ -127,7 +110,7 @@ func NewLocalServers(n int, opts ...LocalServerOption) ([]*Server, func(), error
 			}
 		}
 		serverOpts := append(
-			[]ServerOption{WithPeers(listeners[i].Addr().String(), nodeSource, dialOpts...)},
+			[]ServerOption{WithPeers(addrs[i], nodeSource, dialOpts...)},
 			localOpts.serverOpts...,
 		)
 		for _, fn := range localOpts.serverOptFns {
@@ -158,25 +141,22 @@ func closeServers(servers []*Server, listeners []net.Listener) {
 	}
 }
 
-// localAddr is the address-only node of a local server.
-type localAddr string
-
-// Addr returns the node's address.
-func (a localAddr) Addr() string { return string(a) }
-
-// allocateListeners creates n listeners with listen. If any listener fails to
-// open, the listeners opened so far are closed before returning the error.
-func allocateListeners(n int, listen func() (net.Listener, error)) ([]net.Listener, error) {
+// allocateListeners creates n listeners with listen and returns them along
+// with their addresses. If any listener fails to open, the listeners opened so
+// far are closed before returning the error.
+func allocateListeners(n int, listen func() (net.Listener, error)) ([]net.Listener, []string, error) {
 	listeners := make([]net.Listener, n)
+	addrs := make([]string, n)
 	for i := range n {
 		lis, err := listen()
 		if err != nil {
 			for j := range i {
 				_ = listeners[j].Close()
 			}
-			return nil, err
+			return nil, nil, err
 		}
 		listeners[i] = lis
+		addrs[i] = lis.Addr().String()
 	}
-	return listeners, nil
+	return listeners, addrs, nil
 }
