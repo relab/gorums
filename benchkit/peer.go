@@ -42,10 +42,8 @@ func newPeer(srv *gorums.Server, ctrl *Control) *Peer {
 // over the addresses in remotes, which must include self. Every node has the
 // same ID on every machine. The Peer's server uses the opts server options and
 // dials its peers with dialOpts. It does not open a listener or start serving.
-func NewDistributedPeer(self string, remotes []string, opts Options, dialOpts ...gorums.DialOption) (*Peer, error) {
-	if !slices.Contains(remotes, self) {
-		return nil, fmt.Errorf("self address %q not found in peer list", self)
-	}
+// It panics if self is not in remotes or an address is invalid.
+func NewDistributedPeer(self string, remotes []string, opts Options, dialOpts ...gorums.DialOption) *Peer {
 	ctrl := NewControl()
 	serverOpts := opts.ServerOptions()
 	if opts.RequestTiming {
@@ -54,7 +52,7 @@ func NewDistributedPeer(self string, remotes []string, opts Options, dialOpts ..
 	srv := gorums.NewServer(append([]gorums.ServerOption{
 		gorums.WithPeers(self, gorums.NodeList(remotes), dialOpts...),
 	}, serverOpts...)...)
-	return newPeer(srv, ctrl), nil
+	return newPeer(srv, ctrl)
 }
 
 // Server returns the gorums server of p.

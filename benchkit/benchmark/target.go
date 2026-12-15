@@ -38,7 +38,7 @@ func SetupDistributed(opts *benchkit.Options, self string, remotes []string, dia
 	}
 	opts.Remote = true
 	opts.NumNodes = len(remotes)
-	return benchkit.NewDistributedPeer(self, remotes, *opts, dialOpts...)
+	return benchkit.NewDistributedPeer(self, remotes, *opts, dialOpts...), nil
 }
 
 // Workload returns the workload of one peer of a distributed run for
