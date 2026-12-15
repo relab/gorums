@@ -160,7 +160,7 @@ func WithPeers(self string, nodes NodeSource, opts ...DialOption) ServerOption {
 // The [Config] passed to the callback always includes this server's own node.
 //
 // The callback must not call [Server.ConnectedPeers], [Server.ConnectedClients],
-// [Server.WaitForPeers], [Server.WaitForClients], [Server.WaitForAll].
+// [Server.WaitForPeers], or [Server.WaitForClients].
 // Use it only to signal or copy, not for long work.
 func WithPeerChange(callback func(Config)) ServerOption {
 	return func(o *serverOptions) {
@@ -176,8 +176,8 @@ func WithPeerChange(callback func(Config)) ServerOption {
 // higher-ID peer and re-establishes the connection whenever it drops. The
 // higher-ID peer never dials; its calls are sent over the connection its
 // peer opened, and fail with [ErrStreamDown] while that connection is down.
-// Call [Server.WaitForAll] once at startup to wait until the shared
-// connections are established before issuing calls.
+// Call [Server.WaitForPeers] with [Server.AllPeersConnected] once at startup
+// to wait until the shared connections are established before issuing calls.
 func WithStreamDedup() ServerOption {
 	return func(o *serverOptions) {
 		o.outboundDialOpts = append(o.outboundDialOpts, conn.WithStreamDedup())

@@ -1154,6 +1154,37 @@ func TestServerLocalDispatchContentionSlowReplica(t *testing.T) {
 	}
 }
 
+// TestServerAllPeersConnected verifies that WaitForPeers with
+// AllPeersConnected returns once every peer is connected, with and without
+// stream dedup, and at once for a server without peers.
+func TestServerAllPeersConnected(t *testing.T) {
+	t.Run("NoPeers", func(t *testing.T) {
+		srv := gorums.NewServer()
+		t.Cleanup(srv.Stop)
+		if err := srv.WaitForPeers(gorumstest.Context(t, time.Second), srv.AllPeersConnected); err != nil {
+			t.Fatalf("WaitForPeers: %v", err)
+		}
+	})
+	for _, dedup := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Dedup=%v", dedup), func(t *testing.T) {
+			var opts []gorumstest.Option
+			if dedup {
+				opts = append(opts, gorums.WithStreamDedup())
+			}
+			servers := gorumstest.LocalServers(t, 3, opts...)
+			ctx := gorumstest.Context(t, 5*time.Second)
+			for _, srv := range servers {
+				if err := srv.WaitForPeers(ctx, srv.AllPeersConnected); err != nil {
+					t.Fatalf("server %d: WaitForPeers: %v", srv.NodeID(), err)
+				}
+				if got := srv.ConnectedPeers().Size(); got != 3 {
+					t.Errorf("server %d: connected peers = %d, want 3", srv.NodeID(), got)
+				}
+			}
+		})
+	}
+}
+
 func TestServerWaitForPeers(t *testing.T) {
 	t.Run("ConditionAlreadyMet", func(t *testing.T) {
 		servers := gorumstest.LocalServers(t, 3)

@@ -1757,7 +1757,7 @@ The self-node (this server's own ID) is always included regardless of connectivi
 
 **Safe side effects:** signaling a channel, writing to an atomic, or copying the slice.
 Every callback runs while the server holds the lock that guards its peer and client views, including the first callback.
-It must **not** call `ConnectedPeers`, `ConnectedClients`, `WaitForPeers`, `WaitForClients`, `WaitForAll`, or any other blocking method.
+It must **not** call `ConnectedPeers`, `ConnectedClients`, `WaitForPeers`, `WaitForClients`, or any other blocking method.
 Do not perform blocking or long-running work inside the callback.
 
 #### Example: Tracking Connected Peers
@@ -1797,6 +1797,8 @@ if err := srv.WaitForPeers(ctx, func(cfg gorums.Config) bool {
     log.Fatal("peers did not connect in time:", err)
 }
 ```
+
+To wait until every peer in `PeerConfig()` is connected, pass `srv.AllPeersConnected` as the condition.
 
 The condition is checked immediately against the current configuration, so the call returns without blocking if the condition is already satisfied.
 
@@ -2016,7 +2018,7 @@ sequenceDiagram
 ```
 
 So a refused peer's `ConnectedPeers` view never includes the refusing server, and `WithPeerChange` reports no up/down pair for it.
-With `WithStreamDedup`, `WaitForAll` waits until the server accepts; without it, `WaitForAll` does not wait.
+Waiting for all peers with `WaitForPeers` and `AllPeersConnected` therefore waits until the server accepts.
 
 A stream that ends with any other status (except `codes.ResourceExhausted`; see [Oversized Requests](#oversized-requests)), or that ends after the server accepted it, is lost, not refused: its two-way calls fail with `ErrStreamDown`, and a later call opens a new stream.
 The node sends each call at most once.
@@ -2119,7 +2121,7 @@ A `Server` configured with `WithPeers` owns its peer configuration, and `Stop` a
 ### Graceful Shutdown
 
 `Server.GracefulStop` stops the server after it has handled the requests it received.
-It first unblocks `WaitForPeers`, `WaitForClients`, and `WaitForAll` with `ErrStopped`, so a handler that waits in one of them does not block the shutdown.
+It first unblocks `WaitForPeers` and `WaitForClients` with `ErrStopped`, so a handler that waits in one of them does not block the shutdown.
 It then builds on gRPC's own graceful shutdown:
 
 1. The server refuses new streams and sends each client a GOAWAY, which tells it to stop using the connection.
@@ -2907,26 +2909,23 @@ The server implementation must hold the `TreeConfig` itself.
 
 Stream deduplication lets symmetric Gorums peers reuse one bidirectional stream for both call directions.
 Enable it with the `WithStreamDedup` server option on a server configured with `WithPeers`.
-The server must have a nonzero node ID present in its `WithPeers` node list.
 `NewLocalServers` sets up peers and outbound configuration automatically.
 
-Call `Server.WaitForAll` before issuing application calls:
+Wait for all peers to connect before issuing application calls:
 
 ```go
-config, err := srv.WaitForAll(ctx)
-if err != nil {
+if err := srv.WaitForPeers(ctx, srv.AllPeersConnected); err != nil {
     return err
 }
 ```
 
-`WaitForAll` returns configuration errors immediately instead of waiting for peers that cannot satisfy the setup.
-It waits until every peer is connected — that is, until `ConnectedPeers()` equals `PeerConfig()`.
+`AllPeersConnected` is the condition that every peer is connected, that is, `ConnectedPeers()` holds every node of `PeerConfig()`.
 Each pair of peers shares one bidirectional stream, dialed by the pair's lower-ID peer: the outbound node for a lower-ID peer never dials and instead shares the inbound stream that peer establishes.
 Calls to a lower-ID peer return `gorums.ErrStreamDown` until that peer has connected; match it with `errors.Is`, including against a node error inside a `QuorumCallError`.
 If a shared stream later drops, the lower-ID peer that dialed it re-establishes it automatically, and calls on the sharing side return `gorums.ErrStreamDown` until it returns.
-Calling `WaitForAll` again is safe.
+Waiting again is safe.
 
-Configurations and sub-configurations retained before `WaitForAll` remain valid; the shared topology is fixed when a configuration is created.
+Configurations and sub-configurations retained before all peers connect remain valid; the shared topology is fixed when a configuration is created.
 Calls already in flight while a stream is being replaced may still fail because they are not migrated between streams.
 
 Each `*Node` reports its stream topology: `Node.IsOutbound` is true for a node reached over a stream this process opened, `Node.IsInbound` is true for a node reached over a stream the peer opened, and `Node.IsShared` is true for a node that borrows the stream its lower-ID peer dialed, which holds on the higher-ID side of each deduplicated pair.

@@ -70,8 +70,8 @@ var ErrSendStalled = stream.ErrSendStalled
 // ErrSkipNode.
 var ErrSkipNode = impl.ErrSkipNode
 
-// ErrStopped is returned by [Server.WaitForPeers], [Server.WaitForClients],
-// and [Server.WaitForAll] when the server is stopped before the condition is met.
+// ErrStopped is returned by [Server.WaitForPeers] and [Server.WaitForClients]
+// when the server is stopped before the condition is met.
 var ErrStopped = conn.ErrStopped
 
 // QuorumCallError is the error of a failed quorum call or multicast.

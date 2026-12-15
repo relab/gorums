@@ -344,33 +344,19 @@ func (s *Server) Addr() string {
 // or nil if [WithPeers] was not used. Calls on the returned [Config] reach
 // the peers over connections this server establishes; calls on the local
 // node are served in-process. With [WithStreamDedup], calls may fail with
-// [ErrStreamDown] until the peers they target have connected. Call
-// [Server.WaitForAll] first to wait for them.
+// [ErrStreamDown] until the peers they target have connected. Wait for them
+// with [Server.WaitForPeers] and [Server.AllPeersConnected].
 func (s *Server) PeerConfig() Config {
 	return s.outbound
 }
 
-// WaitForAll blocks until every peer is connected — that is, until
-// [Server.ConnectedPeers] equals [Server.PeerConfig] — then returns the peer
-// [Config].
+// AllPeersConnected reports whether connected holds every peer of
+// [Server.PeerConfig]. It is a condition for [Server.WaitForPeers], which
+// then waits until all peers are connected:
 //
-// It waits only under [WithStreamDedup]. Without stream dedup, or without
-// [WithPeers], it returns the current peer [Config] immediately (nil if
-// none), since this server dials each of its peers itself.
-func (s *Server) WaitForAll(ctx context.Context) (Config, error) {
-	cfg := s.outbound
-	if cfg == nil {
-		return nil, nil
-	}
-	if !conn.WaitForAllRequired(cfg) {
-		return cfg, nil
-	}
-	if err := s.WaitForPeers(ctx, func(connected Config) bool {
-		return connected.Size() == cfg.Size()
-	}); err != nil {
-		return nil, err
-	}
-	return cfg, nil
+//	err := srv.WaitForPeers(ctx, srv.AllPeersConnected)
+func (s *Server) AllPeersConnected(connected Config) bool {
+	return connected.Size() == s.outbound.Size()
 }
 
 // GracefulStop stops the server after it has handled every request it has
@@ -378,8 +364,8 @@ func (s *Server) WaitForAll(ctx context.Context) (Config, error) {
 // includes one-way requests, requests that peers sent on streams that this
 // server dialed, and calls that the server sent to its own node.
 //
-// GracefulStop first unblocks [Server.WaitForPeers], [Server.WaitForClients],
-// and [Server.WaitForAll] with [ErrStopped]. It then refuses new streams, tells
+// GracefulStop first unblocks [Server.WaitForPeers] and
+// [Server.WaitForClients] with [ErrStopped]. It then refuses new streams, tells
 // clients to stop sending, and stops sending on the streams that it dialed. A
 // two-way call on a stream whose replying side has stopped sending fails with
 // [ErrStreamDown].
@@ -397,14 +383,13 @@ func (s *Server) GracefulStop() {
 }
 
 // Stop stops the server immediately and releases its resources. It unblocks any
-// [Server.WaitForPeers], [Server.WaitForClients], and [Server.WaitForAll]
-// callers, stops the gRPC server, closes the listener owned by
-// [Server.Serve], [Server.ListenAndServe], or [NewLocalServers], and closes the
-// peer [Config]. It stops without waiting for in-flight RPCs, since one-way
-// methods do not respond. Stop is safe to call before serving starts, and safe
-// to call more than once.
+// [Server.WaitForPeers] and [Server.WaitForClients] callers, stops the gRPC
+// server, closes the listener owned by [Server.Serve], [Server.ListenAndServe],
+// or [NewLocalServers], and closes the peer [Config]. It stops without waiting
+// for in-flight RPCs, since one-way methods do not respond. Stop is safe to call
+// before serving starts, and safe to call more than once.
 func (s *Server) Stop() {
-	// Unblock any WaitForPeers / WaitForClients / WaitForAll callers.
+	// Unblock any WaitForPeers / WaitForClients callers.
 	s.im.Close()
 	s.grpcServer.Stop()
 	s.mu.Lock()

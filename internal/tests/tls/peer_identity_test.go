@@ -336,8 +336,8 @@ func TestPeerIdentityReadyAfterRefusal(t *testing.T) {
 		if !gorumstest.WaitUntil(t, 3*time.Second, func() bool { return accepted.Load() >= cycle }) {
 			t.Fatalf("accepted %d streams; want at least %d", accepted.Load(), cycle)
 		}
-		if _, err := observer.WaitForAll(gorumstest.Context(t, time.Second)); err != nil {
-			t.Fatalf("idle stream %d: WaitForAll = %v (accepted %d streams)", cycle, err, accepted.Load())
+		if err := observer.WaitForPeers(gorumstest.Context(t, time.Second), observer.AllPeersConnected); err != nil {
+			t.Fatalf("idle stream %d: WaitForPeers = %v (accepted %d streams)", cycle, err, accepted.Load())
 		}
 	}
 	if got := calls[0].Load() + calls[1].Load(); got != 0 {

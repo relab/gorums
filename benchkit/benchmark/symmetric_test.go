@@ -121,8 +121,9 @@ func TestSetupSymmetricServersAppliesAllServerOptions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for _, p := range target {
-		if _, err := p.Server().WaitForAll(ctx); err != nil {
-			t.Fatalf("WaitForAll: %v", err)
+		srv := p.Server()
+		if err := srv.WaitForPeers(ctx, srv.AllPeersConnected); err != nil {
+			t.Fatalf("WaitForPeers: %v", err)
 		}
 	}
 

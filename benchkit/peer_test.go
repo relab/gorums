@@ -200,7 +200,7 @@ func TestPeerBarrierTimeout(t *testing.T) {
 
 // TestPeerAwaitReady verifies that [Peer.AwaitReady] passes in both stream
 // modes, and that every peer then has every peer in its connected view. In
-// dedup mode it passes without a prior [gorums.Server.WaitForAll], and the
+// dedup mode it passes without first waiting for all peers, and the
 // lower-ID peers of node 3 then use shared inbound streams.
 func TestPeerAwaitReady(t *testing.T) {
 	for _, mode := range streamModes {
