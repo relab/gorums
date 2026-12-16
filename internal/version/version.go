@@ -10,7 +10,7 @@ import (
 // The release guide describes how to change them when cutting a release.
 const (
 	Major      = 0
-	Minor      = 14
+	Minor      = 15
 	Patch      = 0
 	PreRelease = ""
 )
