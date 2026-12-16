@@ -124,7 +124,7 @@ func isZeroValue(f *flag.Flag) bool {
 	} else {
 		z = reflect.Zero(typ)
 	}
-	zero, ok := z.Interface().(flag.Value)
+	zero, ok := reflect.TypeAssert[flag.Value](z)
 	return ok && f.DefValue == zero.String()
 }
 
