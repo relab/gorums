@@ -11,7 +11,7 @@ inputs:
       default is the version that generated the committed .pb.go files, so
       code that a workflow regenerates matches them.
     required: false
-    default: "36.2"
+    default: "37.0"
 runs:
   using: composite
   steps:
@@ -22,15 +22,15 @@ runs:
       run: |
         # SHA-256 digests published in the release metadata of each asset.
         case "$PROTOC_VERSION/$RUNNER_OS-$RUNNER_ARCH" in
-          36.2/Linux-X64)
+          37.0/Linux-X64)
             asset="linux-x86_64"
-            sha256="121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278" ;;
-          36.2/Linux-ARM64)
+            sha256="afa8f4004b4c8f446c03359258f6819d57bf061e6a92d5d52b42949a28c6ba88" ;;
+          37.0/Linux-ARM64)
             asset="linux-aarch_64"
-            sha256="8b8f18bd2b30346efbc698dd5a73dd7c805f3ef8380f6dfc95c768f3f1852f6a" ;;
-          36.2/macOS-*)
+            sha256="65c266336ad9eaa4ba9eea385ba33f226286dedb04f299bc428f359bafa78460" ;;
+          37.0/macOS-*)
             asset="osx-universal_binary"
-            sha256="83d0dc80672f53486f54299bca6177159f9cad1fd54d4d3143eeea53c4423e1b" ;;
+            sha256="98cdf5b2aabb6f02648b21e2940faca114997da183c758411000654990d60fce" ;;
           *) echo "no pinned digest for protoc $PROTOC_VERSION on $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
         esac
         dest="$RUNNER_TEMP/protoc"
