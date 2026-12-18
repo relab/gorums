@@ -1677,6 +1677,26 @@ func NoFooAllowedInterceptor[T interface{ GetKey() string }](ctx gorums.ServerCo
 }
 ```
 
+#### Running a Handler Without Interceptors
+
+`Server.Handler` returns the handler registered for a method, without the server's interceptors.
+An application uses it to run a method's handler outside a call.
+For example, a replicated state machine can use an interceptor to submit each request to a replication protocol.
+Each replica then runs the handler for every request that the protocol orders, also for requests that it never received from a client.
+The caller provides the handler's arguments: a `ServerContext` with only its `Context` set, and a `Message` with only its `Proto` set.
+
+```go
+handler, ok := srv.Handler("proto.Storage.ReadQC")
+if !ok {
+    return fmt.Errorf("no handler for proto.Storage.ReadQC")
+}
+err := handler(gorums.ServerContext{Context: ctx}, &gorums.Message{Proto: req}, func(resp proto.Message) {
+    // use the response
+})
+```
+
+Register all handlers before the server starts, as for calls.
+
 ## Server Configuration Callbacks
 
 Two server options expose hooks that fire at connection or configuration change time.

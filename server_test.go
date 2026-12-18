@@ -117,6 +117,46 @@ func TestServerInterceptorsChain(t *testing.T) {
 	}
 }
 
+// TestServerHandler verifies that Handler returns the registered handler
+// without the server's interceptors, so that an application can run a
+// method's handler outside a call, and that it reports an unknown method.
+func TestServerHandler(t *testing.T) {
+	var intercepted atomic.Bool
+	s := gorums.NewServer(gorums.WithServerInterceptors(
+		func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+			intercepted.Store(true)
+			return next(ctx, in, send)
+		},
+	))
+	t.Cleanup(s.Stop)
+	s.RegisterHandler(mock.TestMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
+		send(pb.String("handled-" + in.As[*pb.StringValue]().GetValue()))
+		return nil
+	})
+
+	handler, ok := s.Handler(mock.TestMethod)
+	if !ok {
+		t.Fatalf("Handler(%q) reports no handler, want the registered handler", mock.TestMethod)
+	}
+	var got proto.Message
+	err := handler(gorums.ServerContext{Context: t.Context()}, &gorums.Message{Proto: pb.String("x")}, func(resp proto.Message) {
+		got = resp
+	})
+	if err != nil {
+		t.Fatalf("handler returned error: %v", err)
+	}
+	if resp, _ := got.(*pb.StringValue); resp.GetValue() != "handled-x" {
+		t.Errorf("handler sent %v, want %q", got, "handled-x")
+	}
+	if intercepted.Load() {
+		t.Error("the interceptor ran, want the handler without the server's interceptors")
+	}
+
+	if _, ok := s.Handler("unknown.Service.Method"); ok {
+		t.Error("Handler reports a handler for an unknown method")
+	}
+}
+
 // TestServerInterceptorsStream verifies that streamed responses pass through
 // the send callbacks of the interceptor chain before they reach the client.
 func TestServerInterceptorsStream(t *testing.T) {

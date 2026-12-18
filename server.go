@@ -46,7 +46,8 @@ type (
 type Server struct {
 	srv          *stream.Server
 	grpcServer   *grpc.Server
-	handlers     map[string]Handler
+	handlers     map[string]Handler // registered handlers, wrapped in the interceptors
+	registered   map[string]Handler // registered handlers, without the interceptors
 	interceptors []ServerInterceptor
 	logger       *log.Logger // logs programming errors in handlers; never nil
 	im           *conn.InboundManager
@@ -143,6 +144,7 @@ func newServer(opts ...ServerOption) (*Server, error) {
 	s := &Server{
 		grpcServer:   grpc.NewServer(serverOpts.grpcOpts...),
 		handlers:     make(map[string]Handler),
+		registered:   make(map[string]Handler),
 		interceptors: serverOpts.interceptors,
 		logger:       serverOpts.logger,
 		listenAddr:   listenAddr(serverOpts.self),
@@ -189,7 +191,19 @@ func (s *Server) newPeerConfig(nodes NodeSource, dialOpts []DialOption) (Config,
 // server's interceptors wrap the handler. Applications can use it to
 // register handlers for back-channel calls.
 func (s *Server) RegisterHandler(method string, handler Handler) {
+	s.registered[method] = handler
 	s.handlers[method] = chainInterceptors(handler, s.interceptors...)
+}
+
+// Handler returns the handler registered for method, without the server's
+// interceptors, and reports whether a handler is registered for method.
+// An application calls it to run a method's handler outside a call, for
+// example to apply a request that a replication protocol has ordered. The
+// caller provides the handler's arguments: a [ServerContext] with only its
+// Context set, and a [Message] with only its Proto set.
+func (s *Server) Handler(method string) (Handler, bool) {
+	handler, ok := s.registered[method]
+	return handler, ok
 }
 
 // chainInterceptors composes the provided interceptors around the final Handler and
