@@ -22,10 +22,19 @@ message Message {
   google.rpc.Status      status         = 3; // status of an invocation (for responses)
   repeated MetadataEntry entry          = 4; // per message client-generated metadata
   bytes                  payload        = 5; // serialized application message
-  uint32                 receiver_id    = 6; // ID of the server that received the request; set only by gorums.Message.MarshalRequest
 }
 
 // MetadataEntry is a key-value pair for Metadata entries.
+// StoredRequest is the form in which gorums.Message.MarshalRequest stores a
+// request: its method, metadata, and payload, without the message ID and status
+// of the call that carried it, and with the ID of the server that received it.
+message StoredRequest {
+  string                 method      = 1; // method name to invoke on the server
+  repeated MetadataEntry entry       = 2; // per message client-generated metadata
+  bytes                  payload     = 3; // serialized application message
+  uint32                 receiver_id = 4; // ID of the server that received the request; 0 if none did
+}
+
 message MetadataEntry {
   string key   = 1;
   // gRPC metadata values for -bin keys carry arbitrary bytes in Go strings.

@@ -30,7 +30,6 @@ type Message struct {
 	xxx_hidden_Status       *status.Status         `protobuf:"bytes,3,opt,name=status"`
 	xxx_hidden_Entry        *[]*MetadataEntry      `protobuf:"bytes,4,rep,name=entry"`
 	xxx_hidden_Payload      []byte                 `protobuf:"bytes,5,opt,name=payload"`
-	xxx_hidden_ReceiverId   uint32                 `protobuf:"varint,6,opt,name=receiver_id,json=receiverId"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -97,13 +96,6 @@ func (x *Message) GetPayload() []byte {
 	return nil
 }
 
-func (x *Message) GetReceiverId() uint32 {
-	if x != nil {
-		return x.xxx_hidden_ReceiverId
-	}
-	return 0
-}
-
 func (x *Message) SetMessageSeqNo(v uint64) {
 	x.xxx_hidden_MessageSeqNo = v
 }
@@ -127,10 +119,6 @@ func (x *Message) SetPayload(v []byte) {
 	x.xxx_hidden_Payload = v
 }
 
-func (x *Message) SetReceiverId(v uint32) {
-	x.xxx_hidden_ReceiverId = v
-}
-
 func (x *Message) HasStatus() bool {
 	if x == nil {
 		return false
@@ -150,7 +138,6 @@ type Message_builder struct {
 	Status       *status.Status
 	Entry        []*MetadataEntry
 	Payload      []byte
-	ReceiverId   uint32
 }
 
 func (b0 Message_builder) Build() *Message {
@@ -162,11 +149,117 @@ func (b0 Message_builder) Build() *Message {
 	x.xxx_hidden_Status = b.Status
 	x.xxx_hidden_Entry = &b.Entry
 	x.xxx_hidden_Payload = b.Payload
-	x.xxx_hidden_ReceiverId = b.ReceiverId
 	return m0
 }
 
 // MetadataEntry is a key-value pair for Metadata entries.
+// StoredRequest is the form in which gorums.Message.MarshalRequest stores a
+// request: its method, metadata, and payload, without the message ID and status
+// of the call that carried it, and with the ID of the server that received it.
+type StoredRequest struct {
+	state                 protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Method     string                 `protobuf:"bytes,1,opt,name=method"`
+	xxx_hidden_Entry      *[]*MetadataEntry      `protobuf:"bytes,2,rep,name=entry"`
+	xxx_hidden_Payload    []byte                 `protobuf:"bytes,3,opt,name=payload"`
+	xxx_hidden_ReceiverId uint32                 `protobuf:"varint,4,opt,name=receiver_id,json=receiverId"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *StoredRequest) Reset() {
+	*x = StoredRequest{}
+	mi := &file_internal_stream_stream_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StoredRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StoredRequest) ProtoMessage() {}
+
+func (x *StoredRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_stream_stream_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *StoredRequest) GetMethod() string {
+	if x != nil {
+		return x.xxx_hidden_Method
+	}
+	return ""
+}
+
+func (x *StoredRequest) GetEntry() []*MetadataEntry {
+	if x != nil {
+		if x.xxx_hidden_Entry != nil {
+			return *x.xxx_hidden_Entry
+		}
+	}
+	return nil
+}
+
+func (x *StoredRequest) GetPayload() []byte {
+	if x != nil {
+		return x.xxx_hidden_Payload
+	}
+	return nil
+}
+
+func (x *StoredRequest) GetReceiverId() uint32 {
+	if x != nil {
+		return x.xxx_hidden_ReceiverId
+	}
+	return 0
+}
+
+func (x *StoredRequest) SetMethod(v string) {
+	x.xxx_hidden_Method = v
+}
+
+func (x *StoredRequest) SetEntry(v []*MetadataEntry) {
+	x.xxx_hidden_Entry = &v
+}
+
+func (x *StoredRequest) SetPayload(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Payload = v
+}
+
+func (x *StoredRequest) SetReceiverId(v uint32) {
+	x.xxx_hidden_ReceiverId = v
+}
+
+type StoredRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Method     string
+	Entry      []*MetadataEntry
+	Payload    []byte
+	ReceiverId uint32
+}
+
+func (b0 StoredRequest_builder) Build() *StoredRequest {
+	m0 := &StoredRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Method = b.Method
+	x.xxx_hidden_Entry = &b.Entry
+	x.xxx_hidden_Payload = b.Payload
+	x.xxx_hidden_ReceiverId = b.ReceiverId
+	return m0
+}
+
 type MetadataEntry struct {
 	state            protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Key   string                 `protobuf:"bytes,1,opt,name=key"`
@@ -177,7 +270,7 @@ type MetadataEntry struct {
 
 func (x *MetadataEntry) Reset() {
 	*x = MetadataEntry{}
-	mi := &file_internal_stream_stream_proto_msgTypes[1]
+	mi := &file_internal_stream_stream_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -189,7 +282,7 @@ func (x *MetadataEntry) String() string {
 func (*MetadataEntry) ProtoMessage() {}
 
 func (x *MetadataEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_stream_stream_proto_msgTypes[1]
+	mi := &file_internal_stream_stream_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -243,14 +336,18 @@ var File_internal_stream_stream_proto protoreflect.FileDescriptor
 
 const file_internal_stream_stream_proto_rawDesc = "" +
 	"\n" +
-	"\x1cinternal/stream/stream.proto\x12\x06stream\x1a\x17google/rpc/status.proto\"\xdb\x01\n" +
+	"\x1cinternal/stream/stream.proto\x12\x06stream\x1a\x17google/rpc/status.proto\"\xba\x01\n" +
 	"\aMessage\x12$\n" +
 	"\x0emessage_seq_no\x18\x01 \x01(\x04R\fmessageSeqNo\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12*\n" +
 	"\x06status\x18\x03 \x01(\v2\x12.google.rpc.StatusR\x06status\x12+\n" +
 	"\x05entry\x18\x04 \x03(\v2\x15.stream.MetadataEntryR\x05entry\x12\x18\n" +
-	"\apayload\x18\x05 \x01(\fR\apayload\x12\x1f\n" +
-	"\vreceiver_id\x18\x06 \x01(\rR\n" +
+	"\apayload\x18\x05 \x01(\fR\apayload\"\x8f\x01\n" +
+	"\rStoredRequest\x12\x16\n" +
+	"\x06method\x18\x01 \x01(\tR\x06method\x12+\n" +
+	"\x05entry\x18\x02 \x03(\v2\x15.stream.MetadataEntryR\x05entry\x12\x18\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\x12\x1f\n" +
+	"\vreceiver_id\x18\x04 \x01(\rR\n" +
 	"receiverId\">\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1b\n" +
@@ -259,22 +356,24 @@ const file_internal_stream_stream_proto_rawDesc = "" +
 	"\n" +
 	"NodeStream\x12\x0f.stream.Message\x1a\x0f.stream.Message(\x010\x01B.Z'github.com/relab/gorums/internal/stream\x92\x03\x02\b\x02b\beditionsp\xe8\a"
 
-var file_internal_stream_stream_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_internal_stream_stream_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_internal_stream_stream_proto_goTypes = []any{
 	(*Message)(nil),       // 0: stream.Message
-	(*MetadataEntry)(nil), // 1: stream.MetadataEntry
-	(*status.Status)(nil), // 2: google.rpc.Status
+	(*StoredRequest)(nil), // 1: stream.StoredRequest
+	(*MetadataEntry)(nil), // 2: stream.MetadataEntry
+	(*status.Status)(nil), // 3: google.rpc.Status
 }
 var file_internal_stream_stream_proto_depIdxs = []int32{
-	2, // 0: stream.Message.status:type_name -> google.rpc.Status
-	1, // 1: stream.Message.entry:type_name -> stream.MetadataEntry
-	0, // 2: stream.Gorums.NodeStream:input_type -> stream.Message
-	0, // 3: stream.Gorums.NodeStream:output_type -> stream.Message
-	3, // [3:4] is the sub-list for method output_type
-	2, // [2:3] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	3, // 0: stream.Message.status:type_name -> google.rpc.Status
+	2, // 1: stream.Message.entry:type_name -> stream.MetadataEntry
+	2, // 2: stream.StoredRequest.entry:type_name -> stream.MetadataEntry
+	0, // 3: stream.Gorums.NodeStream:input_type -> stream.Message
+	0, // 4: stream.Gorums.NodeStream:output_type -> stream.Message
+	4, // [4:5] is the sub-list for method output_type
+	3, // [3:4] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_internal_stream_stream_proto_init() }
@@ -288,7 +387,7 @@ func file_internal_stream_stream_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_stream_stream_proto_rawDesc), len(file_internal_stream_stream_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

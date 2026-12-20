@@ -70,13 +70,21 @@ func NewResponse(in *Message, resp proto.Message, err error) *Message {
 	return out
 }
 
-// AppendToIncomingContext appends client-specific metadata from the [Message] proto message
+// AppendToIncomingContext returns ctx with the metadata entries of msg
+// appended to its incoming metadata, as a server handler gets them. It is a
+// function so that gorums.Message, which embeds Message, keeps it out of its
+// method set.
+func AppendToIncomingContext(ctx context.Context, msg *Message) context.Context {
+	return msg.appendToIncomingContext(ctx)
+}
+
+// appendToIncomingContext appends client-specific metadata from the [Message] proto message
 // to the incoming gRPC context, allowing server implementations to extract and use said
 // metadata directly from the server method's context. It never modifies ctx's own metadata,
 // and it returns ctx unchanged when the message has no metadata entries.
 //
 // This method is intended for Gorums internal use.
-func (x *Message) AppendToIncomingContext(ctx context.Context) context.Context {
+func (x *Message) appendToIncomingContext(ctx context.Context) context.Context {
 	entries := x.GetEntry()
 	if len(entries) == 0 {
 		return ctx

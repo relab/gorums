@@ -1,6 +1,7 @@
 package gorums_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/relab/gorums"
@@ -163,5 +164,17 @@ func TestMessageMarshalRequestUsesProto(t *testing.T) {
 	}
 	if v := got.As[*pb.StringValue]().GetValue(); v != "normalized" {
 		t.Errorf("decoded request value = %q, want %q", v, "normalized")
+	}
+}
+
+// TestMessageMethodSet checks that Message, which embeds the wire message,
+// gains none of the runtime's internal helpers or fields as methods: an
+// application could call them, and they would become part of Gorums' API.
+func TestMessageMethodSet(t *testing.T) {
+	typ := reflect.TypeFor[*gorums.Message]()
+	for _, name := range []string{"AppendToIncomingContext", "GetReceiverId", "SetReceiverId"} {
+		if _, ok := typ.MethodByName(name); ok {
+			t.Errorf("gorums.Message has method %s, want none", name)
+		}
 	}
 }

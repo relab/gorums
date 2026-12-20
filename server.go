@@ -289,7 +289,7 @@ func (s *Server) Apply(ctx context.Context, req *Message) (proto.Message, error)
 		call.in.Proto = msg
 	}
 	srvCtx := ServerContext{
-		Context:    req.AppendToIncomingContext(ctx),
+		Context:    stream.AppendToIncomingContext(ctx, req.Message),
 		senderID:   req.receiver,
 		receivedAt: time.Now(),
 		srv:        s,

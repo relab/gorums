@@ -65,12 +65,12 @@ func (m *Message) MarshalRequest() ([]byte, error) {
 			return nil, fmt.Errorf("gorums: marshal request: %w", err)
 		}
 	}
-	wire := &stream.Message{}
-	wire.SetMethod(m.GetMethod())
-	wire.SetPayload(payload)
-	wire.SetEntry(m.GetEntry())
-	wire.SetReceiverId(m.receiver)
-	return proto.Marshal(wire)
+	stored := &stream.StoredRequest{}
+	stored.SetMethod(m.GetMethod())
+	stored.SetEntry(m.GetEntry())
+	stored.SetPayload(payload)
+	stored.SetReceiverId(m.receiver)
+	return proto.Marshal(stored)
 }
 
 // UnmarshalRequest decodes a request from the wire form that
@@ -79,13 +79,17 @@ func (m *Message) MarshalRequest() ([]byte, error) {
 // data is not a request, or if no registered method has the request's method
 // name.
 func UnmarshalRequest(data []byte) (*Message, error) {
-	wire := &stream.Message{}
-	if err := proto.Unmarshal(data, wire); err != nil {
+	stored := &stream.StoredRequest{}
+	if err := proto.Unmarshal(data, stored); err != nil {
 		return nil, err
 	}
+	wire := &stream.Message{}
+	wire.SetMethod(stored.GetMethod())
+	wire.SetEntry(stored.GetEntry())
+	wire.SetPayload(stored.GetPayload())
 	msg, err := impl.UnmarshalRequest(wire)
 	if err != nil {
 		return nil, err
 	}
-	return &Message{Proto: msg, Message: wire, receiver: wire.GetReceiverId()}, nil
+	return &Message{Proto: msg, Message: wire, receiver: stored.GetReceiverId()}, nil
 }
