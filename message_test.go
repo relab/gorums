@@ -57,10 +57,10 @@ func TestMessageAs(t *testing.T) {
 	}
 }
 
-// TestRequestRoundTrip checks that a request survives MarshalRequest and
+// TestMessageRequestRoundTrip checks that a request survives MarshalRequest and
 // UnmarshalRequest with its method, message, and metadata, and without the
 // message ID of the call that carried it.
-func TestRequestRoundTrip(t *testing.T) {
+func TestMessageRequestRoundTrip(t *testing.T) {
 	ctx := metadata.AppendToOutgoingContext(t.Context(), "k", "v")
 	msg := pb.String("x")
 	req, err := gorums.NewRequest(ctx, mock.TestMethod, msg)
@@ -97,9 +97,9 @@ func TestRequestRoundTrip(t *testing.T) {
 	}
 }
 
-// TestUnmarshalRequestRejects checks that UnmarshalRequest returns an error
+// TestMessageUnmarshalRequestRejects checks that UnmarshalRequest returns an error
 // for bytes that are not a request, and for a method that is not registered.
-func TestUnmarshalRequestRejects(t *testing.T) {
+func TestMessageUnmarshalRequestRejects(t *testing.T) {
 	unknown, err := gorums.NewRequest(t.Context(), "unknown.Service.Method", pb.String("x"))
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
@@ -124,9 +124,9 @@ func TestUnmarshalRequestRejects(t *testing.T) {
 	}
 }
 
-// TestMarshalRequestWithoutWireMessage checks that a message built without a
+// TestMessageMarshalRequestWithoutWireMessage checks that a message built without a
 // wire message cannot be marshaled as a request, since it has no method.
-func TestMarshalRequestWithoutWireMessage(t *testing.T) {
+func TestMessageMarshalRequestWithoutWireMessage(t *testing.T) {
 	tests := []struct {
 		name string
 		msg  *gorums.Message
