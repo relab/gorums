@@ -35,9 +35,10 @@ func (m *Message) As[T proto.Message]() T {
 }
 
 // NewRequest returns a request for method with msg, as a client would send it:
-// its metadata is the outgoing metadata of ctx. A test can pass the request
-// to a handler or interceptor, which then sees the method and metadata as in
-// a call that a server received.
+// its metadata is the outgoing metadata of ctx. A test can run the request with
+// [Server.Apply], whose handler then gets the method and metadata as in a call
+// that a server received. A handler or interceptor that a test calls directly
+// gets the metadata only from the request's entries, not from its context.
 func NewRequest(ctx context.Context, method string, msg proto.Message) (*Message, error) {
 	wire, err := stream.NewRequest(ctx, 0, method, msg)
 	if err != nil {
@@ -73,11 +74,12 @@ func (m *Message) MarshalRequest() ([]byte, error) {
 	return proto.Marshal(stored)
 }
 
-// UnmarshalRequest decodes a request from the wire form that
-// [Message.MarshalRequest] returns. It also decodes the request's proto
-// message, by the input type of the request's method. It returns an error if
-// data is not a request, or if no registered method has the request's method
-// name.
+// UnmarshalRequest decodes a request from its wire form. The wire form is what
+// [Message.MarshalRequest] returns. UnmarshalRequest also decodes the request's
+// proto message, by the input type of the request's method. It returns an error
+// if data is not a request, or if the request's method is not in the protobuf
+// registry, which holds the methods of the generated packages that the program
+// imports.
 func UnmarshalRequest(data []byte) (*Message, error) {
 	stored := &stream.StoredRequest{}
 	if err := proto.Unmarshal(data, stored); err != nil {

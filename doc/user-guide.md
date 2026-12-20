@@ -501,6 +501,7 @@ So `time.Since(ctx.ReceivedAt())` at the start of a handler is the time that the
 A protocol that compares the arrival time of a message with a deadline reads `ReceivedAt`, not `time.Now`, so that a slow handler does not make a correct peer look late.
 A server interceptor reads the same value.
 A request that a server sends to itself has the time at which the call queued it.
+A request that `Server.Apply` runs has the time of the call to Apply; see [Applying a Request](#applying-a-request).
 When the request queue of the stream is full, the server reads later requests only after room opens, so their time is the read time; `WithServerRecvQueue` sets the queue size.
 A handler that waits for a reply before `Release` keeps the next request waiting.
 If the sender fills the stream's dispatch queue in the meantime, the wait lasts until the context ends; see [Send Queue Capacity and Backpressure](#send-queue-capacity-and-backpressure).
@@ -1683,12 +1684,12 @@ A server can turn a request that it received into bytes, and decode the bytes ba
 An application uses this to store, order, or forward requests.
 For example, a replicated state machine stores each request in its log.
 
-* `Message.MarshalRequest` returns the wire form of a request: its method, its proto message, and its metadata.
+* `Message.MarshalRequest` returns the wire form of a request: its method, its proto message, its metadata, and the ID of the server that received it.
   It marshals the request's current `Proto`, so a change that an earlier interceptor made to the request is kept.
   The wire form leaves out the message ID and the status of the call that carried the request.
 * `gorums.UnmarshalRequest` decodes the wire form.
   It also decodes the request's proto message, by the input type of the request's method.
-  It returns an error if the bytes are not a request, or if no registered method has the request's method name.
+  It returns an error if the bytes are not a request, or if the request's method is not in the protobuf registry, which holds the methods of the generated packages that the program imports.
 * `gorums.NewRequest` builds a request from a method, a proto message, and the outgoing metadata of a context, as a client would send it.
 
 An interceptor can store each request of a method:
@@ -1708,13 +1709,23 @@ func storeRequests(log *requestLog) gorums.ServerInterceptor {
 
 `MarshalRequest` returns an error for a `Message` that holds only its `Proto`, since it has no method.
 
+The metadata in the wire form is the request's own metadata, which the client set in the call's outgoing context.
+The wire form leaves out the metadata that a client sends once for its whole stream with `gorums.WithMetadata`.
+A handler that reads stream metadata finds it in a call, but not when `Server.Apply` runs the request.
+
 `NewRequest` also helps tests.
-A test can build a request whose method and metadata are set, and pass it straight to a handler or an interceptor:
+A test can build a request whose method and metadata are set, and run it with `Server.Apply`, which gives the handler the metadata as incoming metadata:
 
 ```go
 ctx := metadata.AppendToOutgoingContext(t.Context(), "client-id", "c1")
 req, err := gorums.NewRequest(ctx, "proto.Storage.ReadQC", &pb.ReadRequest{Key: "x"})
+if err != nil {
+    t.Fatal(err)
+}
+resp, err := srv.Apply(t.Context(), req)
 ```
+
+A handler or interceptor that a test calls directly with the request finds the metadata only in `in.GetEntry()`, not in its context.
 
 #### Applying a Request
 
@@ -1760,6 +1771,7 @@ The handler gets the request, and a `ServerContext` as for a call:
 * `SenderID` returns the ID of the server that received the request, as `MarshalRequest` recorded it.
   This is the last hop, as for nested calls; see [Finding the Sender of a Request](#finding-the-sender-of-a-request).
   A request that no server received, such as one from `NewRequest`, has `SenderID` 0.
+  A handler that admits requests by `SenderID` therefore admits a request that Apply runs when it admits the server that received the request, whoever the original client was.
 * `ReceivedAt` returns the time of the call to Apply.
 * `Release` does nothing, since no stream waits.
 * `PeerConfig` and the other accessors work as for a call.

@@ -139,8 +139,9 @@ func newServer(opts ...ServerOption) (*Server, error) {
 		}
 	}
 	// Allocate s first so it can serve as the self-node handler for the [conn.InboundManager].
-	// HandleRequest only accesses s.handlers, s.interceptors, and s.logger, which are
-	// set below before NewInboundManager is called, so the reference is safe to pass.
+	// HandleRequest accesses s.handlers, s.interceptors, and s.logger, which are set
+	// below before NewInboundManager is called, and s.im through NodeID, which is set
+	// before the server serves a request, so the reference is safe to pass.
 	s := &Server{
 		grpcServer:   grpc.NewServer(serverOpts.grpcOpts...),
 		handlers:     make(map[string]Handler),
@@ -252,8 +253,8 @@ func (s *Server) HandleRequest(ctx context.Context, senderID ID, reqMsg *stream.
 // Apply runs the handler registered for req's method, as for a call that the
 // server received, and returns the handler's first response, or its error. An
 // application uses Apply to run a request that it stored or ordered, for
-// example a request that a replication protocol decided. It decodes the
-// request with [UnmarshalRequest].
+// example a request that a replication protocol decided. The request usually
+// comes from [UnmarshalRequest], or in a test from [NewRequest].
 //
 // Apply runs the handler without the server's interceptors. They ran on the
 // server that received the request, and running them again would run an
@@ -548,7 +549,8 @@ func (ctx *ServerContext) SenderID() ID {
 
 // ReceivedAt returns the time at which this server read the request from its
 // stream. Use time.Since(ctx.ReceivedAt()) to get the time that the request
-// waited for earlier requests of the same stream.
+// waited for earlier requests of the same stream. For a request that
+// [Server.Apply] runs, it returns the time of the call to Apply.
 func (ctx *ServerContext) ReceivedAt() time.Time {
 	return ctx.receivedAt
 }
@@ -569,7 +571,8 @@ func (ctx *ServerContext) ReceivedAt() time.Time {
 // after Release may overtake the same call from the next request's handler. A
 // reply that the handler waits for before Release arrives only while the
 // stream's dispatch queue has room (see [WithServerRecvQueue]). It is safe to call
-// Release multiple times.
+// Release multiple times. For a request that [Server.Apply] runs, Release returns
+// at once, since no stream waits for the handler.
 func (ctx *ServerContext) Release() {
 	if ctx.release != nil {
 		ctx.release()
