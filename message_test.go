@@ -5,6 +5,9 @@ import (
 
 	"github.com/relab/gorums"
 	"github.com/relab/gorums/cmd/protoc-gen-gorums/dev"
+	"github.com/relab/gorums/internal/testutils/mock"
+	"google.golang.org/grpc/metadata"
+	pb "google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 func TestMessageAs(t *testing.T) {
@@ -49,6 +52,92 @@ func TestMessageAs(t *testing.T) {
 			}
 			if got := req.GetResult(); got != tc.wantResult {
 				t.Errorf("GetResult() = %d, want %d", got, tc.wantResult)
+			}
+		})
+	}
+}
+
+// TestRequestRoundTrip checks that a request survives MarshalRequest and
+// UnmarshalRequest with its method, message, and metadata, and without the
+// message ID of the call that carried it.
+func TestRequestRoundTrip(t *testing.T) {
+	ctx := metadata.AppendToOutgoingContext(t.Context(), "k", "v")
+	msg := pb.String("x")
+	req, err := gorums.NewRequest(ctx, mock.TestMethod, msg)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	if got := req.GetMethod(); got != mock.TestMethod {
+		t.Errorf("NewRequest: method = %q, want %q", got, mock.TestMethod)
+	}
+	if req.Proto != msg {
+		t.Errorf("NewRequest: Proto = %v, want the message passed in", req.Proto)
+	}
+
+	data, err := req.MarshalRequest()
+	if err != nil {
+		t.Fatalf("MarshalRequest: %v", err)
+	}
+	got, err := gorums.UnmarshalRequest(data)
+	if err != nil {
+		t.Fatalf("UnmarshalRequest: %v", err)
+	}
+	if m := got.GetMethod(); m != mock.TestMethod {
+		t.Errorf("method = %q, want %q", m, mock.TestMethod)
+	}
+	if v := got.As[*pb.StringValue]().GetValue(); v != "x" {
+		t.Errorf("message value = %q, want %q", v, "x")
+	}
+	entries := got.GetEntry()
+	if len(entries) != 1 || entries[0].GetKey() != "k" || entries[0].GetValue() != "v" {
+		t.Errorf("metadata entries = %v, want one entry k=v", entries)
+	}
+	if seq := got.GetMessageSeqNo(); seq != 0 {
+		t.Errorf("message ID = %d, want 0", seq)
+	}
+}
+
+// TestUnmarshalRequestRejects checks that UnmarshalRequest returns an error
+// for bytes that are not a request, and for a method that is not registered.
+func TestUnmarshalRequestRejects(t *testing.T) {
+	unknown, err := gorums.NewRequest(t.Context(), "unknown.Service.Method", pb.String("x"))
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	unknownData, err := unknown.MarshalRequest()
+	if err != nil {
+		t.Fatalf("MarshalRequest: %v", err)
+	}
+	tests := []struct {
+		name string
+		data []byte
+	}{
+		{name: "NotARequest", data: []byte{0xff, 0xff}},
+		{name: "UnknownMethod", data: unknownData},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := gorums.UnmarshalRequest(tc.data); err == nil {
+				t.Error("UnmarshalRequest returned no error")
+			}
+		})
+	}
+}
+
+// TestMarshalRequestWithoutWireMessage checks that a message built without a
+// wire message cannot be marshaled as a request, since it has no method.
+func TestMarshalRequestWithoutWireMessage(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  *gorums.Message
+	}{
+		{name: "Nil", msg: nil},
+		{name: "OnlyProto", msg: &gorums.Message{Proto: pb.String("x")}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := tc.msg.MarshalRequest(); err == nil {
+				t.Error("MarshalRequest returned no error")
 			}
 		})
 	}

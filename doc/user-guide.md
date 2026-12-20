@@ -1697,6 +1697,44 @@ err := handler(gorums.ServerContext{Context: ctx}, &gorums.Message{Proto: req}, 
 
 Register all handlers before the server starts, as for calls.
 
+#### Requests as Data
+
+A server can turn a request that it received into bytes, and decode the bytes back into a request later.
+An application uses this to store, order, or forward requests.
+For example, a replicated state machine stores each request in its log.
+
+* `Message.MarshalRequest` returns the wire form of a request: its method, payload, and metadata.
+  The wire form leaves out the message ID and the status of the call that carried the request.
+* `gorums.UnmarshalRequest` decodes the wire form.
+  It also decodes the request's proto message, by the input type of the request's method.
+  It returns an error if the bytes are not a request, or if no registered method has the request's method name.
+* `gorums.NewRequest` builds a request from a method, a proto message, and the outgoing metadata of a context, as a client would send it.
+
+An interceptor can store each request of a method:
+
+```go
+func storeRequests(log *requestLog) gorums.ServerInterceptor {
+    return func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+        data, err := in.MarshalRequest()
+        if err != nil {
+            return err
+        }
+        log.append(data)
+        return next(ctx, in, send)
+    }
+}
+```
+
+`MarshalRequest` returns an error for a `Message` that holds only its `Proto`, since it has no method.
+
+`NewRequest` also helps tests.
+A test can build a request whose method and metadata are set, and pass it straight to a handler or an interceptor:
+
+```go
+ctx := metadata.AppendToOutgoingContext(t.Context(), "client-id", "c1")
+req, err := gorums.NewRequest(ctx, "proto.Storage.ReadQC", &pb.ReadRequest{Key: "x"})
+```
+
 ## Server Configuration Callbacks
 
 Two server options expose hooks that fire at connection or configuration change time.
