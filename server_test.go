@@ -232,6 +232,61 @@ func TestServerApplyErrorAfterResponse(t *testing.T) {
 	}
 }
 
+// TestServerApplyLateSend checks that Apply returns the handler's first
+// response, also when the handler sends more, and drops a response that the
+// handler sends from a goroutine after Apply returned. Apply's caller already
+// has its result, so the late send must neither change it nor panic.
+func TestServerApplyLateSend(t *testing.T) {
+	s := gorums.NewServer()
+	t.Cleanup(s.Stop)
+	applied, lateSent := make(chan struct{}), make(chan struct{})
+	s.RegisterHandler(mock.TestMethod, func(_ gorums.ServerContext, _ *gorums.Message, send func(proto.Message)) error {
+		send(pb.String("first"))
+		send(pb.String("second"))
+		go func() {
+			<-applied
+			send(pb.String("late"))
+			close(lateSent)
+		}()
+		return nil
+	})
+	req, err := gorums.NewRequest(t.Context(), mock.TestMethod, pb.String("x"))
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	resp, err := s.Apply(t.Context(), req)
+	close(applied)
+	<-lateSent
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got, _ := resp.(*pb.StringValue); got.GetValue() != "first" {
+		t.Errorf("Apply returned %v, want %q", resp, "first")
+	}
+}
+
+// TestServerApplyWithoutWireMessage checks that Apply rejects a request without
+// a wire message, such as one built from only its Proto, since it has no
+// method to run.
+func TestServerApplyWithoutWireMessage(t *testing.T) {
+	s := gorums.NewServer()
+	t.Cleanup(s.Stop)
+	tests := []struct {
+		name string
+		req  *gorums.Message
+	}{
+		{name: "Nil", req: nil},
+		{name: "OnlyProto", req: &gorums.Message{Proto: pb.String("x")}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := s.Apply(t.Context(), tc.req); status.Code(err) != codes.InvalidArgument {
+				t.Errorf("Apply: error = %v, want code %v", err, codes.InvalidArgument)
+			}
+		})
+	}
+}
+
 // TestServerApplySenderID checks that a handler that Apply runs gets, as its
 // SenderID, the ID of the server that received the request, and a working
 // PeerConfig.
@@ -256,6 +311,15 @@ func TestServerApplySenderID(t *testing.T) {
 	req, err := gorums.UnmarshalRequest(<-stored)
 	if err != nil {
 		t.Fatalf("UnmarshalRequest: %v", err)
+	}
+	// A server may store a decoded request again, for example in a snapshot
+	// of its log; the receiver must survive the second round trip.
+	data, err := req.MarshalRequest()
+	if err != nil {
+		t.Fatalf("MarshalRequest of a decoded request: %v", err)
+	}
+	if req, err = gorums.UnmarshalRequest(data); err != nil {
+		t.Fatalf("UnmarshalRequest of a stored decoded request: %v", err)
 	}
 	if _, err := servers[1].Apply(t.Context(), req); err != nil {
 		t.Fatalf("Apply: %v", err)
