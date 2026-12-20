@@ -1683,7 +1683,8 @@ A server can turn a request that it received into bytes, and decode the bytes ba
 An application uses this to store, order, or forward requests.
 For example, a replicated state machine stores each request in its log.
 
-* `Message.MarshalRequest` returns the wire form of a request: its method, payload, and metadata.
+* `Message.MarshalRequest` returns the wire form of a request: its method, its proto message, and its metadata.
+  It marshals the request's current `Proto`, so a change that an earlier interceptor made to the request is kept.
   The wire form leaves out the message ID and the status of the call that carried the request.
 * `gorums.UnmarshalRequest` decodes the wire form.
   It also decodes the request's proto message, by the input type of the request's method.

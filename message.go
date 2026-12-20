@@ -3,6 +3,7 @@ package gorums
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/relab/gorums/internal/impl"
 	"github.com/relab/gorums/internal/stream"
@@ -45,19 +46,28 @@ func NewRequest(ctx context.Context, method string, msg proto.Message) (*Message
 	return &Message{Proto: msg, Message: wire}, nil
 }
 
-// MarshalRequest returns the wire form of the request m: its method, payload
+// MarshalRequest returns the wire form of the request m: its method, message
 // and metadata, and the ID of the server that received it, without the message
-// ID and status of the call that carried it. An application can store, order,
-// or forward the wire form, decode it with [UnmarshalRequest], and run it with
+// ID and status of the call that carried it. The message is m.Proto, so a
+// change that an interceptor made to it is kept; if m.Proto is nil, it is the
+// payload that the request arrived with. An application can store, order, or
+// forward the wire form, decode it with [UnmarshalRequest], and run it with
 // [Server.Apply]. MarshalRequest returns an error if m has no method, as for a
 // [Message] that holds only its Proto.
 func (m *Message) MarshalRequest() ([]byte, error) {
 	if m == nil || m.Message == nil || m.GetMethod() == "" {
 		return nil, errors.New("gorums: marshal request: the message has no method")
 	}
+	payload := m.GetPayload()
+	if m.Proto != nil {
+		var err error
+		if payload, err = proto.Marshal(m.Proto); err != nil {
+			return nil, fmt.Errorf("gorums: marshal request: %w", err)
+		}
+	}
 	wire := &stream.Message{}
 	wire.SetMethod(m.GetMethod())
-	wire.SetPayload(m.GetPayload())
+	wire.SetPayload(payload)
 	wire.SetEntry(m.GetEntry())
 	wire.SetReceiverId(m.receiver)
 	return proto.Marshal(wire)

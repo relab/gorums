@@ -142,3 +142,26 @@ func TestMarshalRequestWithoutWireMessage(t *testing.T) {
 		})
 	}
 }
+
+// TestMessageMarshalRequestUsesProto checks that MarshalRequest marshals the
+// request's current Proto, not the payload that the request arrived with. An
+// interceptor may change the request before an application stores or orders
+// it, and the handler that Apply runs must see that change.
+func TestMessageMarshalRequestUsesProto(t *testing.T) {
+	req, err := gorums.NewRequest(t.Context(), mock.TestMethod, pb.String("raw"))
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Proto = pb.String("normalized")
+	data, err := req.MarshalRequest()
+	if err != nil {
+		t.Fatalf("MarshalRequest: %v", err)
+	}
+	got, err := gorums.UnmarshalRequest(data)
+	if err != nil {
+		t.Fatalf("UnmarshalRequest: %v", err)
+	}
+	if v := got.As[*pb.StringValue]().GetValue(); v != "normalized" {
+		t.Errorf("decoded request value = %q, want %q", v, "normalized")
+	}
+}
