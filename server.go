@@ -245,7 +245,7 @@ func (s *Server) HandleRequest(ctx context.Context, senderID ID, reqMsg *stream.
 		return
 	}
 
-	call := &inboundCall{in: Message{Proto: msg, Message: reqMsg, receiver: s.NodeID()}, send: send}
+	call := &inboundCall{in: Message{Proto: msg, Message: reqMsg, receiver: s.NodeID()}, wire: reqMsg, send: send}
 	s.runHandler(handler, srvCtx, call)
 }
 
@@ -323,6 +323,7 @@ func (s *Server) runHandler(handler Handler, srvCtx ServerContext, call *inbound
 type inboundCall struct {
 	in     Message
 	sent   atomic.Bool           // set when the handler calls send
+	wire   *stream.Message       // a call: the request as received; replies are routed by it, since an interceptor may replace in.Message
 	send   func(*stream.Message) // a call: sends a reply on the call's stream
 	result *appliedResult        // Server.Apply: keeps the reply instead
 }
@@ -334,7 +335,7 @@ func (c *inboundCall) reply(resp proto.Message, err error) {
 		c.result.keep(resp, err)
 		return
 	}
-	c.send(stream.NewResponse(c.in.Message, resp, err))
+	c.send(stream.NewResponse(c.wire, resp, err))
 }
 
 // appliedResult is the result of a handler that [Server.Apply] runs: its first

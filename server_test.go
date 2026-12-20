@@ -315,6 +315,37 @@ func TestServerApplyConcurrentWithCall(t *testing.T) {
 
 // TestServerInterceptorsStream verifies that streamed responses pass through
 // the send callbacks of the interceptor chain before they reach the client.
+// TestServerInterceptorReplacesRequest checks that the reply to a call reaches
+// its caller when an interceptor replaces the request, including its wire
+// message, for example with one from NewRequest. The reply is routed by the
+// request that the server received, not by the replacement.
+func TestServerInterceptorReplacesRequest(t *testing.T) {
+	replace := func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+		req, err := gorums.NewRequest(ctx, in.GetMethod(), pb.String("replaced"))
+		if err != nil {
+			return err
+		}
+		in.Proto, in.Message = req.Proto, req.Message
+		return next(ctx, in, send)
+	}
+	node := gorumstest.Node(t, func(_ int) gorumstest.ServerIface {
+		s := gorums.NewServer(gorums.WithServerInterceptors(replace))
+		s.RegisterHandler(mock.TestMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
+			send(pb.String(in.As[*pb.StringValue]().GetValue() + "-handled"))
+			return nil
+		})
+		return s
+	})
+	ctx := gorumstest.Context(t, 2*time.Second)
+	res, err := mockcall.RemoteCall(ctx, node, "original")
+	if err != nil {
+		t.Fatalf("RemoteCall: %v", err)
+	}
+	if got, want := res.GetValue(), "replaced-handled"; got != want {
+		t.Errorf("response = %q, want %q", got, want)
+	}
+}
+
 func TestServerInterceptorsStream(t *testing.T) {
 	wrapSend := func(suffix string) gorums.ServerInterceptor {
 		return func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
