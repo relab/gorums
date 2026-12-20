@@ -278,7 +278,7 @@ func (s *session) handle(msg *Message, receivedAt time.Time) {
 	msgID := msg.GetMessageSeqNo()
 	if isServerSequenceNumber(msgID) == s.serverRequests {
 		if s.handler != nil {
-			ctx := msg.appendToIncomingContext(s.ctx)
+			ctx := msg.AppendToIncomingContext(s.ctx)
 			s.requests.push(s.ctx, func(release func()) {
 				s.handler.HandleRequest(ctx, s.id, msg, receivedAt, release, s.reply)
 			})

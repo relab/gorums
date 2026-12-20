@@ -22,6 +22,7 @@ message Message {
   google.rpc.Status      status         = 3; // status of an invocation (for responses)
   repeated MetadataEntry entry          = 4; // per message client-generated metadata
   bytes                  payload        = 5; // serialized application message
+  uint32                 receiver_id    = 6; // ID of the server that received the request; set only by gorums.Message.MarshalRequest
 }
 
 // MetadataEntry is a key-value pair for Metadata entries.

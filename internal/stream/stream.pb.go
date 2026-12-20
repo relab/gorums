@@ -30,6 +30,7 @@ type Message struct {
 	xxx_hidden_Status       *status.Status         `protobuf:"bytes,3,opt,name=status"`
 	xxx_hidden_Entry        *[]*MetadataEntry      `protobuf:"bytes,4,rep,name=entry"`
 	xxx_hidden_Payload      []byte                 `protobuf:"bytes,5,opt,name=payload"`
+	xxx_hidden_ReceiverId   uint32                 `protobuf:"varint,6,opt,name=receiver_id,json=receiverId"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -96,6 +97,13 @@ func (x *Message) GetPayload() []byte {
 	return nil
 }
 
+func (x *Message) GetReceiverId() uint32 {
+	if x != nil {
+		return x.xxx_hidden_ReceiverId
+	}
+	return 0
+}
+
 func (x *Message) SetMessageSeqNo(v uint64) {
 	x.xxx_hidden_MessageSeqNo = v
 }
@@ -119,6 +127,10 @@ func (x *Message) SetPayload(v []byte) {
 	x.xxx_hidden_Payload = v
 }
 
+func (x *Message) SetReceiverId(v uint32) {
+	x.xxx_hidden_ReceiverId = v
+}
+
 func (x *Message) HasStatus() bool {
 	if x == nil {
 		return false
@@ -138,6 +150,7 @@ type Message_builder struct {
 	Status       *status.Status
 	Entry        []*MetadataEntry
 	Payload      []byte
+	ReceiverId   uint32
 }
 
 func (b0 Message_builder) Build() *Message {
@@ -149,6 +162,7 @@ func (b0 Message_builder) Build() *Message {
 	x.xxx_hidden_Status = b.Status
 	x.xxx_hidden_Entry = &b.Entry
 	x.xxx_hidden_Payload = b.Payload
+	x.xxx_hidden_ReceiverId = b.ReceiverId
 	return m0
 }
 
@@ -229,13 +243,15 @@ var File_internal_stream_stream_proto protoreflect.FileDescriptor
 
 const file_internal_stream_stream_proto_rawDesc = "" +
 	"\n" +
-	"\x1cinternal/stream/stream.proto\x12\x06stream\x1a\x17google/rpc/status.proto\"\xba\x01\n" +
+	"\x1cinternal/stream/stream.proto\x12\x06stream\x1a\x17google/rpc/status.proto\"\xdb\x01\n" +
 	"\aMessage\x12$\n" +
 	"\x0emessage_seq_no\x18\x01 \x01(\x04R\fmessageSeqNo\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12*\n" +
 	"\x06status\x18\x03 \x01(\v2\x12.google.rpc.StatusR\x06status\x12+\n" +
 	"\x05entry\x18\x04 \x03(\v2\x15.stream.MetadataEntryR\x05entry\x12\x18\n" +
-	"\apayload\x18\x05 \x01(\fR\apayload\">\n" +
+	"\apayload\x18\x05 \x01(\fR\apayload\x12\x1f\n" +
+	"\vreceiver_id\x18\x06 \x01(\rR\n" +
+	"receiverId\">\n" +
 	"\rMetadataEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1b\n" +
 	"\x05value\x18\x02 \x01(\tB\x05\xaa\x01\x02 \x03R\x05value2<\n" +

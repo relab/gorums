@@ -40,7 +40,7 @@ func FuzzMessageMetadata(f *testing.F) {
 		parent := metadata.NewIncomingContext(t.Context(), incoming)
 		snapshot := incoming.Copy()
 		want := metadata.Join(snapshot, outgoing)
-		got, _ := metadata.FromIncomingContext(decoded.appendToIncomingContext(parent))
+		got, _ := metadata.FromIncomingContext(decoded.AppendToIncomingContext(parent))
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("metadata = %#v, want %#v", got, want)
 		}

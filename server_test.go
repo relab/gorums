@@ -157,6 +157,202 @@ func TestServerHandler(t *testing.T) {
 	}
 }
 
+// applyHandler is a mock.TestMethod handler that records the ServerContext and
+// Message of each call, and replies with "handled-" and the request's value.
+type applyHandler struct {
+	mu  sync.Mutex
+	ctx []gorums.ServerContext
+	in  []*gorums.Message
+}
+
+func (h *applyHandler) handle(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
+	h.mu.Lock()
+	h.ctx = append(h.ctx, ctx)
+	h.in = append(h.in, in)
+	h.mu.Unlock()
+	send(pb.String("handled-" + in.As[*pb.StringValue]().GetValue()))
+	return nil
+}
+
+// last returns the ServerContext and Message of the last call.
+func (h *applyHandler) last(t *testing.T) (gorums.ServerContext, *gorums.Message) {
+	t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.in) == 0 {
+		t.Fatal("the handler did not run")
+	}
+	return h.ctx[len(h.ctx)-1], h.in[len(h.in)-1]
+}
+
+// TestServerApply checks that Apply runs a request's handler without the
+// server's interceptors, with the request's method and metadata, and returns
+// the handler's response.
+func TestServerApply(t *testing.T) {
+	var intercepted atomic.Bool
+	s := gorums.NewServer(gorums.WithServerInterceptors(
+		func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+			intercepted.Store(true)
+			return next(ctx, in, send)
+		},
+	))
+	t.Cleanup(s.Stop)
+	h := &applyHandler{}
+	s.RegisterHandler(mock.TestMethod, h.handle)
+
+	req, err := gorums.NewRequest(metadata.AppendToOutgoingContext(t.Context(), "k", "v"), mock.TestMethod, pb.String("x"))
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	resp, err := s.Apply(t.Context(), req)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got, _ := resp.(*pb.StringValue); got.GetValue() != "handled-x" {
+		t.Errorf("Apply returned %v, want %q", resp, "handled-x")
+	}
+	if intercepted.Load() {
+		t.Error("the interceptor ran, want the handler without the server's interceptors")
+	}
+	ctx, in := h.last(t)
+	if got := in.GetMethod(); got != mock.TestMethod {
+		t.Errorf("handler: method = %q, want %q", got, mock.TestMethod)
+	}
+	md, _ := metadata.FromIncomingContext(ctx)
+	if got := md.Get("k"); len(got) != 1 || got[0] != "v" {
+		t.Errorf("handler: incoming metadata k = %v, want [v]", got)
+	}
+	if id := ctx.SenderID(); id != 0 {
+		t.Errorf("handler: SenderID = %d, want 0 for a request built with NewRequest", id)
+	}
+	if ctx.ReceivedAt().IsZero() {
+		t.Error("handler: ReceivedAt is zero, want the time of the call to Apply")
+	}
+	ctx.Release() // must not panic
+}
+
+// TestServerApplyUnknownMethod checks that Apply rejects a request for a
+// method without a handler, as a server does for a call.
+func TestServerApplyUnknownMethod(t *testing.T) {
+	s := gorums.NewServer()
+	t.Cleanup(s.Stop)
+	req, err := gorums.NewRequest(t.Context(), "unknown.Service.Method", pb.String("x"))
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	if _, err := s.Apply(t.Context(), req); status.Code(err) != codes.Unimplemented {
+		t.Errorf("Apply: error = %v, want code %v", err, codes.Unimplemented)
+	}
+}
+
+// TestServerApplyErrorAfterResponse checks that Apply follows the server's
+// reply rules: an error that a handler returns after its response is a
+// programming error, which the server logs, and the response stands.
+func TestServerApplyErrorAfterResponse(t *testing.T) {
+	var logged strings.Builder
+	s := gorums.NewServer(gorums.WithServerLogger(log.New(&logged, "", 0)))
+	t.Cleanup(s.Stop)
+	s.RegisterHandler(mock.TestMethod, func(_ gorums.ServerContext, _ *gorums.Message, send func(proto.Message)) error {
+		send(pb.String("r"))
+		return errors.New("late error")
+	})
+	req, err := gorums.NewRequest(t.Context(), mock.TestMethod, pb.String("x"))
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	resp, err := s.Apply(t.Context(), req)
+	if err != nil {
+		t.Fatalf("Apply: error = %v, want the response", err)
+	}
+	if got, _ := resp.(*pb.StringValue); got.GetValue() != "r" {
+		t.Errorf("Apply returned %v, want %q", resp, "r")
+	}
+	if !strings.Contains(logged.String(), "late error") {
+		t.Errorf("server log = %q, want the discarded error", logged.String())
+	}
+}
+
+// TestServerApplySenderID checks that a handler that Apply runs gets, as its
+// SenderID, the ID of the server that received the request, and a working
+// PeerConfig.
+func TestServerApplySenderID(t *testing.T) {
+	servers := gorumstest.LocalServers(t, 2)
+	stored := make(chan []byte, 1)
+	servers[0].RegisterHandler(mock.TestMethod, func(_ gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
+		data, err := in.MarshalRequest()
+		if err != nil {
+			return err
+		}
+		stored <- data
+		send(pb.String("stored"))
+		return nil
+	})
+	h := &applyHandler{}
+	servers[1].RegisterHandler(mock.TestMethod, h.handle)
+	gorumstest.WaitForPeers(t, servers)
+
+	node := gorumstest.PeerNode(t, servers[1].PeerConfig(), servers[0].NodeID())
+	mockcall.MustRemoteCall(t, gorumstest.Context(t, 2*time.Second), node, "x")
+	req, err := gorums.UnmarshalRequest(<-stored)
+	if err != nil {
+		t.Fatalf("UnmarshalRequest: %v", err)
+	}
+	if _, err := servers[1].Apply(t.Context(), req); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	ctx, _ := h.last(t)
+	if got, want := ctx.SenderID(), servers[0].NodeID(); got != want {
+		t.Errorf("SenderID = %d, want %d, the server that received the request", got, want)
+	}
+	if cfg := ctx.PeerConfig(); cfg.Size() != 2 {
+		t.Errorf("PeerConfig has %d nodes, want 2", cfg.Size())
+	}
+}
+
+// TestServerApplyConcurrentWithCall checks that Apply and calls of the same
+// method can run at the same time. Run it with -race.
+func TestServerApplyConcurrentWithCall(t *testing.T) {
+	const n = 50
+	servers := gorumstest.LocalServers(t, 2)
+	var mu sync.Mutex
+	count := 0
+	servers[0].RegisterHandler(mock.TestMethod, func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
+		ctx.Release()
+		mu.Lock()
+		count++
+		mu.Unlock()
+		send(pb.String("ok"))
+		return nil
+	})
+	gorumstest.WaitForPeers(t, servers)
+	node := gorumstest.PeerNode(t, servers[1].PeerConfig(), servers[0].NodeID())
+
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			if _, err := mockcall.RemoteCall(gorumstest.Context(t, 5*time.Second), node, "call"); err != nil {
+				t.Errorf("RemoteCall: %v", err)
+			}
+		})
+		wg.Go(func() {
+			req, err := gorums.NewRequest(t.Context(), mock.TestMethod, pb.String("apply"))
+			if err != nil {
+				t.Errorf("NewRequest: %v", err)
+				return
+			}
+			if _, err := servers[0].Apply(t.Context(), req); err != nil {
+				t.Errorf("Apply: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if count != 2*n {
+		t.Errorf("handler ran %d times, want %d", count, 2*n)
+	}
+}
+
 // TestServerInterceptorsStream verifies that streamed responses pass through
 // the send callbacks of the interceptor chain before they reach the client.
 func TestServerInterceptorsStream(t *testing.T) {

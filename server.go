@@ -256,27 +256,124 @@ func (s *Server) HandleRequest(ctx context.Context, senderID ID, reqMsg *stream.
 		return
 	}
 
-	call := &inboundCall{in: Message{Proto: msg, Message: reqMsg}}
-	err = handler(srvCtx, &call.in, func(resp proto.Message) {
+	call := &inboundCall{in: Message{Proto: msg, Message: reqMsg, receiver: s.NodeID()}, send: send}
+	s.runHandler(handler, srvCtx, call)
+}
+
+// Apply runs the handler registered for req's method, as for a call that the
+// server received, and returns the handler's first response, or its error. An
+// application uses Apply to run a request that it stored or ordered, for
+// example a request that a replication protocol decided. It decodes the
+// request with [UnmarshalRequest].
+//
+// Apply runs the handler without the server's interceptors. They ran on the
+// server that received the request, and running them again would run an
+// interceptor that stores or orders the request again. Therefore apply only
+// requests that came through the server's interceptors.
+//
+// The handler gets req, and a [ServerContext] as for a call:
+//   - its context is ctx, with req's metadata as incoming metadata;
+//   - [ServerContext.SenderID] returns the ID of the server that received the
+//     request, as [Message.MarshalRequest] recorded it, or 0 for a request
+//     that no server received, such as one from [NewRequest];
+//   - [ServerContext.ReceivedAt] returns the time of the call to Apply;
+//   - [ServerContext.Release] does nothing, since no stream waits;
+//   - [ServerContext.PeerConfig] and the other accessors work as for a call.
+//
+// Apply follows the reply rules of a call: an error that the handler returns
+// after a response is a programming error, which the server logs and
+// discards. A method without a handler returns a [codes.Unimplemented] error.
+func (s *Server) Apply(ctx context.Context, req *Message) (proto.Message, error) {
+	if req == nil || req.Message == nil {
+		return nil, status.Error(codes.InvalidArgument, "gorums: apply: the request has no method")
+	}
+	handler, ok := s.registered[req.GetMethod()]
+	if !ok {
+		return nil, status.Errorf(codes.Unimplemented, "no handler registered for method %s", req.GetMethod())
+	}
+	call := &inboundCall{in: *req, result: &appliedResult{}}
+	if call.in.Proto == nil {
+		msg, err := impl.UnmarshalRequest(req.Message)
+		if err != nil {
+			return nil, err
+		}
+		call.in.Proto = msg
+	}
+	srvCtx := ServerContext{
+		Context:    req.AppendToIncomingContext(ctx),
+		senderID:   req.receiver,
+		receivedAt: time.Now(),
+		srv:        s,
+	}
+	s.runHandler(handler, srvCtx, call)
+	return call.result.take()
+}
+
+// runHandler runs handler for call and passes the handler's result to
+// [inboundCall.reply]: each response that the handler sends, or the error that
+// it returns before it sends a response. An error that the handler returns
+// after a response is a programming error, which the server logs and discards.
+func (s *Server) runHandler(handler Handler, srvCtx ServerContext, call *inboundCall) {
+	err := handler(srvCtx, &call.in, func(resp proto.Message) {
 		call.sent.Store(true)
-		send(stream.NewResponse(reqMsg, resp, nil))
+		call.reply(resp, nil)
 	})
 	if err == nil {
 		return
 	}
 	if call.sent.Load() {
 		s.logger.Printf("gorums: programming error: the handler for %s returned an error after it called send; the error is discarded: %v",
-			reqMsg.GetMethod(), err)
+			call.in.GetMethod(), err)
 		return
 	}
-	send(stream.NewResponse(reqMsg, nil, err))
+	call.reply(nil, err)
 }
 
-// inboundCall holds the state of one request in [Server.HandleRequest]. It
-// keeps the request and the sent flag in one allocation.
+// inboundCall holds the state of one request in [Server.HandleRequest] or
+// [Server.Apply]. It keeps the request and the sent flag in one allocation.
 type inboundCall struct {
-	in   Message
-	sent atomic.Bool // set when the handler calls send
+	in     Message
+	sent   atomic.Bool           // set when the handler calls send
+	send   func(*stream.Message) // a call: sends a reply on the call's stream
+	result *appliedResult        // Server.Apply: keeps the reply instead
+}
+
+// reply sends resp, or err if it is not nil, as a reply to the call, or keeps
+// it as the result of [Server.Apply].
+func (c *inboundCall) reply(resp proto.Message, err error) {
+	if c.result != nil {
+		c.result.keep(resp, err)
+		return
+	}
+	c.send(stream.NewResponse(c.in.Message, resp, err))
+}
+
+// appliedResult is the result of a handler that [Server.Apply] runs: its first
+// response or its error. It ignores replies after [appliedResult.take], which
+// a handler can only send from a goroutine that outlives it.
+type appliedResult struct {
+	mu   sync.Mutex
+	done bool // set by the first reply or by take
+	resp proto.Message
+	err  error
+}
+
+// keep keeps resp and err unless the result already has a reply.
+func (r *appliedResult) keep(resp proto.Message, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.done {
+		r.done = true
+		r.resp, r.err = resp, err
+	}
+}
+
+// take returns the result and ignores later replies.
+func (r *appliedResult) take() (proto.Message, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.done = true
+	return r.resp, r.err
 }
 
 // Serve serves on the externally supplied listener and records it so that
@@ -438,7 +535,9 @@ type ServerContext struct {
 //     [Server.ConnectedClients]; the ID changes when the client reconnects;
 //   - a request on a connection that this server dialed has the dialed
 //     node's ID;
-//   - a request that this server sends to itself has this server's own ID.
+//   - a request that this server sends to itself has this server's own ID;
+//   - a request that [Server.Apply] runs has the ID of the server that received
+//     it, as [Message.MarshalRequest] recorded it.
 //
 // SenderID returns 0 for a regular client that announces no ID.
 // A nonzero ID outside the server's peer configuration is an unknown peer ID.

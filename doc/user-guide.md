@@ -1735,6 +1735,54 @@ ctx := metadata.AppendToOutgoingContext(t.Context(), "client-id", "c1")
 req, err := gorums.NewRequest(ctx, "proto.Storage.ReadQC", &pb.ReadRequest{Key: "x"})
 ```
 
+#### Applying a Request
+
+`Server.Apply` runs the handler of a request that the server stored or that a protocol ordered.
+For example, each replica of a replicated state machine applies every request in its log, also the requests that it never received from a client:
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as Server A
+    participant O as Ordering protocol
+    participant B as Server B
+    C->>A: call of a method
+    A->>A: interceptor calls in.MarshalRequest()
+    A->>O: propose the bytes
+    O->>A: deliver the bytes in order
+    O->>B: deliver the bytes in order
+    A->>A: UnmarshalRequest, then Apply
+    B->>B: UnmarshalRequest, then Apply
+    Note over B: the handler sees SenderID = A
+```
+
+```go
+req, err := gorums.UnmarshalRequest(data)
+if err != nil {
+    return err
+}
+resp, err := srv.Apply(ctx, req)
+```
+
+Apply returns the handler's first response, or its error.
+It follows the reply rules of a call: an error that the handler returns after a response is a programming error, which the server logs and discards.
+A method without a handler returns a `codes.Unimplemented` error.
+
+Apply runs the handler without the server's interceptors.
+They ran on the server that received the request.
+Running them again would run the interceptor that stored or ordered the request again.
+Therefore apply only requests that came through the server's interceptors.
+
+The handler gets the request, and a `ServerContext` as for a call:
+
+* Its context is the context passed to Apply, with the request's metadata as incoming metadata.
+* `SenderID` returns the ID of the server that received the request, as `MarshalRequest` recorded it.
+  This is the last hop, as for nested calls; see [Finding the Sender of a Request](#finding-the-sender-of-a-request).
+  A request that no server received, such as one from `NewRequest`, has `SenderID` 0.
+* `ReceivedAt` returns the time of the call to Apply.
+* `Release` does nothing, since no stream waits.
+* `PeerConfig` and the other accessors work as for a call.
+
 ## Server Configuration Callbacks
 
 Two server options expose hooks that fire at connection or configuration change time.
@@ -2330,7 +2378,8 @@ func (srv *storageSrv) WriteQC(ctx gorums.ServerContext, req *WriteRequest) (*Wr
 * a peer configured with `WithPeers` has its configured ID;
 * a back-channel client has the ID that this server assigned to it, as in `ConnectedClients()`; the ID changes when the client reconnects;
 * a request on a connection that this server dialed has the dialed node's ID;
-* a request that this server sends to itself has this server's own ID.
+* a request that this server sends to itself has this server's own ID;
+* a request that `Server.Apply` runs has the ID of the server that received it; see [Applying a Request](#applying-a-request).
 
 `SenderID` returns 0 for a regular client that announces no ID.
 A nonzero ID outside the server's peer configuration is an unknown peer ID.
@@ -3065,6 +3114,8 @@ With TLS peer identities, `ServerContext.SenderID` is authenticated for every co
 | A back-channel client's stream                        | The ID this server assigned | Not authenticated   |
 | A regular client's stream                             | 0                           | Not authenticated   |
 | A call this server sends to itself                    | This server's own ID        | No network involved |
+
+A request that `Server.Apply` runs is not in the table: its `SenderID` comes from the request's bytes, which the receiving server wrote, so it is as trustworthy as the protocol that delivered the bytes.
 
 `SenderID` names only the last hop.
 

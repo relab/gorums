@@ -14,6 +14,7 @@ import (
 type Message struct {
 	Proto proto.Message
 	*stream.Message
+	receiver ID // the server that received the request; 0 if none did
 }
 
 // MetadataEntry is a key-value pair in a message's metadata.
@@ -45,10 +46,11 @@ func NewRequest(ctx context.Context, method string, msg proto.Message) (*Message
 }
 
 // MarshalRequest returns the wire form of the request m: its method, payload
-// and metadata, without the message ID and status of the call that carried it.
-// An application can store, order, or forward the wire form, and decode it
-// with [UnmarshalRequest]. MarshalRequest returns an error if m has no method,
-// as for a [Message] that holds only its Proto.
+// and metadata, and the ID of the server that received it, without the message
+// ID and status of the call that carried it. An application can store, order,
+// or forward the wire form, decode it with [UnmarshalRequest], and run it with
+// [Server.Apply]. MarshalRequest returns an error if m has no method, as for a
+// [Message] that holds only its Proto.
 func (m *Message) MarshalRequest() ([]byte, error) {
 	if m == nil || m.Message == nil || m.GetMethod() == "" {
 		return nil, errors.New("gorums: marshal request: the message has no method")
@@ -57,6 +59,7 @@ func (m *Message) MarshalRequest() ([]byte, error) {
 	wire.SetMethod(m.GetMethod())
 	wire.SetPayload(m.GetPayload())
 	wire.SetEntry(m.GetEntry())
+	wire.SetReceiverId(m.receiver)
 	return proto.Marshal(wire)
 }
 
@@ -74,5 +77,5 @@ func UnmarshalRequest(data []byte) (*Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Message{Proto: msg, Message: wire}, nil
+	return &Message{Proto: msg, Message: wire, receiver: wire.GetReceiverId()}, nil
 }

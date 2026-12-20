@@ -47,7 +47,7 @@ func (c *LocalChannel) Enqueue(req NodeRequest) error {
 	if c.handler == nil {
 		return status.Error(codes.Unimplemented, "no request handler registered")
 	}
-	ctx := req.Msg.appendToIncomingContext(req.Ctx)
+	ctx := req.Msg.AppendToIncomingContext(req.Ctx)
 	receivedAt := time.Now()
 	send := func(msg *Message) {
 		err := msg.errorStatus()
