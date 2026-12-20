@@ -195,17 +195,6 @@ func (s *Server) RegisterHandler(method string, handler Handler) {
 	s.handlers[method] = chainInterceptors(handler, s.interceptors...)
 }
 
-// Handler returns the handler registered for method, without the server's
-// interceptors, and reports whether a handler is registered for method.
-// An application calls it to run a method's handler outside a call, for
-// example to apply a request that a replication protocol has ordered. The
-// caller provides the handler's arguments: a [ServerContext] with only its
-// Context set, and a [Message] with only its Proto set.
-func (s *Server) Handler(method string) (Handler, bool) {
-	handler, ok := s.registered[method]
-	return handler, ok
-}
-
 // chainInterceptors composes the provided interceptors around the final Handler and
 // returns a Handler that executes the chain. The execution order is the same as the
 // order of the interceptors in the slice: the first element is executed first, and
