@@ -214,7 +214,7 @@ type StorageServer interface {
 	ReadCorrectable(gorums.ServerContext, *ReadRequest, func(*ReadResponse))
 }
 
-func RegisterStorageServer(srv *gorums.Server, impl StorageServer) {
+func RegisterStorageServer(srv gorums.ServiceRegistrar, impl StorageServer) {
 	srv.RegisterHandler("proto.Storage.ReadRPC", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*ReadRequest]()
 		resp, err := impl.ReadRPC(ctx, req)

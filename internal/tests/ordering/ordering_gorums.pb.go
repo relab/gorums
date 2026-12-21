@@ -80,7 +80,7 @@ type OrderingServer interface {
 	UnaryRPC(gorums.ServerContext, *Request) (*Response, error)
 }
 
-func RegisterOrderingServer(srv *gorums.Server, impl OrderingServer) {
+func RegisterOrderingServer(srv gorums.ServiceRegistrar, impl OrderingServer) {
 	srv.RegisterHandler("ordering.Ordering.QuorumCall", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*Request]()
 		resp, err := impl.QuorumCall(ctx, req)

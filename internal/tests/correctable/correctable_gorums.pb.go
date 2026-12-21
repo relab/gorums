@@ -67,7 +67,7 @@ type CorrectableTestServer interface {
 	CorrectableStream(gorums.ServerContext, *Request, func(*Response))
 }
 
-func RegisterCorrectableTestServer(srv *gorums.Server, impl CorrectableTestServer) {
+func RegisterCorrectableTestServer(srv gorums.ServiceRegistrar, impl CorrectableTestServer) {
 	srv.RegisterHandler("correctable.CorrectableTest.Correctable", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*Request]()
 		resp, err := impl.Correctable(ctx, req)

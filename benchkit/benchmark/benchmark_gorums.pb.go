@@ -101,7 +101,7 @@ type BenchmarkServer interface {
 	Multicast(gorums.ServerContext, *TimedMsg)
 }
 
-func RegisterBenchmarkServer(srv *gorums.Server, impl BenchmarkServer) {
+func RegisterBenchmarkServer(srv gorums.ServiceRegistrar, impl BenchmarkServer) {
 	srv.RegisterHandler("benchmark.Benchmark.QuorumCall", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*Echo]()
 		resp, err := impl.QuorumCall(ctx, req)

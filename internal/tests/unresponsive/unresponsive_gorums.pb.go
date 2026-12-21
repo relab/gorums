@@ -52,7 +52,7 @@ type UnresponsiveServer interface {
 	TestUnresponsive(gorums.ServerContext, *Empty) (*Empty, error)
 }
 
-func RegisterUnresponsiveServer(srv *gorums.Server, impl UnresponsiveServer) {
+func RegisterUnresponsiveServer(srv gorums.ServiceRegistrar, impl UnresponsiveServer) {
 	srv.RegisterHandler("unresponsive.Unresponsive.TestUnresponsive", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*Empty]()
 		resp, err := impl.TestUnresponsive(ctx, req)

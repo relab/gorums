@@ -61,7 +61,7 @@ type MulticastServer interface {
 	Multicast(gorums.ServerContext, *Request)
 }
 
-func RegisterMulticastServer(srv *gorums.Server, impl MulticastServer) {
+func RegisterMulticastServer(srv gorums.ServiceRegistrar, impl MulticastServer) {
 	srv.RegisterHandler("internal.testprotos.calltypes.multicast.Multicast.Multicast", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
 		req := in.As[*Request]()
 		impl.Multicast(ctx, req)

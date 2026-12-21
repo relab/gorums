@@ -128,7 +128,7 @@ type ClientNamesServer interface {
 	ForNode(gorums.ServerContext, *Request)
 }
 
-func RegisterClientNamesServer(srv *gorums.Server, impl ClientNamesServer) {
+func RegisterClientNamesServer(srv gorums.ServiceRegistrar, impl ClientNamesServer) {
 	srv.RegisterHandler("internal.testprotos.clientnames.ClientNames.Config", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*Request]()
 		resp, err := impl.Config(ctx, req)

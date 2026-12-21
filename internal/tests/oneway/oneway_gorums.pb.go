@@ -95,7 +95,7 @@ type OnewayTestServer interface {
 	Multicast(gorums.ServerContext, *Request)
 }
 
-func RegisterOnewayTestServer(srv *gorums.Server, impl OnewayTestServer) {
+func RegisterOnewayTestServer(srv gorums.ServiceRegistrar, impl OnewayTestServer) {
 	srv.RegisterHandler("oneway.OnewayTest.Unicast", func(ctx gorums.ServerContext, in *gorums.Message, _ func(proto.Message)) error {
 		req := in.As[*Request]()
 		impl.Unicast(ctx, req)

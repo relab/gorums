@@ -52,7 +52,7 @@ type QuorumCallServer interface {
 	QuorumCall(gorums.ServerContext, *Request) (*Response, error)
 }
 
-func RegisterQuorumCallServer(srv *gorums.Server, impl QuorumCallServer) {
+func RegisterQuorumCallServer(srv gorums.ServiceRegistrar, impl QuorumCallServer) {
 	srv.RegisterHandler("internal.testprotos.calltypes.quorumcall.QuorumCall.QuorumCall", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*Request]()
 		resp, err := impl.QuorumCall(ctx, req)
