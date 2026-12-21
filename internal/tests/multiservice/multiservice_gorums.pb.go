@@ -125,7 +125,7 @@ type BetaServer interface {
 	Write(gorums.ServerContext, *Request) (*Response, error)
 }
 
-func RegisterAlphaServer(srv *gorums.Server, impl AlphaServer) {
+func RegisterAlphaServer(srv gorums.ServiceRegistrar, impl AlphaServer) {
 	srv.RegisterHandler("multiservice.Alpha.Heartbeat", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*Request]()
 		resp, err := impl.Heartbeat(ctx, req)
@@ -146,7 +146,7 @@ func RegisterAlphaServer(srv *gorums.Server, impl AlphaServer) {
 	})
 }
 
-func RegisterBetaServer(srv *gorums.Server, impl BetaServer) {
+func RegisterBetaServer(srv gorums.ServiceRegistrar, impl BetaServer) {
 	srv.RegisterHandler("multiservice.Beta.Heartbeat", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*Request]()
 		resp, err := impl.Heartbeat(ctx, req)

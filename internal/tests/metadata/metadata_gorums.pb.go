@@ -69,7 +69,7 @@ type MetadataTestServer interface {
 	WhatIP(gorums.ServerContext, *emptypb.Empty) (*IPAddr, error)
 }
 
-func RegisterMetadataTestServer(srv *gorums.Server, impl MetadataTestServer) {
+func RegisterMetadataTestServer(srv gorums.ServiceRegistrar, impl MetadataTestServer) {
 	srv.RegisterHandler("metadata.MetadataTest.IDFromMD", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*emptypb.Empty]()
 		resp, err := impl.IDFromMD(ctx, req)

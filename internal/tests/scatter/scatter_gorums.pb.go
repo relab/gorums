@@ -132,7 +132,7 @@ type ScatterTestServer interface {
 	Send(gorums.ServerContext, *Request)
 }
 
-func RegisterScatterTestServer(srv *gorums.Server, impl ScatterTestServer) {
+func RegisterScatterTestServer(srv gorums.ServiceRegistrar, impl ScatterTestServer) {
 	srv.RegisterHandler("scatter.ScatterTest.Write", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*Request]()
 		resp, err := impl.Write(ctx, req)

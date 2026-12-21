@@ -47,7 +47,7 @@ type ZorumsServiceServer interface {
 	Unicast(gorums.ServerContext, *Request)
 }
 
-func RegisterZorumsServiceServer(srv *gorums.Server, impl ZorumsServiceServer) {
+func RegisterZorumsServiceServer(srv gorums.ServiceRegistrar, impl ZorumsServiceServer) {
 	srv.RegisterHandler("dev.ZorumsService.RemoteCall", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*Request]()
 		resp, err := impl.RemoteCall(ctx, req)

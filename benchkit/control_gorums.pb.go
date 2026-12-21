@@ -135,7 +135,7 @@ type ControlServer interface {
 	PeerView(gorums.ServerContext, *PeerViewRequest) (*PeerViewResponse, error)
 }
 
-func RegisterControlServer(srv *gorums.Server, impl ControlServer) {
+func RegisterControlServer(srv gorums.ServiceRegistrar, impl ControlServer) {
 	srv.RegisterHandler("benchkit.Control.Start", func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
 		req := in.As[*StartRequest]()
 		resp, err := impl.Start(ctx, req)
