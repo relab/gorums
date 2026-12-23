@@ -446,7 +446,7 @@ func ExampleStorageServer(port int) {
 ```
 
 `Serve(lis)` serves on a listener you create.
-A server with peers can call `ListenAndServe` instead, which listens on the server's own address from `WithPeers`; see [Server-to-Server Calls](#server-to-server-calls).
+A server with peers can call `ListenAndServe` instead, which listens on the server's own address from `WithPeers`.
 
 `Server.Addr` reports the bound address (useful when the listener's port is `0`).
 `Server.Stop` stops the server immediately, closing the listener it owns and any outbound configuration.
@@ -2366,7 +2366,7 @@ The type is an alias for `uint32`, so a value from a protobuf `uint32` field nee
 
 ### Choosing Node IDs
 
-Many protocols number their replicas from 1 to n, and use the number for leader rotation, slice indexes, or signature bitfields.
+Many protocols number their replicas from 1 to n, and use the number for leader rotation, slice indexes, or signature bit fields.
 Use these numbers directly as Gorums IDs:
 
 ```go

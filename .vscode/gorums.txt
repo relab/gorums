@@ -160,7 +160,9 @@ misrouted
 mktemp
 mockcall
 multicast
+multicasting
 multicasts
+multiservice
 myaddr
 mykey
 myprog

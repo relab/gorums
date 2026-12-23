@@ -237,11 +237,11 @@ func TestMultiServiceRegistrarReplicates(t *testing.T) {
 		}
 		return resp, nil
 	}
-	impls := []*clientBetaSrv{{}, {}}
-	config := gorumstest.Config(t, len(impls), func(i int) gorumstest.ServerIface {
+	srvs := []*clientBetaSrv{{}, {}}
+	config := gorumstest.Config(t, len(srvs), func(i int) gorumstest.ServerIface {
 		r := &replica{srv: gorums.NewServer(), handlers: make(map[string]gorums.Handler), order: order}
 		replicas = append(replicas, r)
-		multiservice.RegisterBetaServer(r, impls[i])
+		multiservice.RegisterBetaServer(r, srvs[i])
 		return r.srv
 	})
 
@@ -254,7 +254,7 @@ func TestMultiServiceRegistrarReplicates(t *testing.T) {
 	if got, want := resp.GetValue(), "beta-write:ping"; got != want {
 		t.Errorf("response = %q, want %q", got, want)
 	}
-	for i, impl := range impls {
+	for i, impl := range srvs {
 		if want := []string{"c1"}; !slices.Equal(impl.clients, want) {
 			t.Errorf("replica %d: clients = %q, want %q", i, impl.clients, want)
 		}
