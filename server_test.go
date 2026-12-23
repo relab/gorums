@@ -55,14 +55,10 @@ func TestServerConnectCallback(t *testing.T) {
 
 func appendStringInterceptor(inStr, outStr string) gorums.ServerInterceptor {
 	return func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+		// Pass a new Message, because an interceptor must not modify in. The wire
+		// message can keep the old payload, because the next handler reads Proto.
 		req := in.As[*pb.StringValue]()
-		// update the underlying request gorums.Message's message field
-		// (pb.StringValue in this case)
-		req.Value += inStr
-
-		// We do not need to re-marshal into the payload here.
-		// The next handler in the chain will access req via
-		// in.As, which reads in.Proto.
+		in = &gorums.Message{Proto: pb.String(req.GetValue() + inStr), Message: in.Message}
 
 		// Call the next handler with a send function that updates the
 		// response (pb.StringValue in this case) before passing it on.
@@ -575,6 +571,76 @@ func TestServerHandleRequestReplies(t *testing.T) {
 			for _, want := range []string{"programming error", mock.TestMethod, "aborted"} {
 				if !strings.Contains(logged, want) {
 					t.Errorf("log = %q, want it to contain %q", logged, want)
+				}
+			}
+		})
+	}
+}
+
+// TestServerInterceptorChangesRequest checks the ways in which an interceptor can
+// change the input of the handler without a change to the request.
+//
+// The server calls its peers and itself in one call, and all of them share the
+// wire message. The test checks that each server gets the request that the caller
+// sent. The race detector reports an error if an interceptor writes to the shared
+// wire message.
+func TestServerInterceptorChangesRequest(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(ctx gorums.ServerContext, in *gorums.Message) (gorums.ServerContext, *gorums.Message)
+		want   string // the message, the number of entries, and the context's metadata
+	}{
+		{
+			name: "ReplaceProto",
+			change: func(ctx gorums.ServerContext, in *gorums.Message) (gorums.ServerContext, *gorums.Message) {
+				return ctx, &gorums.Message{Proto: pb.String("y"), Message: in.Message}
+			},
+			want: "y 1 [v]",
+		},
+		{
+			name: "ClearEntries",
+			change: func(ctx gorums.ServerContext, in *gorums.Message) (gorums.ServerContext, *gorums.Message) {
+				out := &gorums.Message{Proto: in.Proto, Message: proto.CloneOf(in.Message)}
+				out.SetEntry(nil)
+				return ctx, out
+			},
+			want: "x 0 [v]",
+		},
+		{
+			name: "ContextMetadata",
+			change: func(ctx gorums.ServerContext, in *gorums.Message) (gorums.ServerContext, *gorums.Message) {
+				ctx.Context = metadata.NewIncomingContext(ctx.Context, metadata.Pairs("k", "w"))
+				return ctx, in
+			},
+			want: "x 1 [w]",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			interceptor := func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+				if got := in.As[*pb.StringValue]().GetValue(); got != "x" || len(in.GetEntry()) != 1 {
+					return status.Errorf(codes.DataLoss, "request = %q with %d entries, want %q with 1", got, len(in.GetEntry()), "x")
+				}
+				ctx, in = tt.change(ctx, in)
+				return next(ctx, in, send)
+			}
+			servers := gorumstest.LocalServers(t, 3, gorums.WithLocalOptionFunc(func(gorums.ID) gorums.ServerOption {
+				return gorums.WithServerInterceptors(interceptor)
+			}))
+			for _, srv := range servers {
+				srv.RegisterHandler(mock.TestMethod, func(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
+					send(pb.String(fmt.Sprintf("%s %d %v", in.As[*pb.StringValue]().GetValue(), len(in.GetEntry()), metadata.ValueFromIncomingContext(ctx, "k"))))
+					return nil
+				})
+			}
+			ctx := metadata.AppendToOutgoingContext(gorumstest.Context(t, 5*time.Second), "k", "v")
+			for range 20 {
+				got, err := mockcall.QuorumCall(ctx, servers[0].PeerConfig(), "x").All()
+				if err != nil {
+					t.Fatalf("QuorumCall: %v", err)
+				}
+				if got.GetValue() != tt.want {
+					t.Errorf("handler got %q, want %q", got.GetValue(), tt.want)
 				}
 			}
 		})

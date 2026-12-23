@@ -407,6 +407,8 @@ There are some important things to note about implementing the server interfaces
 * Messages from different senders may be received in a different order at the different servers.
   To guarantee messages from different senders are executed in-order at the different servers, you must use a total ordering protocol.
 * Errors should be returned using the [`status` package](https://pkg.go.dev/google.golang.org/grpc/status?tab=doc).
+* A handler must not modify a response after the handler returns or sends the response.
+  For example, `ReadRPC` returns `srv.state`, so `WriteUnicast` replaces `srv.state` with a new message.
 * Handlers for requests from the same stream start one at a time, in arrival order.
   `ServerContext.Release` lets the next request start before the handler returns, and the handler releases automatically when it returns.
   After `ctx.Release()` has been called, the handler may run concurrently with the handlers for the next requests.
@@ -1635,7 +1637,7 @@ To reject a request, return the error before calling `next`.
 
 #### Delay and Metadata Interceptors
 
-Interceptors can inject delays based on client properties or attach metadata to the incoming requests:
+An interceptor can delay a request, or add metadata to the handler's context:
 
 ```go
 func DelayedInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
@@ -1645,12 +1647,10 @@ func DelayedInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func(
 }
 
 func MetadataInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
-    // Inject a custom metadata field for the handler
-    entry := &gorums.MetadataEntry{}
-    entry.SetKey("customKey")
-    entry.SetValue("customValue")
-    in.SetEntry([]*gorums.MetadataEntry{entry})
-
+    // Add a custom metadata field for the handler
+    md, _ := metadata.FromIncomingContext(ctx)
+    md = metadata.Join(md, metadata.Pairs("customKey", "customValue"))
+    ctx.Context = metadata.NewIncomingContext(ctx.Context, md)
     return next(ctx, in, send)
 }
 ```
@@ -1659,6 +1659,38 @@ func MetadataInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func
 With delay `d`, `k` requests that arrive together start after `d`, `2d`, ..., `k·d`; a network link with latency `d` delivers them all after `d`.
 The sleep does not model link latency.
 Calling `ctx.Release()` before the sleep lets later requests start, but gives up their order.
+
+#### Changing a Request
+
+Handlers and interceptors must not modify a request.
+This rule covers `in`, `in.Proto`, and the entries that `in.GetEntry()` returns.
+A service method receives `in.Proto` as the request argument, so a service method must not modify the argument.
+
+To change a request, an interceptor passes a modified copy to `next`.
+The first interceptor below replaces the decoded message, and the second interceptor removes metadata entries:
+
+```go
+// NormalizeInterceptor replaces the decoded message, and shares the wire message.
+func NormalizeInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+    out := &gorums.Message{Proto: normalize(in.Proto), Message: in.Message}
+    return next(ctx, out, send)
+}
+
+// StripTokenInterceptor removes the metadata entries with the key "token".
+func StripTokenInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
+    out := &gorums.Message{Proto: in.Proto, Message: proto.CloneOf(in.Message)}
+    out.SetEntry(slices.DeleteFunc(out.GetEntry(), func(entry *gorums.MetadataEntry) bool {
+        return entry.GetKey() == "token"
+    }))
+    return next(ctx, out, send)
+}
+```
+
+Clone the wire message before you change the entries.
+The statement `out := *in` copies only the struct, so `out` and `in` still share one wire message.
+
+A change to the entries has no effect on the metadata in the handler's context, because Gorums sets the context before the interceptors run.
+To change the metadata in the context, replace `ctx.Context`, as `MetadataInterceptor` does.
 
 #### Rejecting Requests (Filtering)
 
