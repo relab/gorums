@@ -2281,6 +2281,51 @@ func ExampleConfigClient() {
 }
 ```
 
+### Node Addresses
+
+The address of a node has one of these forms:
+
+| Address | Connects to |
+| --- | --- |
+| `node1:9000` or `10.0.0.5:9000` | A TCP port on a host. |
+| `unix:///run/node1.sock` | A Unix socket on the same machine. |
+| `passthrough:///wss://example.org/node1` | The connection that a custom dialer returns. |
+
+The first form is a host and port.
+The host name must resolve when the configuration is built.
+The other forms are [gRPC targets](https://github.com/grpc/grpc/blob/master/doc/naming.md).
+gRPC resolves a target when it connects to the node.
+
+Each node must have a different address.
+Gorums compares targets as text, so two spellings of the same target count as two nodes.
+
+Use a `passthrough` target to connect over another transport.
+The dialer receives the text after `passthrough:///`, so each node can have its own URL.
+For example, a Go program in a browser cannot open a TCP connection, but it can use a WebSocket.
+This client uses the [websocket](https://pkg.go.dev/github.com/coder/websocket) package, which the application must add to its own module:
+
+```go
+func dialWebSocket(ctx context.Context, url string) (net.Conn, error) {
+  ws, _, err := websocket.Dial(ctx, url, nil)
+  if err != nil {
+    return nil, err
+  }
+  // The connection must not use ctx, which ends once gRPC has set up the connection.
+  return websocket.NetConn(context.Background(), ws, websocket.MessageBinary), nil
+}
+
+cfg, closeFn, err := gorums.NewConfig(
+  gorums.NodeList([]string{"passthrough:///wss://example.org/node1"}),
+  gorums.WithGRPCDialOptions(grpc.WithContextDialer(dialWebSocket)),
+  gorums.WithTransportCredentials(insecure.NewCredentials()), // wss already uses TLS
+)
+```
+
+The server accepts the WebSocket in an HTTP handler, and passes `Serve` a `net.Listener` that returns the accepted connections.
+
+If the gRPC connection itself uses TLS, set `ServerName` in the `tls.Config` for a `passthrough` target.
+gRPC otherwise expects a certificate for the text of the target.
+
 ### Closing Configurations
 
 All configurations derived from one `NewConfig` call share one connection pool.
@@ -2731,6 +2776,7 @@ This node is included in the configuration returned by `PeerConfig()` so that al
 The last rule matters on Debian and Ubuntu, where `/etc/hosts` maps the host's own name to `127.0.1.1` by default.
 A listener on `node1:9000` would then accept only loopback connections, while the other hosts dial the address that DNS gives for `node1`.
 To listen on a specific interface, give its IP address in the peer list, or create the listener yourself and call `Serve`.
+If `myAddr` is a gRPC target, such as `unix:///run/node1.sock`, you must create the listener and call `Serve`; see [Node Addresses](#node-addresses).
 
 Peers appear in `ConnectedPeers()` as connections to them are established.
 Use `WaitForPeers` to wait for enough peers to connect before issuing calls.

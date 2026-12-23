@@ -1,10 +1,13 @@
 package gorums_test
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -98,6 +101,14 @@ func TestNewConfig(t *testing.T) {
 				"127.0.0.1:9081", // Same resolved address
 			}),
 			wantErr: `gorums: address "127.0.0.1:9081" already in use by node 1`,
+		},
+		{
+			name: "NodeList/Reject/DuplicateTarget",
+			nodes: gorums.NodeList([]string{
+				"unix:///run/node1.sock",
+				"unix:///run/node1.sock", // Duplicate target
+			}),
+			wantErr: `gorums: address "unix:///run/node1.sock" already in use by node 1`,
 		},
 	}
 	for _, tt := range tests {
@@ -840,6 +851,86 @@ func TestConfigNodeAddress(t *testing.T) {
 	t.Cleanup(closeFn)
 	if got := cfg[0].Address(); got != addr {
 		t.Errorf("Address() = %q, want %q", got, addr)
+	}
+}
+
+// unixListener returns a listener on a Unix socket and the gRPC target that
+// dials the listener. The socket is not in t.TempDir, because the path of a
+// Unix socket is limited to about 100 bytes.
+func unixListener(t *testing.T) (lis net.Listener, target string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "gorums")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "node.sock")
+	lis, err = net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lis.Close() })
+	return lis, "unix://" + path
+}
+
+// TestConfigTarget verifies that calls reach nodes with gRPC targets as
+// addresses, and that a custom dialer receives the whole endpoint of a
+// passthrough target. The dialer can thus tell apart two paths on one host.
+func TestConfigTarget(t *testing.T) {
+	lis, unixTarget := unixListener(t)
+	srv := gorums.NewServer()
+	srv.RegisterHandler(mock.TestMethod, gorumstest.EchoHandler("echo"))
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+
+	var dialed sync.Map // endpoint -> true
+	dial := func(ctx context.Context, endpoint string) (net.Conn, error) {
+		dialed.Store(endpoint, true)
+		return new(net.Dialer).DialContext(ctx, "unix", lis.Addr().String())
+	}
+	tests := []struct {
+		name       string
+		targets    []string
+		opts       []grpc.DialOption
+		wantDialed []string
+	}{
+		{name: "Unix", targets: []string{unixTarget}},
+		{
+			name:       "Passthrough",
+			targets:    []string{"passthrough:///wss://example.org/a", "passthrough:///wss://example.org/b"},
+			opts:       []grpc.DialOption{grpc.WithContextDialer(dial)},
+			wantDialed: []string{"wss://example.org/a", "wss://example.org/b"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, closeFn, err := gorums.NewConfig(
+				gorums.NodeList(tt.targets),
+				gorumstest.InsecureDialOptions(t),
+				gorums.WithGRPCDialOptions(tt.opts...),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(closeFn)
+			for i, node := range cfg {
+				if got := node.Address(); got != tt.targets[i] {
+					t.Errorf("Address() = %q, want %q", got, tt.targets[i])
+				}
+				resp, err := mockcall.RemoteCall(gorumstest.Context(t, 5*time.Second), node, "x")
+				if err != nil {
+					t.Fatalf("RemoteCall to %s: %v", node.Address(), err)
+				}
+				if got, want := resp.GetValue(), "echo: x"; got != want {
+					t.Errorf("response = %q, want %q", got, want)
+				}
+			}
+			for _, endpoint := range tt.wantDialed {
+				if _, ok := dialed.Load(endpoint); !ok {
+					t.Errorf("dialer did not receive endpoint %q", endpoint)
+				}
+			}
+		})
 	}
 }
 
