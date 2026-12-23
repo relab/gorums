@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/relab/gorums"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/protobuf/proto"
 )
@@ -85,15 +86,13 @@ func NoFooAllowedInterceptor[T interface{ GetKey() string }](ctx gorums.ServerCo
 	return next(ctx, in, send)
 }
 
-// MetadataInterceptor sets each request's metadata to the single entry
-// customKey=customValue before passing the request on.
+// MetadataInterceptor adds customKey=customValue to the metadata in the handler's
+// context.
 func MetadataInterceptor(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message), next gorums.Handler) error {
-	log.Printf("MetadataInterceptor: Adding custom metadata to message(customKey=customValue)")
-	// Add a custom metadata field
-	entry := &gorums.MetadataEntry{}
-	entry.SetKey("customKey")
-	entry.SetValue("customValue")
-	in.SetEntry([]*gorums.MetadataEntry{entry})
+	log.Printf("MetadataInterceptor: Adding custom metadata to context(customKey=customValue)")
+	md, _ := metadata.FromIncomingContext(ctx)
+	md = metadata.Join(md, metadata.Pairs("customKey", "customValue"))
+	ctx.Context = metadata.NewIncomingContext(ctx.Context, md)
 
 	// Call the next handler in the chain
 	err := next(ctx, in, send)

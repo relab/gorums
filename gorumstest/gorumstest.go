@@ -54,6 +54,18 @@ func ServerContext(t testing.TB, senderID gorums.ID) gorums.ServerContext {
 	return srvCtx
 }
 
+// Request returns a request for method, as a server receives the request from a
+// client. The request holds msg and the outgoing metadata of ctx. Use Request in
+// a unit test that calls a handler or an interceptor.
+func Request(t testing.TB, ctx context.Context, method string, msg proto.Message) *gorums.Message {
+	t.Helper()
+	req, err := stream.NewRequest(ctx, 0, method, msg)
+	if err != nil {
+		t.Fatalf("gorumstest: %v", err)
+	}
+	return &gorums.Message{Proto: msg, Message: req}
+}
+
 // WaitUntil polls predicate until it returns true or timeout elapses.
 // It returns true when predicate succeeds within timeout, and false otherwise.
 func WaitUntil(t testing.TB, timeout time.Duration, predicate func() bool) bool {

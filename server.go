@@ -22,22 +22,34 @@ import (
 )
 
 type (
-	// Handler handles a request and sends its responses with send. A unary
-	// handler calls send once, a streaming handler calls send once for each
-	// response, and a one-way handler never calls send.
-	// If a unary or streaming handler returns an error before it calls send,
-	// the caller receives the error as the call's reply. Returning an error
-	// after calling send is a programming error, because a reply has already
-	// been sent; the server logs the error and discards it.
+	// Handler handles a request and passes each response to send:
+	//   - A unary handler calls send once.
+	//   - A streaming handler calls send once for each response.
+	//   - A one-way handler never calls send.
+	//
+	// If a unary or streaming handler returns an error before the first call to
+	// send, the caller receives the error as the reply. Returning an error after a
+	// call to send is a programming error, because the caller already has a reply.
+	// The server logs such an error and discards it.
+	//
+	// A handler must not modify the original request in; see [Message]. After a call
+	// to send, a handler must not modify the response.
 	Handler func(ctx ServerContext, in *Message, send func(proto.Message)) error
-	// ServerInterceptor wraps the handler of every registered method. It may
-	// inspect or modify the request before it calls next to continue the
-	// chain. To observe or modify responses, it passes next its own send
-	// function, which receives each response and passes it on to send. To
-	// reject a request, it returns an error without calling next.
-	// Returning an error after a response was sent is a programming error,
-	// because a reply has already been sent; the server logs the error and
-	// discards it.
+	// ServerInterceptor wraps the handler of every registered method. An
+	// interceptor calls next to continue the chain, which ends with the handler.
+	//
+	// An interceptor can act on a call in these ways:
+	//   - To reject the request, return an error and do not call next.
+	//   - To change the request, pass a modified copy to next. An interceptor must
+	//     not modify the original request in; see [Message].
+	//   - To change the metadata in the handler's context, set ctx.Context to a
+	//     context from [metadata.NewIncomingContext], and pass ctx to next.
+	//   - To inspect or change the responses, pass a new send function to next.
+	//     The new function receives each response, and passes the response or a
+	//     modified copy to the original send.
+	//
+	// Returning an error after a call to send is a programming error, because the
+	// caller already has a reply. The server logs such an error and discards it.
 	ServerInterceptor func(ctx ServerContext, in *Message, send func(proto.Message), next Handler) error
 )
 

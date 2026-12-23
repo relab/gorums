@@ -10,8 +10,11 @@ import (
 
 	"github.com/relab/gorums"
 	"github.com/relab/gorums/gorumstest"
+	"github.com/relab/gorums/internal/testutils/mock"
 	"github.com/relab/gorums/internal/testutils/servers"
 	"golang.org/x/exp/collection/set"
+	"google.golang.org/grpc/metadata"
+	pb "google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 // fatalRecorder is a [testing.TB] that records Fatalf instead of stopping
@@ -201,5 +204,26 @@ func TestGorumstestServerContext(t *testing.T) {
 				t.Errorf("ctx.Err() = %v, want nil while the test runs", err)
 			}
 		})
+	}
+}
+
+// TestGorumstestRequest checks that Request returns the method, message, payload,
+// and metadata that a client sends in a call.
+func TestGorumstestRequest(t *testing.T) {
+	ctx := metadata.AppendToOutgoingContext(t.Context(), "k", "v")
+	msg := pb.String("x")
+	req := gorumstest.Request(t, ctx, mock.TestMethod, msg)
+	if got := req.GetMethod(); got != mock.TestMethod {
+		t.Errorf("method = %q, want %q", got, mock.TestMethod)
+	}
+	if req.Proto != msg {
+		t.Errorf("Proto = %v, want the message passed in", req.Proto)
+	}
+	if len(req.GetPayload()) == 0 {
+		t.Error("payload is empty, want the marshaled message")
+	}
+	entries := req.GetEntry()
+	if len(entries) != 1 || entries[0].GetKey() != "k" || entries[0].GetValue() != "v" {
+		t.Errorf("metadata entries = %v, want one entry k=v", entries)
 	}
 }
