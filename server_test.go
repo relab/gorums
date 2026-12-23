@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"runtime"
 	"slices"
@@ -574,6 +575,106 @@ func TestServerHandleRequestReplies(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestServerHandlerRun checks the response and the error that Run returns for a
+// handler that sends no response, one response, or several responses.
+func TestServerHandlerRun(t *testing.T) {
+	errAborted := status.Error(codes.Aborted, "aborted")
+	tests := []struct {
+		name    string
+		handler gorums.Handler
+		want    proto.Message
+		wantErr error
+	}{
+		{
+			name:    "Response",
+			handler: gorumstest.EchoHandler("echo"),
+			want:    pb.String("echo: x"),
+		},
+		{
+			name: "NoResponse",
+			handler: func(gorums.ServerContext, *gorums.Message, func(proto.Message)) error {
+				return nil
+			},
+		},
+		{
+			name: "Error",
+			handler: func(gorums.ServerContext, *gorums.Message, func(proto.Message)) error {
+				return errAborted
+			},
+			wantErr: errAborted,
+		},
+		{
+			name: "LastOfSeveralResponses",
+			handler: func(_ gorums.ServerContext, _ *gorums.Message, send func(proto.Message)) error {
+				send(pb.String("a"))
+				send(pb.String("b"))
+				return nil
+			},
+			want: pb.String("b"),
+		},
+		{
+			// A server logs and discards this error. Run returns the error,
+			// so that the application can detect the mistake in the handler.
+			name: "ErrorAfterResponse",
+			handler: func(_ gorums.ServerContext, _ *gorums.Message, send func(proto.Message)) error {
+				send(pb.String("a"))
+				return errAborted
+			},
+			want:    pb.String("a"),
+			wantErr: errAborted,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := gorumstest.Request(t, t.Context(), mock.TestMethod, pb.String("x"))
+			got, err := tt.handler.Run(t.Context(), req)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("Run error = %v, want %v", err, tt.wantErr)
+			}
+			if !proto.Equal(got, tt.want) {
+				t.Errorf("Run = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestServerHandlerRunContext checks the context that Run gives the handler. The
+// context keeps the values of the caller's context, and the ServerContext
+// describes no call.
+//
+// The incoming metadata must be the metadata of the request only, also when the
+// caller's context comes from a call. Otherwise, two servers that run the same
+// request could give the handler different metadata.
+func TestServerHandlerRunContext(t *testing.T) {
+	type ctxKey struct{}
+	outgoing := metadata.AppendToOutgoingContext(t.Context(), "client-id", "c1")
+	req := gorumstest.Request(t, outgoing, mock.TestMethod, pb.String("x"))
+	handler := gorums.Handler(func(ctx gorums.ServerContext, _ *gorums.Message, _ func(proto.Message)) error {
+		if got := ctx.Value(ctxKey{}); got != "value" {
+			t.Errorf("context value = %v, want %q", got, "value")
+		}
+		md, _ := metadata.FromIncomingContext(ctx)
+		if want := metadata.Pairs("client-id", "c1"); !maps.EqualFunc(md, want, slices.Equal) {
+			t.Errorf("incoming metadata = %v, want %v", md, want)
+		}
+		if got := ctx.SenderID(); got != 0 {
+			t.Errorf("SenderID = %d, want 0", got)
+		}
+		if got := ctx.ReceivedAt(); !got.IsZero() {
+			t.Errorf("ReceivedAt = %v, want the zero time", got)
+		}
+		if got := ctx.PeerConfig(); got != nil {
+			t.Errorf("PeerConfig = %v, want nil", got)
+		}
+		ctx.Release() // a handler that releases runs outside a call too
+		return nil
+	})
+	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("client-id", "c1", "caller", "live"))
+	if _, err := handler.Run(context.WithValue(ctx, ctxKey{}, "value"), req); err != nil {
+		t.Errorf("Run: %v", err)
 	}
 }
 
