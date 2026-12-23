@@ -1287,6 +1287,10 @@ pb.RegisterStorageServer(srv, &storageSrv{})
 pb.RegisterAdminServer(srv, &adminSrv{})
 ```
 
+Each register function takes a `gorums.ServiceRegistrar`, an interface with one method, `RegisterHandler`.
+`*gorums.Server` implements this interface and serves the registered methods.
+An application can also implement the interface to receive the handlers of a service.
+
 Bind a client of each service to the same configuration:
 
 ```go

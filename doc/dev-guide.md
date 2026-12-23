@@ -750,6 +750,8 @@ The root `gorums.Server` ties the layers together on the server side.
 It registers a `stream.Server` with its gRPC server, uses its `conn.InboundManager` as the server's `stream.PeerAcceptor`, and serves as the `stream.RequestHandler` for inbound streams, for its local node, and for back-channel requests on its outbound peer configuration.
 `Server.HandleRequest` creates a `ServerContext` per request, records the sender ID that the channel passes in, and runs the registered `Handler`, wrapped by any `ServerInterceptor`s.
 A `gorums.Message` wraps a request's `stream.Message` together with its decoded proto payload.
+The generated `RegisterSServer` functions take a `gorums.ServiceRegistrar`.
+`Server` implements `ServiceRegistrar`, and an application can implement `ServiceRegistrar` to receive the handlers of a service.
 A handler delivers every response through its `send func(proto.Message)` callback:
 
 * A unary handler calls `send` once.
@@ -796,6 +798,10 @@ classDiagram
     class StreamRequestHandler["stream.RequestHandler"] {
         <<interface>>
     }
+    class ServiceRegistrar {
+        <<interface>>
+        RegisterHandler(method, Handler)
+    }
 
     Server --> GRPCServer : grpcServer
     Server --> StreamServer : srv
@@ -804,6 +810,7 @@ classDiagram
     Server o-- "*" Handler : handlers
     Server o-- "*" ServerInterceptor : interceptors
     StreamRequestHandler <|.. Server
+    ServiceRegistrar <|.. Server
     StreamServer --> InboundManager : acceptor
     InboundManager --> Server : handler
     Server ..> ServerContext : creates per request

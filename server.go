@@ -51,6 +51,22 @@ type (
 	// Returning an error after a call to send is a programming error, because the
 	// caller already has a reply. The server logs such an error and discards it.
 	ServerInterceptor func(ctx ServerContext, in *Message, send func(proto.Message), next Handler) error
+	// ServiceRegistrar registers the handlers of a service. The generated
+	// Register function of a service calls RegisterHandler once for each method.
+	// [Server] implements ServiceRegistrar and serves the registered methods.
+	//
+	// An application can implement ServiceRegistrar to control how the handlers of
+	// a service run:
+	//  1. The application passes its own registrar to the Register function, in
+	//     place of the server.
+	//  2. For each method, the registrar stores the service's handler and registers
+	//     another handler on the server.
+	//  3. The other handler decides when the service's handler runs, for example
+	//     after a consensus protocol orders the request.
+	ServiceRegistrar interface {
+		// RegisterHandler registers the handler for the given method.
+		RegisterHandler(method string, handler Handler)
+	}
 )
 
 // Server serves Gorums calls on registered handlers, and can call its peers
@@ -198,8 +214,8 @@ func (s *Server) newPeerConfig(nodes NodeSource, dialOpts []DialOption) (Config,
 }
 
 // RegisterHandler registers the server handler for the given method. The
-// server's interceptors wrap the handler. Applications can use it to
-// register handlers for back-channel calls.
+// server's interceptors wrap the handler. An application can also use
+// RegisterHandler to register a handler for back-channel calls.
 func (s *Server) RegisterHandler(method string, handler Handler) {
 	s.handlers[method] = chainInterceptors(handler, s.interceptors...)
 }
@@ -521,5 +537,9 @@ func (ctx *ServerContext) ConnectedClients() Config {
 	return ctx.srv.ConnectedClients()
 }
 
-// Compile-time assertion: Server implements [stream.RequestHandler].
-var _ stream.RequestHandler = (*Server)(nil)
+// Compile-time assertions: Server implements [stream.RequestHandler] and
+// [ServiceRegistrar].
+var (
+	_ stream.RequestHandler = (*Server)(nil)
+	_ ServiceRegistrar      = (*Server)(nil)
+)
