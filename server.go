@@ -344,15 +344,18 @@ func (s *Server) Serve(listener net.Listener) error {
 //
 // When the server was created by [NewLocalServers], it serves on the
 // preallocated listener instead.
+//
 // It returns an error if the server has no peers, or the bind error if the
-// address cannot be bound.
+// address cannot be bound. It also returns an error if the server's own address
+// is a gRPC target; see [NodeSource]. Such a server must call [Server.Serve]
+// with a listener that the target reaches.
 func (s *Server) ListenAndServe() error {
 	s.mu.Lock()
 	lis := s.lis
 	s.mu.Unlock()
 	if lis == nil {
 		if s.listenAddr == "" {
-			return fmt.Errorf("gorums: ListenAndServe requires a peer address; use WithPeers")
+			return fmt.Errorf("gorums: ListenAndServe requires a peer address with a host and port; use WithPeers or Serve")
 		}
 		var err error
 		lis, err = net.Listen("tcp", s.listenAddr)
@@ -366,8 +369,11 @@ func (s *Server) ListenAndServe() error {
 
 // listenAddr returns the address that [Server.ListenAndServe] binds for the
 // server's own address self, by the host rule that ListenAndServe documents.
-// An empty self returns the empty string.
+// It returns the empty string if self is empty or a gRPC target.
 func listenAddr(self string) string {
+	if conn.IsTarget(self) {
+		return ""
+	}
 	host, port, err := net.SplitHostPort(self)
 	if err != nil || host == "" || strings.EqualFold(host, "localhost") {
 		return self
@@ -386,8 +392,8 @@ func (s *Server) setListener(lis net.Listener) {
 }
 
 // Addr returns the bound listener address once the server has a listener.
-// Before binding, it returns the address that [Server.ListenAndServe] binds.
-// A server without a listener or peers returns the empty string.
+// Before binding, it returns the address that [Server.ListenAndServe] binds,
+// or the empty string if ListenAndServe has no address to bind.
 func (s *Server) Addr() string {
 	s.mu.Lock()
 	lis := s.lis

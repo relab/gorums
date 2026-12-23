@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"net/url"
 	"slices"
+
+	"google.golang.org/grpc/resolver"
 )
 
 // NodeSource is exported and documented as gorums.NodeSource.
@@ -171,7 +174,7 @@ func (nl nodeList) addrs(nextID ID) map[ID]string {
 type nodeBuilder struct {
 	registry nodeRegistry
 	verify   PeerVerifier  // optional; checks the remote end of each node's streams
-	addrToID map[string]ID // resolved address -> node ID
+	addrToID map[string]ID // address in the form of comparableAddr -> node ID
 	idToNode map[ID]*Node  // existing node ID -> node
 	maxID    ID            // maximum existing node ID
 	nodes    Config
@@ -246,11 +249,24 @@ func (b *nodeBuilder) nextID() ID {
 	return b.maxID + 1
 }
 
+// IsTarget reports whether addr is a gRPC target, such as
+// "unix:///run/node1.sock", rather than a host and port. The scheme of a
+// target must have a registered resolver: gRPC treats any other string as a
+// name to look up in DNS.
+func IsTarget(addr string) bool {
+	u, err := url.Parse(addr)
+	return err == nil && resolver.Get(u.Scheme) != nil
+}
+
 // resolveAddr returns the canonical form of addr, with any hostname resolved
 // to an IP address, for example "localhost:8080" becomes "127.0.0.1:8080".
-// It is used to compare addresses; nodes keep their configured address.
-// An invalid address returns an error.
+// A gRPC target is its own canonical form; see [IsTarget].
+// The canonical form is used to compare addresses; nodes keep their configured
+// address. An invalid address returns an error.
 func resolveAddr(addr string) (string, error) {
+	if IsTarget(addr) {
+		return addr, nil
+	}
 	tcpAddr, err := net.ResolveTCPAddr("tcp", addr)
 	if err != nil {
 		return "", err

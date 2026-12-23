@@ -141,6 +141,33 @@ func TestNodeDetail(t *testing.T) {
 	}
 }
 
+// TestNodeHostPort verifies that Host and Port split a host and port address,
+// and return the empty string for a gRPC target. The target unix:///node1.sock
+// has a single colon, so net.SplitHostPort alone would accept it.
+func TestNodeHostPort(t *testing.T) {
+	tests := []struct {
+		addr     string
+		wantHost string
+		wantPort string
+	}{
+		{addr: "127.0.0.1:9000", wantHost: "127.0.0.1", wantPort: "9000"},
+		{addr: "node1:9000", wantHost: "node1", wantPort: "9000"},
+		{addr: "unix:///node1.sock"},
+		{addr: "passthrough:///wss://example.org/a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.addr, func(t *testing.T) {
+			node := newNode(1, tt.addr, nil, nil)
+			if got := node.Host(); got != tt.wantHost {
+				t.Errorf("Host() = %q, want %q", got, tt.wantHost)
+			}
+			if got := node.Port(); got != tt.wantPort {
+				t.Errorf("Port() = %q, want %q", got, tt.wantPort)
+			}
+		})
+	}
+}
+
 // BenchmarkNodeEnqueue measures the overhead that Node.Enqueue adds per
 // request dispatch: transport and channel atomic loads plus nil guards.
 // See BenchmarkChannelSend in internal/stream and BenchmarkNodeEnqueueSend

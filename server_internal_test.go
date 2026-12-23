@@ -604,6 +604,7 @@ func TestConnectedClientsServerCallsClient(t *testing.T) {
 // TestServerListenAddr verifies the host rule of ListenAndServe: an IP address
 // or localhost binds as given, and any other host name binds its port on every
 // interface, since the host may resolve its own name to a loopback address.
+// A gRPC target has no address to bind.
 func TestServerListenAddr(t *testing.T) {
 	tests := []struct {
 		self string
@@ -619,6 +620,8 @@ func TestServerListenAddr(t *testing.T) {
 		{self: ":9000", want: ":9000"},
 		{self: "node1:9000", want: ":9000"},
 		{self: "node1.example.org:9000", want: ":9000"},
+		{self: "unix:///run/node1.sock", want: ""},
+		{self: "passthrough:///wss://example.org/node1", want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.self, func(t *testing.T) {

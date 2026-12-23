@@ -4,6 +4,21 @@ import "github.com/relab/gorums/internal/conn"
 
 // NodeSource is a set of nodes from which to build a configuration.
 // Create a node source using [NodeList], [NodeMap], or [NodeMapFunc].
+//
+// The address of a node has one of these forms:
+//   - A host and port, such as "node1:9000" or "10.0.0.5:9000". The host name
+//     must resolve when the configuration is built.
+//   - A gRPC target with a scheme, such as "unix:///run/node1.sock" for a Unix
+//     socket. gRPC resolves the target when it connects to the node.
+//
+// A target with the passthrough scheme hands an address to a custom dialer.
+// For "passthrough:///wss://example.org/node1", a dialer set with
+// [grpc.WithContextDialer] receives "wss://example.org/node1".
+// An application can add a scheme with
+// [google.golang.org/grpc/resolver.Register].
+//
+// Each node must have a different address. Gorums compares hosts and ports by
+// IP address, and targets as text.
 type NodeSource = conn.NodeSource
 
 // NodeAddress is a node type whose Addr method returns the node's network
