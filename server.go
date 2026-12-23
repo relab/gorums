@@ -17,6 +17,7 @@ import (
 	"github.com/relab/gorums/internal/stream"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -68,6 +69,32 @@ type (
 		RegisterHandler(method string, handler Handler)
 	}
 )
+
+// Run runs the handler h for the given request outside a call, and returns the
+// response. An application uses Run for a request that the application stored or
+// ordered; see [Message.MarshalRequest].
+//
+// Run returns the response that h passes to send, and the error that h returns.
+// The handler must send the response before the handler returns. If a streaming
+// handler sends several responses, Run returns only the last response.
+//
+// The handler can read the metadata of the request from its context, as in a call.
+//
+// The request does not belong to a call, so the application passes its own
+// context as ctx. The [ServerContext] of h describes no call:
+//   - SenderID returns 0.
+//   - ReceivedAt returns the zero time.
+//   - PeerConfig, ConnectedPeers, and ConnectedClients return nil.
+//   - Release has no effect.
+func (h Handler) Run(ctx context.Context, request *Message) (response proto.Message, err error) {
+	md := make(metadata.MD)
+	for _, entry := range request.GetEntry() {
+		md.Append(entry.GetKey(), entry.GetValue())
+	}
+	srvCtx := ServerContext{Context: metadata.NewIncomingContext(ctx, md)}
+	err = h(srvCtx, request, func(resp proto.Message) { response = resp })
+	return response, err
+}
 
 // Server serves Gorums calls on registered handlers, and can call its peers
 // and connected clients.

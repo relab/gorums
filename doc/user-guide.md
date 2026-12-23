@@ -1290,6 +1290,7 @@ pb.RegisterAdminServer(srv, &adminSrv{})
 Each register function takes a `gorums.ServiceRegistrar`, an interface with one method, `RegisterHandler`.
 `*gorums.Server` implements this interface and serves the registered methods.
 An application can also implement the interface to receive the handlers of a service.
+See [Storing and Ordering Requests](#storing-and-ordering-requests).
 
 Bind a client of each service to the same configuration:
 
@@ -1712,6 +1713,149 @@ func NoFooAllowedInterceptor[T interface{ GetKey() string }](ctx gorums.ServerCo
     return next(ctx, in, send)
 }
 ```
+
+## Storing and Ordering Requests
+
+An application can store a request that a server received, and run the request later with the service's own handler.
+The main use is a replicated state machine, where every replica runs the same requests in the same order.
+
+Clients send requests concurrently, so the replicas must first agree on the order.
+A protocol such as Multi-Paxos decides the order with nested calls between the replicas, before the server replies to the client.
+In the diagram, the leader sends `Accept` to propose a position for the request, and `Commit` when a majority has accepted the position.
+Then each replica runs the request:
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as Server A, the leader
+    participant B as Servers B and C
+    C->>A: Deposit request
+    Note over A: interceptors, then replicate<br/>context: the client's call
+    A->>B: Accept with the request bytes
+    B-->>A: accepted
+    A->>B: Commit
+    Note over A,B: each replica calls execute, then Handler.Run<br/>context: the replica's own
+    A-->>C: Deposit response
+```
+
+### Implementing a Registrar
+
+The application implements `gorums.ServiceRegistrar` to receive the handlers of a service.
+The `Replicator` in this example stores each service handler, and registers `replicate` on the server.
+The server calls `replicate` for each request, and only `execute` runs the service handler:
+
+```go
+type Replicator struct {
+    srv      *gorums.Server
+    handlers map[string]gorums.Handler // the service handlers, by method
+}
+
+// RegisterHandler stores the service handler, and registers replicate on the server.
+func (r *Replicator) RegisterHandler(method string, handler gorums.Handler) {
+    r.handlers[method] = handler
+    r.srv.RegisterHandler(method, r.replicate)
+}
+
+// replicate proposes the request and sends the result to the client.
+func (r *Replicator) replicate(ctx gorums.ServerContext, in *gorums.Message, send func(proto.Message)) error {
+    data, err := in.MarshalRequest()
+    if err != nil {
+        return err
+    }
+    resp, err := r.proposeAndWait(ctx, data)
+    if err != nil {
+        return err
+    }
+    send(resp)
+    return nil
+}
+
+// execute runs a decided request. Every replica calls execute with a context of its own.
+func (r *Replicator) execute(ctx context.Context, data []byte) (proto.Message, error) {
+    req, err := gorums.UnmarshalRequest(data)
+    if err != nil {
+        return nil, err
+    }
+    handler, ok := r.handlers[req.GetMethod()]
+    if !ok {
+        return nil, fmt.Errorf("%s is not replicated", req.GetMethod())
+    }
+    return handler.Run(ctx, req)
+}
+```
+
+The first argument of the register function selects how a service runs.
+The server must serve the Paxos service directly, because its `Accept` and `Commit` methods decide the order:
+
+```go
+pb.RegisterBankServer(replicator, &bankSrv{}) // replicated
+pb.RegisterPaxosServer(srv, &paxosSrv{})      // served directly
+```
+
+### Choosing Services to Replicate
+
+Replicate a service only if every method sends exactly one response.
+`Run` returns only the last response of a streaming method.
+A one-way method sends no response, so `replicate` has nothing to send.
+
+The handlers must give the same result on every replica.
+Therefore, a handler must not use the local time or call other servers.
+
+### Using Interceptors with a Registrar
+
+The server's interceptors wrap `replicate`.
+The interceptors run once for each call, before `replicate` proposes the request.
+The interceptors do not run when a replica executes a decided request.
+
+A client can send the same request to several servers, and each server runs the interceptors.
+The replicas execute the request that the interceptors of the proposing server passed to `replicate`.
+If an interceptor on another server rejects the request, only the call to the other server fails.
+
+### Contents of a Stored Request
+
+`MarshalRequest` stores the method, `Proto`, and the metadata entries of a request.
+
+The metadata entries are the metadata that the client attached to the call, and can include credentials.
+To remove credentials, install an interceptor such as `StripTokenInterceptor`; see [Changing a Request](#changing-a-request).
+
+A stored request does not include these kinds of metadata:
+
+* Metadata that an interceptor adds to the context.
+* Metadata that a client sends once for the whole stream, with `gorums.WithMetadata`.
+
+### Running a Stored Request
+
+Each replica calls `Handler.Run` to run a decided request.
+`Run` returns the response that the service handler sends on this replica, and the error that the handler returns.
+The server that the client called sends its response to the client, and the other replicas ignore their responses.
+
+The service handler can read the metadata of the request from its context, as in a call.
+If the handler needs the identity of the client, put the identity in the request or in the request's metadata.
+
+`replicate` and `execute` use different contexts:
+
+| Function | Runs on | Context |
+| --- | --- | --- |
+| `replicate` | The server that the client called | The `ServerContext` of the client's call |
+| `execute` | Every replica | A context that belongs to the replica |
+
+`execute` cannot use the context of the client's call, because the call exists only on one server.
+Each replica passes its own context to `Run`.
+
+Therefore, `Handler.Run` gives the service handler a `ServerContext` that describes no call:
+
+| Method | Result under `Run` |
+| --- | --- |
+| `SenderID` | 0 |
+| `ReceivedAt` | The zero time |
+| `Release` | No effect |
+| `PeerConfig`, `ConnectedPeers`, `ConnectedClients` | nil; a quorum call or multicast on a nil configuration returns `gorums.ErrEmptyConfig` |
+
+A client can send a request again to another server, e.g., if the first server did not reply.
+Therefore, a consensus protocol can order the request twice.
+It is the application's responsibility to detect duplicate requests.
+
+To test a handler without a server, create a request with `gorumstest.Request`, and pass the request to `Run`.
 
 ## Server Configuration Callbacks
 
