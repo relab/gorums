@@ -87,6 +87,14 @@ A `synctest` test that waits on fake time calls `gorumstest.SkipIntegration(t)`,
 ## Documentation
 
 - Every exported identifier has a succinct doc comment; every package has one (typically `doc.go`).
+- Use the `gorums-doc-polish` skill when you write or change doc comments, code comments, or guides.
+- Write in the same controlled English as for the maintainer.
+  Put one idea in each sentence, and keep most sentences under 20 words.
+- Give each paragraph one topic, and start a new paragraph for a new topic.
+  Use a list for three or more options or conditions.
+- Repeat the noun when "it", "that", "this", or "they" could refer to more than one thing.
+- State a requirement on the caller with "must" or "must not".
+  Give the reason only when the reader needs the reason to meet the requirement.
 - Comments state the current contract and constraints, positively.
   History, algorithm steps, and rejected designs belong in tests, commit messages, or `.scratch/`.
 - State what the code does, never what it avoids or does not do.
@@ -96,6 +104,7 @@ A `synctest` test that waits on fake time calls `gorumstest.SkipIntegration(t)`,
   A doc comment on an implementation adds the specifics of that implementation.
 - Internal comments explain non-obvious invariants and design reasons.
   Test comments explain why a case, fixture, or assertion matters.
+- Document an error only if the caller can act on the error or would not expect the error.
 - Name the cause of each error beside the error, and write "error", not "failure" or "outcome".
 - Link other declarations with `[Identifier]`, `[Type.Method]`, or `[pkg.Identifier]`.
 - Write the first sentence of a doc comment without links; it is the summary that go doc and pkg.go.dev show in listings.
