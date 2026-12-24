@@ -152,6 +152,7 @@ func TestNodeHostPort(t *testing.T) {
 	}{
 		{addr: "127.0.0.1:9000", wantHost: "127.0.0.1", wantPort: "9000"},
 		{addr: "node1:9000", wantHost: "node1", wantPort: "9000"},
+		{addr: "dns:9000", wantHost: "dns", wantPort: "9000"}, // also the name of a gRPC resolver
 		{addr: "unix:///node1.sock"},
 		{addr: "passthrough:///wss://example.org/a"},
 	}

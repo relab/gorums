@@ -620,6 +620,7 @@ func TestServerListenAddr(t *testing.T) {
 		{self: ":9000", want: ":9000"},
 		{self: "node1:9000", want: ":9000"},
 		{self: "node1.example.org:9000", want: ":9000"},
+		{self: "dns:9000", want: ":9000"}, // also the name of a gRPC resolver
 		{self: "unix:///run/node1.sock", want: ""},
 		{self: "passthrough:///wss://example.org/node1", want: ""},
 	}

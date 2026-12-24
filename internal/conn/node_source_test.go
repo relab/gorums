@@ -171,11 +171,12 @@ func TestNodeSourceResolveAddr(t *testing.T) {
 		{addr: "[::1]:9000", want: "[::1]:9000"},
 		{addr: "localhost:9000", want: "127.0.0.1:9000"},
 		{addr: "unix:///run/node1.sock", want: "unix:///run/node1.sock"},
-		{addr: "unix:node1.sock", want: "unix:node1.sock"},
 		{addr: "dns:///node1.invalid:9000", want: "dns:///node1.invalid:9000"},
 		{addr: "passthrough:///wss://example.org/a", want: "passthrough:///wss://example.org/a"},
 		// gRPC has no resolver for wss, and would look up the whole URL in DNS.
 		{addr: "wss://example.org/a", wantErr: true},
+		// Without "://", unix is a host name, and node1.sock is not a port.
+		{addr: "unix:node1.sock", wantErr: true},
 		{addr: "127.0.0.1", wantErr: true},
 	}
 	for _, tt := range tests {
@@ -186,6 +187,31 @@ func TestNodeSourceResolveAddr(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("resolveAddr(%q) = %q; want %q", tt.addr, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestNodeSourceDialTarget verifies that gRPC receives an explicit scheme for a
+// host with the name of a gRPC resolver, such as dns or unix. gRPC would
+// otherwise take the host name as the scheme. Other addresses stay as given.
+func TestNodeSourceDialTarget(t *testing.T) {
+	tests := []struct {
+		addr string
+		want string
+	}{
+		{addr: "127.0.0.1:9000", want: "127.0.0.1:9000"},
+		{addr: "[::1]:9000", want: "[::1]:9000"},
+		{addr: "node1:9000", want: "node1:9000"},
+		{addr: "dns:9000", want: "dns:///dns:9000"},
+		{addr: "DNS:9000", want: "dns:///DNS:9000"}, // schemes ignore case
+		{addr: "unix:9000", want: "dns:///unix:9000"},
+		{addr: "unix:///run/node1.sock", want: "unix:///run/node1.sock"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.addr, func(t *testing.T) {
+			if got := dialTarget(tt.addr); got != tt.want {
+				t.Errorf("dialTarget(%q) = %q; want %q", tt.addr, got, tt.want)
 			}
 		})
 	}

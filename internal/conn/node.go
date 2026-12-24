@@ -99,7 +99,7 @@ func newOutboundNode(addr string, opts nodeOptions) (*Node, error) {
 	if opts.Credentials != nil {
 		dialOpts = append(slices.Clip(dialOpts), grpc.WithTransportCredentials(opts.Credentials))
 	}
-	conn, err := grpc.NewClient(n.addr, dialOpts...)
+	conn, err := grpc.NewClient(dialTarget(n.addr), dialOpts...)
 	if err != nil {
 		return nil, NodeError{nodeID: n.id, cause: err}
 	}

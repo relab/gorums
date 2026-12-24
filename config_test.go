@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -875,7 +876,9 @@ func unixListener(t *testing.T) (lis net.Listener, target string) {
 
 // TestConfigTarget verifies that calls reach nodes with gRPC targets as
 // addresses, and that a custom dialer receives the whole endpoint of a
-// passthrough target. The dialer can thus tell apart two paths on one host.
+// passthrough target. The dialer can thus tell apart two URLs on one host.
+// gRPC decodes the path of a target and drops its query, so an endpoint with a
+// query or an escaped character arrives unchanged only if it is escaped.
 func TestConfigTarget(t *testing.T) {
 	lis, unixTarget := unixListener(t)
 	srv := gorums.NewServer()
@@ -888,9 +891,10 @@ func TestConfigTarget(t *testing.T) {
 		dialed.Store(endpoint, true)
 		return new(net.Dialer).DialContext(ctx, "unix", lis.Addr().String())
 	}
+	escaped := func(endpoint string) string { return "passthrough:///" + url.PathEscape(endpoint) }
 	tests := []struct {
 		name       string
-		targets    []string
+		targets    []string // in sorted order, as in the configuration
 		opts       []grpc.DialOption
 		wantDialed []string
 	}{
@@ -900,6 +904,16 @@ func TestConfigTarget(t *testing.T) {
 			targets:    []string{"passthrough:///wss://example.org/a", "passthrough:///wss://example.org/b"},
 			opts:       []grpc.DialOption{grpc.WithContextDialer(dial)},
 			wantDialed: []string{"wss://example.org/a", "wss://example.org/b"},
+		},
+		{
+			name: "PassthroughEscaped",
+			targets: []string{
+				escaped("wss://example.org/a%2Fb"),
+				escaped("wss://example.org/ws?node=a"),
+				escaped("wss://example.org/ws?node=b"),
+			},
+			opts:       []grpc.DialOption{grpc.WithContextDialer(dial)},
+			wantDialed: []string{"wss://example.org/a%2Fb", "wss://example.org/ws?node=a", "wss://example.org/ws?node=b"},
 		},
 	}
 	for _, tt := range tests {

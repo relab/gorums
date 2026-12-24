@@ -8,12 +8,16 @@ import "github.com/relab/gorums/internal/conn"
 // The address of a node has one of these forms:
 //   - A host and port, such as "node1:9000" or "10.0.0.5:9000". The host name
 //     must resolve when the configuration is built.
-//   - A gRPC target with a scheme, such as "unix:///run/node1.sock" for a Unix
-//     socket. gRPC resolves the target when it connects to the node.
+//   - A gRPC target, such as "unix:///run/node1.sock" for a Unix socket. A
+//     target starts with a scheme and "://". gRPC resolves the target when it
+//     connects to the node.
 //
-// A target with the passthrough scheme hands an address to a custom dialer.
+// A target with the passthrough scheme hands an endpoint to a custom dialer.
 // For "passthrough:///wss://example.org/node1", a dialer set with
 // [grpc.WithContextDialer] receives "wss://example.org/node1".
+// An endpoint with a query or an escaped character must be escaped with
+// [net/url.PathEscape], because gRPC decodes the endpoint and drops a query.
+//
 // An application can add a scheme with
 // [google.golang.org/grpc/resolver.Register].
 //
