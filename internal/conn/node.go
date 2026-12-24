@@ -99,7 +99,7 @@ func newOutboundNode(addr string, opts nodeOptions) (*Node, error) {
 	if opts.Credentials != nil {
 		dialOpts = append(slices.Clip(dialOpts), grpc.WithTransportCredentials(opts.Credentials))
 	}
-	conn, err := grpc.NewClient(n.addr, dialOpts...)
+	conn, err := grpc.NewClient(dialTarget(n.addr), dialOpts...)
 	if err != nil {
 		return nil, NodeError{nodeID: n.id, cause: err}
 	}
@@ -285,21 +285,32 @@ func (n *Node) Address() string {
 }
 
 // Host returns n's host part of the address as configured.
+// It returns the empty string if the address is a gRPC target.
 func (n *Node) Host() string {
 	if n == nil {
 		return nilAngleString
 	}
-	host, _, _ := net.SplitHostPort(n.addr)
+	host, _ := splitAddr(n.addr)
 	return host
 }
 
 // Port returns n's port part of the address as configured.
+// It returns the empty string if the address is a gRPC target.
 func (n *Node) Port() string {
 	if n != nil {
-		_, port, _ := net.SplitHostPort(n.addr)
+		_, port := splitAddr(n.addr)
 		return port
 	}
 	return nilAngleString
+}
+
+// splitAddr returns the host and port of addr, or empty strings if addr is a
+// gRPC target. [net.SplitHostPort] alone would split a target with one colon.
+func splitAddr(addr string) (host, port string) {
+	if !IsTarget(addr) {
+		host, port, _ = net.SplitHostPort(addr)
+	}
+	return host, port
 }
 
 func (n *Node) String() string {

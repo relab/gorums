@@ -401,6 +401,60 @@ func TestServerPeersSelfID(t *testing.T) {
 	}
 }
 
+// TestServerPeersTarget verifies that servers with gRPC targets as peer
+// addresses connect to each other when each server serves on its own listener.
+// With stream dedup, one server of the pair borrows the stream of the other,
+// which requires that both compare the targets as equal.
+func TestServerPeersTarget(t *testing.T) {
+	for _, dedup := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Dedup=%t", dedup), func(t *testing.T) {
+			const n = 2
+			listeners := make([]net.Listener, n)
+			targets := make([]string, n)
+			for i := range n {
+				listeners[i], targets[i] = unixListener(t)
+			}
+			srvs := make([]*gorums.Server, n)
+			for i, lis := range listeners {
+				opts := []gorums.ServerOption{
+					gorums.WithPeers(targets[i], gorums.NodeList(targets), gorumstest.InsecureDialOptions(t)),
+				}
+				if dedup {
+					opts = append(opts, gorums.WithStreamDedup())
+				}
+				srvs[i] = gorums.NewServer(opts...)
+				srvs[i].RegisterHandler(mock.TestMethod, gorumstest.EchoHandler("echo"))
+				go func() { _ = srvs[i].Serve(lis) }()
+				t.Cleanup(srvs[i].Stop)
+			}
+			gorumstest.WaitForPeers(t, srvs)
+			for _, srv := range srvs {
+				for _, node := range srv.PeerConfig() {
+					if _, err := mockcall.RemoteCall(gorumstest.Context(t, 5*time.Second), node, "x"); err != nil {
+						t.Errorf("RemoteCall from server %d to node %s: %v", srv.NodeID(), node.Detail(), err)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestServerListenAndServeTarget verifies that ListenAndServe returns an error
+// for a server whose own address is a gRPC target, which has no port to bind,
+// and that Addr returns the empty string.
+func TestServerListenAndServeTarget(t *testing.T) {
+	const self = "unix:///run/node1.sock"
+	srv := gorums.NewServer(gorums.WithPeers(self, gorums.NodeList([]string{self}), gorumstest.InsecureDialOptions(t)))
+	t.Cleanup(srv.Stop)
+	if got := srv.Addr(); got != "" {
+		t.Errorf("Addr() = %q, want the empty string", got)
+	}
+	err := srv.ListenAndServe()
+	if err == nil || !strings.Contains(err.Error(), "ListenAndServe requires a peer address") {
+		t.Fatalf("ListenAndServe() error = %v, want a missing peer address error", err)
+	}
+}
+
 // TestServerListenAndServeWithoutPeers verifies that ListenAndServe returns an
 // error at once on a server without peers, since it has no address to bind.
 func TestServerListenAndServeWithoutPeers(t *testing.T) {
