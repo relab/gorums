@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"slices"
+	"strings"
 
 	"google.golang.org/grpc/resolver"
 )
@@ -252,10 +253,21 @@ func (b *nodeBuilder) nextID() ID {
 // IsTarget reports whether addr is a gRPC target, such as
 // "unix:///run/node1.sock", rather than a host and port. The scheme of a
 // target must have a registered resolver: gRPC treats any other string as a
-// name to look up in DNS.
+// name to look up in DNS. The "://" tells a target from a host with the name of
+// a resolver, such as "dns:9000".
 func IsTarget(addr string) bool {
-	u, err := url.Parse(addr)
-	return err == nil && resolver.Get(u.Scheme) != nil
+	scheme, _, found := strings.Cut(addr, "://")
+	return found && resolver.Get(scheme) != nil
+}
+
+// dialTarget returns the string that makes gRPC dial addr. gRPC would take a
+// host with the name of a resolver, such as "dns:9000", as a target with that
+// scheme, so dialTarget gives such an address an explicit scheme.
+func dialTarget(addr string) string {
+	if u, err := url.Parse(addr); err == nil && resolver.Get(u.Scheme) != nil && !IsTarget(addr) {
+		return "dns:///" + addr
+	}
+	return addr
 }
 
 // resolveAddr returns the canonical form of addr, with any hostname resolved

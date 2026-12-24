@@ -2293,20 +2293,23 @@ The address of a node has one of these forms:
 
 The first form is a host and port.
 The host name must resolve when the configuration is built.
-The other forms are [gRPC targets](https://github.com/grpc/grpc/blob/master/doc/naming.md).
+The other forms are [gRPC targets](https://github.com/grpc/grpc/blob/master/doc/naming.md), which start with a scheme and `://`.
 gRPC resolves a target when it connects to the node.
 
 Each node must have a different address.
 Gorums compares targets as text, so two spellings of the same target count as two nodes.
 
 Use a `passthrough` target to connect over another transport.
-The dialer receives the text after `passthrough:///`, so each node can have its own URL.
+The dialer receives the endpoint after `passthrough:///`, so each node can have its own URL.
+Escape the endpoint with `url.PathEscape`.
+gRPC otherwise decodes escaped characters and drops a query, so two URLs that differ only in the query would reach the same server.
+
 For example, a Go program in a browser cannot open a TCP connection, but it can use a WebSocket.
 This client uses the [websocket](https://pkg.go.dev/github.com/coder/websocket) package, which the application must add to its own module:
 
 ```go
-func dialWebSocket(ctx context.Context, url string) (net.Conn, error) {
-  ws, _, err := websocket.Dial(ctx, url, nil)
+func dialWebSocket(ctx context.Context, endpoint string) (net.Conn, error) {
+  ws, _, err := websocket.Dial(ctx, endpoint, nil)
   if err != nil {
     return nil, err
   }
@@ -2314,8 +2317,15 @@ func dialWebSocket(ctx context.Context, url string) (net.Conn, error) {
   return websocket.NetConn(context.Background(), ws, websocket.MessageBinary), nil
 }
 
+var targets []string
+for _, endpoint := range []string{
+  "wss://example.org/gorums?node=1",
+  "wss://example.org/gorums?node=2",
+} {
+  targets = append(targets, "passthrough:///"+url.PathEscape(endpoint))
+}
 cfg, closeFn, err := gorums.NewConfig(
-  gorums.NodeList([]string{"passthrough:///wss://example.org/node1"}),
+  gorums.NodeList(targets),
   gorums.WithGRPCDialOptions(grpc.WithContextDialer(dialWebSocket)),
   gorums.WithTransportCredentials(insecure.NewCredentials()), // wss already uses TLS
 )
