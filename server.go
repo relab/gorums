@@ -344,18 +344,16 @@ func (s *Server) Serve(listener net.Listener) error {
 //
 // When the server was created by [NewLocalServers], it serves on the
 // preallocated listener instead.
-//
-// It returns an error if the server has no peers, or the bind error if the
-// address cannot be bound. It also returns an error if the server's own address
-// is a gRPC target; see [NodeSource]. Such a server must call [Server.Serve]
-// with a listener that the target reaches.
+// It returns an error if the server has no peers or its own address is a gRPC
+// target, or the bind error if the address cannot be bound.
 func (s *Server) ListenAndServe() error {
 	s.mu.Lock()
 	lis := s.lis
 	s.mu.Unlock()
 	if lis == nil {
 		if s.listenAddr == "" {
-			return fmt.Errorf("gorums: ListenAndServe requires a peer address with a host and port; use WithPeers or Serve")
+			// Set a host and port with WithPeers, or call Serve with a listener.
+			return fmt.Errorf("gorums: ListenAndServe requires a peer address with a host and port")
 		}
 		var err error
 		lis, err = net.Listen("tcp", s.listenAddr)

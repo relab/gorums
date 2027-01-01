@@ -192,17 +192,17 @@ func TestNodeSourceResolveAddr(t *testing.T) {
 	}
 }
 
-// TestNodeSourceDialTarget verifies that gRPC receives an explicit scheme for a
-// host with the name of a gRPC resolver, such as dns or unix. gRPC would
-// otherwise take the host name as the scheme. Other addresses stay as given.
+// TestNodeSourceDialTarget verifies that a host and port gets the dns scheme,
+// so that gRPC cannot take a host name such as dns or unix as the scheme. A
+// target stays as given.
 func TestNodeSourceDialTarget(t *testing.T) {
 	tests := []struct {
 		addr string
 		want string
 	}{
-		{addr: "127.0.0.1:9000", want: "127.0.0.1:9000"},
-		{addr: "[::1]:9000", want: "[::1]:9000"},
-		{addr: "node1:9000", want: "node1:9000"},
+		{addr: "127.0.0.1:9000", want: "dns:///127.0.0.1:9000"},
+		{addr: "[::1]:9000", want: "dns:///[::1]:9000"},
+		{addr: "node1:9000", want: "dns:///node1:9000"},
 		{addr: "dns:9000", want: "dns:///dns:9000"},
 		{addr: "DNS:9000", want: "dns:///DNS:9000"}, // schemes ignore case
 		{addr: "unix:9000", want: "dns:///unix:9000"},
