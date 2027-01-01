@@ -120,7 +120,7 @@ flowchart LR
 A method signature is written once, for both the interface and the struct.
 godoc shows the doc comments of the interface methods.
 
-The server interface `SServer` and the function `RegisterSServer` come from `gengorums/template_server.go`.
+The server interface `SServer`, the type `UnimplementedSServer`, and the function `RegisterSServer` come from `gengorums/template_server.go`.
 
 In dev mode, the generator writes one `dev/zorums_{name}_gorums.pb.go` file for the client interfaces, for the server interface, and for each entry of `gorumsCallTypesInfo` in `gengorums/calltype.go`:
 
@@ -756,7 +756,12 @@ A handler delivers every response through its `send func(proto.Message)` callbac
 
 * A unary handler calls `send` once.
 * A streaming handler calls `send` once for each response.
-* A one-way handler never calls `send`, and the server sends no response.
+* A one-way handler never calls `send`, and the server sends a response only for an error.
+
+A streaming or one-way server method has no error result.
+`UnimplementedSServer` reports the error of such a method with `gorumsimpl.SetHandlerError`, which stores the error in the request's call state.
+`gorumsimpl` reaches that unexported state through the hook `impl.SetHandlerError`, which package `gorums` sets when the program starts.
+`Server.RegisterHandler` and `Handler.Run` wrap each handler so that the stored error becomes the handler's error.
 
 A handler either sends its responses or returns an error.
 If it returns an error before it calls `send`, the caller receives the error as the call's reply.

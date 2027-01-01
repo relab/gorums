@@ -10,22 +10,28 @@ type serverNames struct {
 	Interface string
 	// Register is the name of the function that registers an implementation.
 	Register string
+	// Unimplemented is the name of the type that an implementation can embed.
+	Unimplemented string
 }
 
 // serverNamesOf returns the identifiers that [genServer] declares for the
 // given service.
 func serverNamesOf(service *protogen.Service) serverNames {
 	name := service.GoName + serverSuffix
-	return serverNames{Interface: name, Register: registerPrefix + name}
+	return serverNames{
+		Interface:     name,
+		Register:      registerPrefix + name,
+		Unimplemented: unimplementedPrefix + name,
+	}
 }
 
 // idents returns the names as a list.
 func (n serverNames) idents() []string {
-	return []string{n.Interface, n.Register}
+	return []string{n.Interface, n.Register, n.Unimplemented}
 }
 
-// genServer generates the server interface and registration function of each
-// service.
+// genServer generates the server interface, unimplemented server type, and
+// registration function of each service.
 func genServer(g *protogen.GeneratedFile, services []*protogen.Service) {
 	// serverService is a service with the names that the server templates
 	// declare for it.
@@ -70,6 +76,39 @@ var serverInterface = `
 {{- end}}
 `
 
+var unimplementedServer = `
+{{$genFile := .GenFile}}
+{{$setHandlerError := use "gorumsimpl.SetHandlerError" $genFile}}
+{{$statusError := use "status.Error" $genFile}}
+{{$unimplemented := use "codes.Unimplemented" $genFile}}
+{{range .Services -}}
+{{$names := .Names}}
+// {{$names.Unimplemented}} implements each method of {{$names.Interface}}
+// with an error of code Unimplemented. An implementation that embeds
+// {{$names.Unimplemented}} by value still implements {{$names.Interface}}
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type {{$names.Unimplemented}} struct{}
+{{range .Service.Methods}}
+{{- if isOneway .}}
+func ({{$names.Unimplemented}}) {{.GoName}}(ctx {{$context}}, _ *{{in $genFile .}}) {
+	{{$setHandlerError}}(ctx, {{$statusError}}({{$unimplemented}}, "method {{.Desc.FullName}} not implemented"))
+}
+{{- else if isStreamingServer .}}
+func ({{$names.Unimplemented}}) {{.GoName}}(ctx {{$context}}, _ *{{in $genFile .}}, _ func(*{{out $genFile .}})) {
+	{{$setHandlerError}}(ctx, {{$statusError}}({{$unimplemented}}, "method {{.Desc.FullName}} not implemented"))
+}
+{{- else}}
+func ({{$names.Unimplemented}}) {{.GoName}}({{$context}}, *{{in $genFile .}}) (*{{out $genFile .}}, error) {
+	return nil, {{$statusError}}({{$unimplemented}}, "method {{.Desc.FullName}} not implemented")
+}
+{{- end}}
+{{end}}
+{{- end}}
+`
+
 var registerInterface = `
 {{$genFile := .GenFile}}
 {{$gorumsMessage := use "gorums.Message" .GenFile}}
@@ -104,4 +143,4 @@ func {{$names.Register}}({{$reg.srv}} {{$registrar}}, {{$reg.impl}} {{$names.Int
 {{- end}}
 `
 
-var server = serverVariables + serverInterface + registerInterface
+var server = serverVariables + serverInterface + unimplementedServer + registerInterface

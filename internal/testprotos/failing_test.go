@@ -90,6 +90,19 @@ service Reserved {
 			want: "failing.proto: contains enum NewReservedClient, which is the Gorums identifier generated for service Reserved (failing.proto)",
 		},
 		{
+			name: "GeneratedUnimplementedServerMessage",
+			decl: `
+message UnimplementedReservedServer {
+	string value = 1;
+}
+service Reserved {
+	rpc Read(Request) returns (Response) {
+		option (gorums.quorumcall) = true;
+	}
+}`,
+			want: "failing.proto: contains message UnimplementedReservedServer, which is the Gorums identifier generated for service Reserved (failing.proto)",
+		},
+		{
 			name: "GeneratedNodeClientMessage",
 			decl: `
 message ReservedNodeClient {

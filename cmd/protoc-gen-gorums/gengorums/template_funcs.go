@@ -16,10 +16,12 @@ import (
 // function resolves a "pkg.Ident" reference through it, and [addImport]
 // adds the packages that [staticCode] imports.
 var importMap = map[string]protogen.GoImportPath{
+	"codes":      protogen.GoImportPath("google.golang.org/grpc/codes"),
 	"context":    protogen.GoImportPath("context"),
 	"gorums":     protogen.GoImportPath("github.com/relab/gorums"),
 	"gorumsimpl": protogen.GoImportPath("github.com/relab/gorums/runtime/gorumsimpl"),
 	"proto":      protogen.GoImportPath("google.golang.org/protobuf/proto"),
+	"status":     protogen.GoImportPath("google.golang.org/grpc/status"),
 }
 
 func addImport(path, ident string, g *protogen.GeneratedFile) string {

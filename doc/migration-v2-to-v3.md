@@ -919,7 +919,7 @@ The generator reports an error for such a file.
 
 Regeneration reports an error for names that collide with the generated code:
 
-- a message, enum, enum value, or oneof wrapper type, including a nested one, whose Go name is the name of a generated client interface, constructor, or struct, or `SServer` or `RegisterSServer`;
+- a message, enum, enum value, or oneof wrapper type, including a nested one, whose Go name is the name of a generated client interface, constructor, or struct, or `SServer`, `UnimplementedSServer`, or `RegisterSServer`;
   the client names are `SClient`, `NewSClient`, and `sClient` if the service has quorum calls or multicasts, and `SNodeClient`, `NewSNodeClient`, and `sNodeClient` if it has remote calls or unicasts;
 - two services of one Go package that generate the same name, such as services `NewS` and `S` with quorum calls, which both generate `NewSClient`.
 
