@@ -10,6 +10,8 @@ import (
 	context "context"
 	gorums "github.com/relab/gorums"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
@@ -132,6 +134,40 @@ type AlphaServer interface {
 type BetaServer interface {
 	Heartbeat(gorums.ServerContext, *Request) (*Response, error)
 	Write(gorums.ServerContext, *Request)
+}
+
+// UnimplementedAlphaServer implements each method of AlphaServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedAlphaServer by value still implements AlphaServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedAlphaServer struct{}
+
+func (UnimplementedAlphaServer) Heartbeat(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method internal.testprotos.calltypes.multiservice.Alpha.Heartbeat not implemented")
+}
+
+func (UnimplementedAlphaServer) Read(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method internal.testprotos.calltypes.multiservice.Alpha.Read not implemented")
+}
+
+// UnimplementedBetaServer implements each method of BetaServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedBetaServer by value still implements BetaServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedBetaServer struct{}
+
+func (UnimplementedBetaServer) Heartbeat(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method internal.testprotos.calltypes.multiservice.Beta.Heartbeat not implemented")
+}
+
+func (UnimplementedBetaServer) Write(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method internal.testprotos.calltypes.multiservice.Beta.Write not implemented"))
 }
 
 func RegisterAlphaServer(srv gorums.ServiceRegistrar, impl AlphaServer) {

@@ -10,6 +10,8 @@ import (
 	context "context"
 	gorums "github.com/relab/gorums"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 )
 
@@ -65,6 +67,23 @@ func (c correctableTestClient) CorrectableStream(ctx context.Context, in *Reques
 type CorrectableTestServer interface {
 	Correctable(gorums.ServerContext, *Request) (*Response, error)
 	CorrectableStream(gorums.ServerContext, *Request, func(*Response))
+}
+
+// UnimplementedCorrectableTestServer implements each method of CorrectableTestServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedCorrectableTestServer by value still implements CorrectableTestServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedCorrectableTestServer struct{}
+
+func (UnimplementedCorrectableTestServer) Correctable(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method correctable.CorrectableTest.Correctable not implemented")
+}
+
+func (UnimplementedCorrectableTestServer) CorrectableStream(ctx gorums.ServerContext, _ *Request, _ func(*Response)) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method correctable.CorrectableTest.CorrectableStream not implemented"))
 }
 
 func RegisterCorrectableTestServer(srv gorums.ServiceRegistrar, impl CorrectableTestServer) {

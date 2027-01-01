@@ -1,0 +1,35 @@
+edition = "2023";
+
+package unimplemented;
+option go_package = "github.com/relab/gorums/internal/tests/unimplemented";
+
+option features.field_presence = IMPLICIT;
+
+import "gorums.proto";
+import "google/protobuf/empty.proto";
+
+// Each call type has one method that the test server overrides and one method
+// that it inherits from UnimplementedPartialTestServer.
+service PartialTest {
+    rpc Read(Request) returns (Response) {}
+    rpc Audit(Request) returns (Response) {}
+    rpc ReadStream(Request) returns (stream Response) {
+        option (gorums.quorumcall) = true;
+    }
+    rpc Watch(Request) returns (stream Response) {
+        option (gorums.quorumcall) = true;
+    }
+    rpc Store(Request) returns (google.protobuf.Empty) {
+        option (gorums.multicast) = true;
+    }
+    rpc Publish(Request) returns (google.protobuf.Empty) {
+        option (gorums.unicast) = true;
+    }
+}
+
+message Request {
+    string value = 1;
+}
+message Response {
+    string value = 1;
+}

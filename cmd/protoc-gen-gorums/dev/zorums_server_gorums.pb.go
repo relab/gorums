@@ -9,6 +9,8 @@ package dev
 import (
 	gorums "github.com/relab/gorums"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
@@ -45,6 +47,71 @@ type ZorumsServiceServer interface {
 	QuorumCallStreamPerNode(gorums.ServerContext, *Request, func(*Response))
 	MulticastPerNode(gorums.ServerContext, *Request)
 	Unicast(gorums.ServerContext, *Request)
+}
+
+// UnimplementedZorumsServiceServer implements each method of ZorumsServiceServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedZorumsServiceServer by value still implements ZorumsServiceServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedZorumsServiceServer struct{}
+
+func (UnimplementedZorumsServiceServer) RemoteCall(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method dev.ZorumsService.RemoteCall not implemented")
+}
+
+func (UnimplementedZorumsServiceServer) QuorumCall(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method dev.ZorumsService.QuorumCall not implemented")
+}
+
+func (UnimplementedZorumsServiceServer) QuorumCallWithEmptyRequest(gorums.ServerContext, *emptypb.Empty) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method dev.ZorumsService.QuorumCallWithEmptyRequest not implemented")
+}
+
+func (UnimplementedZorumsServiceServer) QuorumCallWithEmptyResponse(gorums.ServerContext, *Request) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method dev.ZorumsService.QuorumCallWithEmptyResponse not implemented")
+}
+
+func (UnimplementedZorumsServiceServer) MulticastWithEmptyResponse(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method dev.ZorumsService.MulticastWithEmptyResponse not implemented"))
+}
+
+func (UnimplementedZorumsServiceServer) MulticastSecondMethod(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method dev.ZorumsService.MulticastSecondMethod not implemented"))
+}
+
+func (UnimplementedZorumsServiceServer) MulticastWithEmptyRequestAndResponse(ctx gorums.ServerContext, _ *emptypb.Empty) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method dev.ZorumsService.MulticastWithEmptyRequestAndResponse not implemented"))
+}
+
+func (UnimplementedZorumsServiceServer) QuorumCallStream(ctx gorums.ServerContext, _ *Request, _ func(*Response)) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method dev.ZorumsService.QuorumCallStream not implemented"))
+}
+
+func (UnimplementedZorumsServiceServer) QuorumCallStreamWithEmptyResponse(ctx gorums.ServerContext, _ *Request, _ func(*emptypb.Empty)) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method dev.ZorumsService.QuorumCallStreamWithEmptyResponse not implemented"))
+}
+
+func (UnimplementedZorumsServiceServer) QuorumCallStreamWithEmptyRequest(ctx gorums.ServerContext, _ *emptypb.Empty, _ func(*Response)) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method dev.ZorumsService.QuorumCallStreamWithEmptyRequest not implemented"))
+}
+
+func (UnimplementedZorumsServiceServer) QuorumCallPerNode(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method dev.ZorumsService.QuorumCallPerNode not implemented")
+}
+
+func (UnimplementedZorumsServiceServer) QuorumCallStreamPerNode(ctx gorums.ServerContext, _ *Request, _ func(*Response)) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method dev.ZorumsService.QuorumCallStreamPerNode not implemented"))
+}
+
+func (UnimplementedZorumsServiceServer) MulticastPerNode(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method dev.ZorumsService.MulticastPerNode not implemented"))
+}
+
+func (UnimplementedZorumsServiceServer) Unicast(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method dev.ZorumsService.Unicast not implemented"))
 }
 
 func RegisterZorumsServiceServer(srv gorums.ServiceRegistrar, impl ZorumsServiceServer) {

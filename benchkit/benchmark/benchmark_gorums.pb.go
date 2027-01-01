@@ -10,6 +10,8 @@ import (
 	context "context"
 	gorums "github.com/relab/gorums"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
@@ -99,6 +101,27 @@ type BenchmarkServer interface {
 	QuorumCall(gorums.ServerContext, *Echo) (*Echo, error)
 	SlowServer(gorums.ServerContext, *Echo) (*Echo, error)
 	Multicast(gorums.ServerContext, *TimedMsg)
+}
+
+// UnimplementedBenchmarkServer implements each method of BenchmarkServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedBenchmarkServer by value still implements BenchmarkServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedBenchmarkServer struct{}
+
+func (UnimplementedBenchmarkServer) QuorumCall(gorums.ServerContext, *Echo) (*Echo, error) {
+	return nil, status.Error(codes.Unimplemented, "method benchmark.Benchmark.QuorumCall not implemented")
+}
+
+func (UnimplementedBenchmarkServer) SlowServer(gorums.ServerContext, *Echo) (*Echo, error) {
+	return nil, status.Error(codes.Unimplemented, "method benchmark.Benchmark.SlowServer not implemented")
+}
+
+func (UnimplementedBenchmarkServer) Multicast(ctx gorums.ServerContext, _ *TimedMsg) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method benchmark.Benchmark.Multicast not implemented"))
 }
 
 func RegisterBenchmarkServer(srv gorums.ServiceRegistrar, impl BenchmarkServer) {

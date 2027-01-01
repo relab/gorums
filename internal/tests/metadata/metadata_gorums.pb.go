@@ -10,6 +10,8 @@ import (
 	context "context"
 	gorums "github.com/relab/gorums"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
@@ -67,6 +69,23 @@ func (c metadataTestNodeClient) WhatIP(ctx context.Context, in *emptypb.Empty) (
 type MetadataTestServer interface {
 	IDFromMD(gorums.ServerContext, *emptypb.Empty) (*NodeID, error)
 	WhatIP(gorums.ServerContext, *emptypb.Empty) (*IPAddr, error)
+}
+
+// UnimplementedMetadataTestServer implements each method of MetadataTestServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedMetadataTestServer by value still implements MetadataTestServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedMetadataTestServer struct{}
+
+func (UnimplementedMetadataTestServer) IDFromMD(gorums.ServerContext, *emptypb.Empty) (*NodeID, error) {
+	return nil, status.Error(codes.Unimplemented, "method metadata.MetadataTest.IDFromMD not implemented")
+}
+
+func (UnimplementedMetadataTestServer) WhatIP(gorums.ServerContext, *emptypb.Empty) (*IPAddr, error) {
+	return nil, status.Error(codes.Unimplemented, "method metadata.MetadataTest.WhatIP not implemented")
 }
 
 func RegisterMetadataTestServer(srv gorums.ServiceRegistrar, impl MetadataTestServer) {

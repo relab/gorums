@@ -11,6 +11,8 @@ import (
 	gorums "github.com/relab/gorums"
 	msgs "github.com/relab/gorums/internal/testprotos/msgs"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 )
 
@@ -51,6 +53,19 @@ func (c quorumCallClient) QuorumCall(ctx context.Context, in *msgs.Request) *gor
 // QuorumCallServer is the server API for QuorumCall.
 type QuorumCallServer interface {
 	QuorumCall(gorums.ServerContext, *msgs.Request) (*msgs.Response, error)
+}
+
+// UnimplementedQuorumCallServer implements each method of QuorumCallServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedQuorumCallServer by value still implements QuorumCallServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedQuorumCallServer struct{}
+
+func (UnimplementedQuorumCallServer) QuorumCall(gorums.ServerContext, *msgs.Request) (*msgs.Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method internal.testprotos.calltypes.importmsgs.QuorumCall.QuorumCall not implemented")
 }
 
 func RegisterQuorumCallServer(srv gorums.ServiceRegistrar, impl QuorumCallServer) {

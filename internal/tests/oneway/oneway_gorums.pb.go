@@ -10,6 +10,8 @@ import (
 	context "context"
 	gorums "github.com/relab/gorums"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
@@ -93,6 +95,23 @@ func (c onewayTestClient) Multicast(ctx context.Context, in *Request) *gorums.On
 type OnewayTestServer interface {
 	Unicast(gorums.ServerContext, *Request)
 	Multicast(gorums.ServerContext, *Request)
+}
+
+// UnimplementedOnewayTestServer implements each method of OnewayTestServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedOnewayTestServer by value still implements OnewayTestServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedOnewayTestServer struct{}
+
+func (UnimplementedOnewayTestServer) Unicast(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method oneway.OnewayTest.Unicast not implemented"))
+}
+
+func (UnimplementedOnewayTestServer) Multicast(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method oneway.OnewayTest.Multicast not implemented"))
 }
 
 func RegisterOnewayTestServer(srv gorums.ServiceRegistrar, impl OnewayTestServer) {

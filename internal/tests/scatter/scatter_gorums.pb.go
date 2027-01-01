@@ -10,6 +10,8 @@ import (
 	context "context"
 	gorums "github.com/relab/gorums"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
@@ -130,6 +132,27 @@ type ScatterTestServer interface {
 	Write(gorums.ServerContext, *Request) (*Response, error)
 	WriteStream(gorums.ServerContext, *Request, func(*Response))
 	Send(gorums.ServerContext, *Request)
+}
+
+// UnimplementedScatterTestServer implements each method of ScatterTestServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedScatterTestServer by value still implements ScatterTestServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedScatterTestServer struct{}
+
+func (UnimplementedScatterTestServer) Write(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method scatter.ScatterTest.Write not implemented")
+}
+
+func (UnimplementedScatterTestServer) WriteStream(ctx gorums.ServerContext, _ *Request, _ func(*Response)) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method scatter.ScatterTest.WriteStream not implemented"))
+}
+
+func (UnimplementedScatterTestServer) Send(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method scatter.ScatterTest.Send not implemented"))
 }
 
 func RegisterScatterTestServer(srv gorums.ServiceRegistrar, impl ScatterTestServer) {

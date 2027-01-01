@@ -10,6 +10,8 @@ import (
 	context "context"
 	gorums "github.com/relab/gorums"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
@@ -133,6 +135,35 @@ type ControlServer interface {
 	ClockSync(gorums.ServerContext, *ClockSyncRequest) (*ClockSyncResponse, error)
 	Barrier(gorums.ServerContext, *BarrierRequest) (*emptypb.Empty, error)
 	PeerView(gorums.ServerContext, *PeerViewRequest) (*PeerViewResponse, error)
+}
+
+// UnimplementedControlServer implements each method of ControlServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedControlServer by value still implements ControlServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedControlServer struct{}
+
+func (UnimplementedControlServer) Start(gorums.ServerContext, *StartRequest) (*StartResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method benchkit.Control.Start not implemented")
+}
+
+func (UnimplementedControlServer) Stop(gorums.ServerContext, *StopRequest) (*Result, error) {
+	return nil, status.Error(codes.Unimplemented, "method benchkit.Control.Stop not implemented")
+}
+
+func (UnimplementedControlServer) ClockSync(gorums.ServerContext, *ClockSyncRequest) (*ClockSyncResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method benchkit.Control.ClockSync not implemented")
+}
+
+func (UnimplementedControlServer) Barrier(gorums.ServerContext, *BarrierRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method benchkit.Control.Barrier not implemented")
+}
+
+func (UnimplementedControlServer) PeerView(gorums.ServerContext, *PeerViewRequest) (*PeerViewResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method benchkit.Control.PeerView not implemented")
 }
 
 func RegisterControlServer(srv gorums.ServiceRegistrar, impl ControlServer) {
