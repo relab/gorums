@@ -8,11 +8,12 @@ import (
 
 // Name parts of the identifiers that Gorums declares for a service.
 const (
-	configClientSuffix = "Client"
-	nodeClientSuffix   = "NodeClient"
-	serverSuffix       = "Server"
-	constructorPrefix  = "New"
-	registerPrefix     = "Register"
+	configClientSuffix  = "Client"
+	nodeClientSuffix    = "NodeClient"
+	serverSuffix        = "Server"
+	constructorPrefix   = "New"
+	registerPrefix      = "Register"
+	unimplementedPrefix = "Unimplemented"
 )
 
 // clientKind describes one of the two client interfaces of a service:

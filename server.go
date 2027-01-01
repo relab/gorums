@@ -91,8 +91,8 @@ func (h Handler) Run(ctx context.Context, request *Message) (response proto.Mess
 	for _, entry := range request.GetEntry() {
 		md.Append(entry.GetKey(), entry.GetValue())
 	}
-	srvCtx := ServerContext{Context: metadata.NewIncomingContext(ctx, md)}
-	err = h(srvCtx, request, func(resp proto.Message) { response = resp })
+	srvCtx := ServerContext{Context: metadata.NewIncomingContext(ctx, md), call: &inboundCall{}}
+	err = returnStoredError(h)(srvCtx, request, func(resp proto.Message) { response = resp })
 	return response, err
 }
 
@@ -244,7 +244,19 @@ func (s *Server) newPeerConfig(nodes NodeSource, dialOpts []DialOption) (Config,
 // server's interceptors wrap the handler. An application can also use
 // RegisterHandler to register a handler for back-channel calls.
 func (s *Server) RegisterHandler(method string, handler Handler) {
-	s.handlers[method] = chainInterceptors(handler, s.interceptors...)
+	s.handlers[method] = chainInterceptors(returnStoredError(handler), s.interceptors...)
+}
+
+// returnStoredError returns a handler that runs h, and that also returns the
+// error that a server method stores with gorumsimpl.SetHandlerError.
+// Interceptors and [Handler.Run] then receive that error.
+func returnStoredError(h Handler) Handler {
+	return func(ctx ServerContext, in *Message, send func(proto.Message)) error {
+		if err := h(ctx, in, send); err != nil || ctx.call == nil {
+			return err
+		}
+		return ctx.call.err
+	}
 }
 
 // chainInterceptors composes the provided interceptors around the final Handler and
@@ -277,14 +289,6 @@ func chainInterceptors(final Handler, interceptors ...ServerInterceptor) Handler
 //
 // It is exported for internal use only; applications should not call it.
 func (s *Server) HandleRequest(ctx context.Context, senderID ID, reqMsg *stream.Message, receivedAt time.Time, release func(), send func(*stream.Message)) {
-	srvCtx := ServerContext{
-		Context:    ctx,
-		senderID:   senderID,
-		receivedAt: receivedAt,
-		release:    release,
-		srv:        s,
-	}
-
 	handler, ok := s.handlers[reqMsg.GetMethod()]
 	if !ok {
 		send(stream.NewResponse(reqMsg, nil, status.Errorf(codes.Unimplemented, "no handler registered for method %s", reqMsg.GetMethod())))
@@ -298,6 +302,14 @@ func (s *Server) HandleRequest(ctx context.Context, senderID ID, reqMsg *stream.
 	}
 
 	call := &inboundCall{in: Message{Proto: msg, Message: reqMsg}}
+	srvCtx := ServerContext{
+		Context:    ctx,
+		senderID:   senderID,
+		receivedAt: receivedAt,
+		release:    release,
+		srv:        s,
+		call:       call,
+	}
 	err = handler(srvCtx, &call.in, func(resp proto.Message) {
 		call.sent.Store(true)
 		send(stream.NewResponse(reqMsg, resp, nil))
@@ -313,11 +325,13 @@ func (s *Server) HandleRequest(ctx context.Context, senderID ID, reqMsg *stream.
 	send(stream.NewResponse(reqMsg, nil, err))
 }
 
-// inboundCall holds the state of one request in [Server.HandleRequest]. It
-// keeps the request and the sent flag in one allocation.
+// inboundCall holds the state of one request in [Server.HandleRequest] or
+// [Handler.Run]. It keeps the request, the sent flag, and the stored error in
+// one allocation.
 type inboundCall struct {
 	in   Message
 	sent atomic.Bool // set when the handler calls send
+	err  error       // stored by a server method without an error result
 }
 
 // Serve serves on the externally supplied listener and records it so that
@@ -474,6 +488,15 @@ type ServerContext struct {
 	receivedAt time.Time
 	release    func()
 	srv        *Server
+	call       *inboundCall
+}
+
+func init() {
+	impl.SetHandlerError = func(serverContext any, err error) {
+		if ctx, ok := serverContext.(ServerContext); ok && ctx.call != nil {
+			ctx.call.err = err
+		}
+	}
 }
 
 // SenderID returns the ID of the node that sent the request, as this server

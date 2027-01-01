@@ -10,6 +10,8 @@ import (
 	context "context"
 	gorums "github.com/relab/gorums"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
@@ -126,6 +128,31 @@ type ClientNamesServer interface {
 	WithConfig(gorums.ServerContext, *Request)
 	Node(gorums.ServerContext, *Request) (*Response, error)
 	ForNode(gorums.ServerContext, *Request)
+}
+
+// UnimplementedClientNamesServer implements each method of ClientNamesServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedClientNamesServer by value still implements ClientNamesServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedClientNamesServer struct{}
+
+func (UnimplementedClientNamesServer) Config(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method internal.testprotos.clientnames.ClientNames.Config not implemented")
+}
+
+func (UnimplementedClientNamesServer) WithConfig(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method internal.testprotos.clientnames.ClientNames.WithConfig not implemented"))
+}
+
+func (UnimplementedClientNamesServer) Node(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method internal.testprotos.clientnames.ClientNames.Node not implemented")
+}
+
+func (UnimplementedClientNamesServer) ForNode(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method internal.testprotos.clientnames.ClientNames.ForNode not implemented"))
 }
 
 func RegisterClientNamesServer(srv gorums.ServiceRegistrar, impl ClientNamesServer) {

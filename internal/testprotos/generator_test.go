@@ -566,3 +566,59 @@ service Shadow {
 		})
 	}
 }
+
+// TestGenerateExtendedService checks that an implementation that embeds the
+// unimplemented server type still compiles after the service gains an RPC of
+// each call type. The same implementation must compile against both versions.
+func TestGenerateExtendedService(t *testing.T) {
+	const messages = `
+message Request {
+	string value = 1;
+}
+message Response {
+	string value = 1;
+}
+`
+	const original = `
+	rpc Read(Request) returns (Response) {}
+`
+	const added = `
+	rpc Write(Request) returns (Response) {
+		option (gorums.quorumcall) = true;
+	}
+	rpc Watch(Request) returns (stream Response) {
+		option (gorums.quorumcall) = true;
+	}
+	rpc Notify(Request) returns (google.protobuf.Empty) {
+		option (gorums.multicast) = true;
+	}
+`
+	const impl = `package extended
+
+import "github.com/relab/gorums"
+
+type server struct {
+	UnimplementedStoreServer
+}
+
+func (server) Read(gorums.ServerContext, *Request) (*Response, error) { return nil, nil }
+
+func register(srv gorums.ServiceRegistrar) { RegisterStoreServer(srv, server{}) }
+`
+	for _, tt := range []struct{ name, methods string }{
+		{name: "Original", methods: original},
+		{name: "Extended", methods: original + added},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			proto := protoFrame("extended") + `import "google/protobuf/empty.proto";
+service Store {` + tt.methods + `}` + messages
+			dir := gentest.Inline(t, map[string]string{"store.proto": proto})
+			files, err := gentest.Generate(t, gentest.Options{ImportPaths: []string{dir}}, "store.proto")
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[pkgDir("extended")+"/server.go"] = impl
+			gentest.Compile(t, files)
+		})
+	}
+}

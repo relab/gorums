@@ -10,6 +10,8 @@ import (
 	context "context"
 	gorums "github.com/relab/gorums"
 	gorumsimpl "github.com/relab/gorums/runtime/gorumsimpl"
+	codes "google.golang.org/grpc/codes"
+	status "google.golang.org/grpc/status"
 	proto "google.golang.org/protobuf/proto"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
@@ -72,6 +74,23 @@ func (c nodeOnlyNodeClient) Write(ctx context.Context, in *Request) *gorums.Onew
 type NodeOnlyServer interface {
 	Read(gorums.ServerContext, *Request) (*Response, error)
 	Write(gorums.ServerContext, *Request)
+}
+
+// UnimplementedNodeOnlyServer implements each method of NodeOnlyServer
+// with an error of code Unimplemented. An implementation that embeds
+// UnimplementedNodeOnlyServer by value still implements NodeOnlyServer
+// after the service gains a method.
+//
+// An inherited method replies to the caller with the error. For a one-way
+// method, the client records the reply in [gorums.Node.UnmatchedErrors].
+type UnimplementedNodeOnlyServer struct{}
+
+func (UnimplementedNodeOnlyServer) Read(gorums.ServerContext, *Request) (*Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method internal.testprotos.nodeonly.NodeOnly.Read not implemented")
+}
+
+func (UnimplementedNodeOnlyServer) Write(ctx gorums.ServerContext, _ *Request) {
+	gorumsimpl.SetHandlerError(ctx, status.Error(codes.Unimplemented, "method internal.testprotos.nodeonly.NodeOnly.Write not implemented"))
 }
 
 func RegisterNodeOnlyServer(srv gorums.ServiceRegistrar, impl NodeOnlyServer) {

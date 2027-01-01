@@ -188,7 +188,7 @@ For the `unicast` and `multicast` call types, the response message type will be 
 > A message field named `ID` is fine; only type names are reserved.
 > Gorums declares type aliases with these names in the generated `gorums.pb.go` file of each Go package.
 > For a service `S`, Gorums also generates the client names `SClient`, `NewSClient`, and `sClient`, and the node client names `SNodeClient`, `NewSNodeClient`, and `sNodeClient`, but only for a client that the service has.
-> It also generates the server names `SServer` and `RegisterSServer`.
+> It also generates the server names `SServer`, `UnimplementedSServer`, and `RegisterSServer`.
 > Messages, enums, enum values, and oneof wrapper types in any `.proto` file of the same Go package cannot use these names.
 > An RPC method may have any name, also `Config` or `Node`, because the clients have no helper methods.
 > A method `M` with the `gorums.scatter` option also generates the client method `MScatter`, so no other method of the service may be named `MScatter`.
@@ -451,6 +451,37 @@ A server with peers can call `ListenAndServe` instead, which listens on the serv
 `Server.Addr` reports the bound address (useful when the listener's port is `0`).
 `Server.Stop` stops the server immediately, closing the listener it owns and any outbound configuration.
 `Server.Stop` is safe to call before serving starts.
+
+### Embedding the Unimplemented Server Type
+
+A new RPC in a service adds a method to the server interface.
+Each implementation must then add the method before it compiles again.
+
+Gorums also generates the type `UnimplementedSServer` for each service `S`, such as `UnimplementedStorageServer`.
+An implementation that embeds the type by value implements the server interface, also after the service gains an RPC:
+
+```go
+type storageSrv struct {
+  UnimplementedStorageServer // must be embedded by value
+
+  mut   sync.Mutex
+  state *ReadResponse
+}
+```
+
+The implementation overrides the methods that it supports.
+Each inherited method replies with an error of code `codes.Unimplemented`:
+
+| Method type                        | What the caller sees                                                                   |
+| ---------------------------------- | -------------------------------------------------------------------------------------- |
+| Remote call and quorum call        | The error is the node's reply.                                                         |
+| Server-streaming                   | The error is the node's reply, which `Results` yields at once. The call stays open.    |
+| Multicast and unicast              | The send succeeds. The client counts the reply in `Node.UnmatchedErrors`.              |
+
+Server interceptors and `Handler.Run` receive the same error.
+
+Embedding is optional.
+Implement the server interface without the embedded type to make the compiler check that each RPC has a method.
 
 ### Request Ordering and ServerContext.Release
 
@@ -1323,7 +1354,7 @@ A Go package may also hold plain gRPC services.
 Compile their `.proto` files with `protoc-gen-go-grpc` and without `--gorums_out`.
 Gorums treats a method without a Gorums option as a remote call, so a run with `--gorums_out` generates Gorums code for every service of the files that it compiles.
 A Gorums `.proto` file may import a plain gRPC file of the same Go package.
-The collision check covers the `SServer` and `RegisterSServer` names of a plain gRPC service in an imported file.
+The collision check covers the `SServer`, `UnimplementedSServer`, and `RegisterSServer` names of a plain gRPC service in an imported file.
 It does not cover the client names `SClient` and `NewSClient` that `protoc-gen-go-grpc` generates; a collision with them shows when the package compiles.
 
 ## Scatter: One Request per Node
