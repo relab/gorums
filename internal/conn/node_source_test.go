@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
 
@@ -172,6 +173,7 @@ func TestNodeSourceResolveAddr(t *testing.T) {
 		{addr: "localhost:9000", want: "127.0.0.1:9000"},
 		{addr: "unix:///run/node1.sock", want: "unix:///run/node1.sock"},
 		{addr: "dns:///node1.invalid:9000", want: "dns:///node1.invalid:9000"},
+		{addr: "UNIX:///run/node1.sock", want: "UNIX:///run/node1.sock"}, // schemes ignore case
 		{addr: "passthrough:///wss://example.org/a", want: "passthrough:///wss://example.org/a"},
 		// gRPC has no resolver for wss, and would look up the whole URL in DNS.
 		{addr: "wss://example.org/a", wantErr: true},
@@ -194,7 +196,8 @@ func TestNodeSourceResolveAddr(t *testing.T) {
 
 // TestNodeSourceDialTarget verifies that a host and port gets the dns scheme,
 // so that gRPC cannot take a host name such as dns or unix as the scheme. A
-// target stays as given.
+// target stays as given. The test also verifies that gRPC can parse each result,
+// which an unescaped IPv6 zone would prevent.
 func TestNodeSourceDialTarget(t *testing.T) {
 	tests := []struct {
 		addr string
@@ -202,6 +205,7 @@ func TestNodeSourceDialTarget(t *testing.T) {
 	}{
 		{addr: "127.0.0.1:9000", want: "dns:///127.0.0.1:9000"},
 		{addr: "[::1]:9000", want: "dns:///[::1]:9000"},
+		{addr: "[fe80::1%eth0]:9000", want: "dns:///[fe80::1%25eth0]:9000"},
 		{addr: "node1:9000", want: "dns:///node1:9000"},
 		{addr: "dns:9000", want: "dns:///dns:9000"},
 		{addr: "DNS:9000", want: "dns:///DNS:9000"}, // schemes ignore case
@@ -210,9 +214,15 @@ func TestNodeSourceDialTarget(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.addr, func(t *testing.T) {
-			if got := dialTarget(tt.addr); got != tt.want {
+			got := dialTarget(tt.addr)
+			if got != tt.want {
 				t.Errorf("dialTarget(%q) = %q; want %q", tt.addr, got, tt.want)
 			}
+			cc, err := grpc.NewClient(got, grpc.WithTransportCredentials(insecure.NewCredentials()))
+			if err != nil {
+				t.Fatalf("grpc.NewClient(%q): %v", got, err)
+			}
+			_ = cc.Close()
 		})
 	}
 }

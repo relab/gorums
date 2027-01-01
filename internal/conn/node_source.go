@@ -256,7 +256,8 @@ func (b *nodeBuilder) nextID() ID {
 // a resolver, such as "dns:9000".
 func IsTarget(addr string) bool {
 	scheme, _, found := strings.Cut(addr, "://")
-	return found && resolver.Get(scheme) != nil
+	// gRPC lowercases the scheme before it looks up the resolver.
+	return found && resolver.Get(strings.ToLower(scheme)) != nil
 }
 
 // dialTarget returns the gRPC target that dials addr. A host and port gets the
@@ -267,7 +268,8 @@ func dialTarget(addr string) string {
 	if IsTarget(addr) {
 		return addr
 	}
-	return "dns:///" + addr
+	// A target is a URL, so the "%" of an IPv6 zone must be escaped.
+	return "dns:///" + strings.ReplaceAll(addr, "%", "%25")
 }
 
 // resolveAddr returns the canonical form of addr, with any hostname resolved
