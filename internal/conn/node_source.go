@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"net"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -260,14 +259,15 @@ func IsTarget(addr string) bool {
 	return found && resolver.Get(scheme) != nil
 }
 
-// dialTarget returns the string that makes gRPC dial addr. gRPC would take a
-// host with the name of a resolver, such as "dns:9000", as a target with that
-// scheme, so dialTarget gives such an address an explicit scheme.
+// dialTarget returns the gRPC target that dials addr. A host and port gets the
+// dns scheme, which grpc.NewClient uses by default. Without the scheme, gRPC
+// would read a host with the name of a resolver, such as "dns:9000", as a
+// target.
 func dialTarget(addr string) string {
-	if u, err := url.Parse(addr); err == nil && resolver.Get(u.Scheme) != nil && !IsTarget(addr) {
-		return "dns:///" + addr
+	if IsTarget(addr) {
+		return addr
 	}
-	return addr
+	return "dns:///" + addr
 }
 
 // resolveAddr returns the canonical form of addr, with any hostname resolved
