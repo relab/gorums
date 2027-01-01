@@ -35,7 +35,7 @@ jobs:
       # Lints the whole tree with the same version and arguments as just lint,
       # so a clean local run means a clean CI run.
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           version: v2.15.0
           args: ./... ./examples/... ./benchkit/...
